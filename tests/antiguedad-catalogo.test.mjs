@@ -139,26 +139,30 @@ test("el sondeo de antiguedad golpea la tabla real, nunca la rebanada de estado 
   assert.equal(informe.viejo.operatorCapacity, undefined, "la rebanada no puede aparecer como tabla");
 });
 
-test("el arranque no alarma de antiguedad por tablas sin aviso util: capabilities, operation_catalog, ot_types y machine_planning_overrides (RULE-SUP-075)", async () => {
+test("el arranque no alarma de antiguedad por tablas sin aviso util: operation_catalog, ot_types y machine_planning_overrides (RULE-SUP-075)", async () => {
   // MEDIDO 2026-10-11, con el sondeo ya arreglado (RULE-SUP-074): el toast mostraba
   // "operation_catalog: 311 h - capabilities: 311 h - machine_planning_overrides: 240 h -
   // ot_types: 270 h", y ninguna de las cuatro tenia accion real desde la app.
-  //   - capabilities, operation_catalog y ot_types: su unico escritor es el espejo de las Hojas
+  //   - operation_catalog y ot_types: su unico escritor es el espejo de las Hojas
   //     (16-supabase-catalogo.js), apagado (RULE-SUP-030); congeladas en la siembra de NetSuite,
   //     saldrian viejas en CADA carga sin que nadie pueda refrescarlas.
   //   - machine_planning_overrides: la pagina SI la escribe (al apartar una maquina), pero solo
   //     cambia cuando cambia un apartado; "sin cambios" no es "dato viejo".
-  // El sondeo deja de pedirlas (menos peticiones) y el aviso no las nombra. Las tablas que la
-  // pagina guarda con cambios normales siguen midiendose: ahi un dato viejo si puede significar
-  // que el guardado no llego.
+  //   - capabilities SALIO del veto el 2026-12-02: la pagina ya la escribe, asi que su
+  //     antiguedad si es una senal (si la matriz se edito y sigue vieja, el guardado no llego).
+  // El sondeo deja de pedir las vetadas (menos peticiones) y el aviso no las nombra. Las tablas
+  // que la pagina guarda con cambios normales siguen midiendose: ahi un dato viejo si puede
+  // significar que el guardado no llego.
   const { contexto, sondeos } = leerYArrancar();
   const sinAviso = contexto.PPCatalogBoot.TABLAS_SIN_AVISO_DE_ANTIGUEDAD;
-  assert.deepEqual([...sinAviso].sort(), ["capabilities", "machine_planning_overrides", "operation_catalog", "ot_types"],
-    "la lista es exactamente las 3 sin escritor desde la pagina mas machine_planning_overrides");
+  assert.deepEqual([...sinAviso].sort(), ["machine_planning_overrides", "operation_catalog", "ot_types"],
+    "la lista es exactamente las 2 sin escritor desde la pagina mas machine_planning_overrides");
   assert.equal(sinAviso.includes("operators"), false,
     "operators la pagina SI la escribe (pestana Matriz): no puede vetarse");
   assert.equal(sinAviso.includes("matrix"), false,
     "matrix la pagina SI la escribe: no puede vetarse");
+  assert.equal(sinAviso.includes("capabilities"), false,
+    "capabilities la pagina ya la escribe (2026-12-02): su antiguedad tiene que medirse");
   sondeos.length = 0;
   const informe = await contexto.PPCatalogBoot.correr();
   for (const tabla of sinAviso) {

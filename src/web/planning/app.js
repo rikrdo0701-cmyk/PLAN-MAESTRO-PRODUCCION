@@ -16228,8 +16228,10 @@ async function guardarSyncDeOrdenesTrabajoEnSupabase() {
 }
 
 /**
- * Guarda los CATALOGOS en Supabase: las nueve tablas de guardarCatalogos (las seis de la
- * pestana Catalogos, mas operators y matrix de la Matriz y machine_catalog, unica de la pagina).
+ * Guarda los CATALOGOS en Supabase: las diez tablas de guardarCatalogos (las seis de la
+ * pestana Catalogos, mas operators, capabilities y matrix de la Matriz, y machine_catalog,
+ * unica de la pagina). capabilities se sumo el 2026-12-02 (RULE-SUP-081): la matriz la
+ * editaba en memoria y el sync/recarga la borraba.
  *
  * POR QUE ESTE CAMINO Y NO EL DE LOS CATALOGOS DE ANTES. Antes, guardar un catalogo
  * era `saveCatalogState()`, que escribe las hojas de Apps Script y dispara el
@@ -16247,7 +16249,8 @@ async function guardarSyncDeOrdenesTrabajoEnSupabase() {
  * ciegas se llevaria filas que la pagina todavia no conoce.
  *
  * Devuelve true si se escribio sin errores. Los avisos se muestran SIEMPRE, tambien
- * en el camino bueno: el aviso de la pestana de Matriz no escrita es informacion que
+ * en el camino bueno: el aviso de la pestana de Matriz (que dice que capabilities y
+ * matrix si se guardaron y que operation_catalog es de NetSuite) es informacion que
  * la persona necesita, no un fallo.
  */
 /**

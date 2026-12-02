@@ -3153,6 +3153,22 @@
         "docs/schema-supabase-plan.sql",
         "src/web/shared/supabase-writer.js"
       ]
+    },
+    {
+      "rule_id": "RULE-SUP-081",
+      "name": "capabilities se escribe desde la pagina: addCt cambiaba el estado en memoria y el sync la borraba",
+      "status": "implementada",
+      "category": "supabase",
+      "updated_at": "2026-12-02",
+      "rule": "SINTOMA REPORTADO 2026-12-02: 'agrego operaciones en la matriz de capacidades, intento generar plan y me dice que falta esa operacion, reviso nuevamente y aparece en las operaciones disponibles para agregar'. MEDIDO EN PRODUCCION: public.capabilities tenia 76 filas, TODAS creadas el 2026-09-28 05:11 (la siembra) y ninguna escritura despues; public.matrix tenia 281 filas / 78 claves con updated_at del 2026-12-02 19:03, y 7 claves de matrix NO tenian fila en capabilities. La clave agregada ese dia era 12149::37OTD_:_MUESCAS (2 filas de matrix creadas 18:47, 2 operadores marcados). CAUSA: addCt (app.js) agrega la clave a state.configuredCapabilities y toggleMatrix escribe la pareja, y guardarCatalogos mandaba operators y matrix pero NO capabilities (supabase-writer.js lo declaraba a proposito y el toast decia 'NO capabilities'). La fila nunca llegaba a la base. El sync que corre antes de generar el plan (ensureNetSuiteWorkOrdersFresh -> syncWorkOrdersOnce -> applyImported) y cualquier recarga vuelven a leer capabilities y pisan state.configuredCapabilities; la generacion entonces emite MISSING_CAPABILITY, y getCapabilityRows deja de listar la clave, por eso reaparece como 'disponible'. El flag _locallyEditedCapabilityConfig solo protege la sesion: se borra al completar el guardado (app.js), no la recarga. ARREGLO: (1) catalogo `capabilities` en supabase-writer.js, clave `key`, con activa=true para configuredCapabilities y activa=false para hiddenCapabilities (es como removeCapability retira), ct y operacion reconstruidos de la propia clave `ct::LABEL` (no se inventan columnas; capabilityFromKey usa la misma regla), y capacityModes/operationRules mapeados tal cual. Dedupe por Map: una clave repetida en el POST daria 23505 y perderia el guardado entero; si esta en las dos listas gana activa=false, igual que isCapabilityConfigured. Una clave sin `::` se omite y NO se borra (el borrado solo sale de registrarBorrado, RULE-SUP-061). (2) El aviso de la matriz deja de decir 'NO capabilities': ahora dice que se guardaron operators, capabilities y matrix, y que operation_catalog no se escribe porque es de NetSuite. (3) supabase-catalog-boot.js: capabilities sale de TABLAS_SIN_AVISO_DE_ANTIGUEDAD, porque su antiguedad ya es una senal accionable. NO SE REPARARON LAS 7 CLAVES HUERFANAS: decision del usuario 2026-12-02 ('solo escribir capabilities'); se vuelven a agregar desde la matriz y con el arreglo ya persisten. operation_catalog y ot_types siguen sin escritor desde la pagina.",
+      "sources": [
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-catalog-boot.js",
+        "src/web/planning/app.js",
+        "tests/matriz-escritura.test.mjs",
+        "tests/avisos-cortos.test.mjs",
+        "tests/antiguedad-catalogo.test.mjs"
+      ]
     }
   ]
 }

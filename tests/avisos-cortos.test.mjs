@@ -30,24 +30,25 @@ function textoDelAviso(primerasPalabras) {
   return m ? m[1] : null;
 }
 
-test("el aviso de la matriz cabe y nombra las DOS que no se guardan", () => {
-  // MEDIDO 2026-09-30: decia "capabilities sigue SIN escribirse: el estado de la pagina tiene 9
-  // de sus 15 columnas y faltan ct y operacion, que el lector no trae por capacidad, asi que
-  // escribirla mandaria esas dos vacias en 76 filas...". Todo eso es cierto, todo eso es un
-  // parrafo, y el toast lo cortaba por abajo sin final: la persona no podia leer el final ni
-  // saber si faltaba algo.
+test("el aviso de la matriz cabe y dice que se guarda y que no", () => {
+  // MEDIDO 2026-09-30: esto era un parrafo y el toast lo cortaba por abajo sin final.
+  // MEDIDO 2026-12-02: capabilities YA se guarda (supabase-writer.js), asi que el aviso
+  // no puede seguir diciendo "NO capabilities": eso era justo el bug reportado (la
+  // operacion agregada desaparecia y la persona no sabia que no se habia guardado).
   const t = textoDelAviso("Matriz: se guardaron");
   assert.ok(t, "no se encontro el aviso de la matriz");
   assert.ok(t.length <= LIMITE,
     "el aviso de la matriz tiene " + t.length + " caracteres y no cabe en un toast. Se acorta el texto: " + t);
 
-  assert.match(t, /NO capabilities/,
-    "tiene que decir que capabilities NO se guarda, sin lo cual la persona cree que si");
-  assert.match(t, /operation_catalog \(de NetSuite\)/,
+  assert.match(t, /capabilities y matrix/,
+    "tiene que decir que capabilities YA se guarda, que es lo que la persona edito");
+  assert.doesNotMatch(t, /NO capabilities/,
+    "no puede seguir diciendo que capabilities no se guarda");
+  assert.match(t, /operation_catalog no \(es de NetSuite\)/,
     "y que operation_catalog es de NetSuite, no una omision");
   // El por que largo vive en el codigo, no en el toast, y se verifica que este escrito.
-  assert.match(escritor, /ct y operacion/,
-    "el motivo de capabilities (las dos columnas que le faltan a la pagina) tiene que estar en el codigo");
+  assert.match(escritor, /ct::LABEL/,
+    "el motivo de capabilities (la clave lleva el CT y la operacion) tiene que estar en el codigo");
   assert.match(escritor, /DE NETSUITE/, "y el de operation_catalog tambien");
 });
 

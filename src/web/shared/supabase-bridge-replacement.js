@@ -1231,8 +1231,9 @@
    * escrituras, en el mismo orden que saveAppSheet de la web principal (app.js:14446):
    * primero el plan (writer.guardar sube la revision en app_state y detecta
    * CONFLICT_REVISION) y, solo si entro, los catalogos de la matriz (writer.guardarCatalogos
-   * con ambito matrix: sube operators y matrix, y NO capabilities/operation_catalog, que
-   * son de NetSuite -- el mismo recorte de la pestana de Matriz). Si el plan falla por
+   * con ambito matrix: sube operators, capabilities y matrix; operation_catalog NO, que es
+   * de NetSuite -- el mismo recorte de la pestana de Matriz desde el 2026-12-02, RULE-SUP-081).
+   * Si el plan falla por
    * conflicto NO se escriben catalogos: una matriz encima de un plan que no entro seria
    * guardar lo que no ocurrio.
    *

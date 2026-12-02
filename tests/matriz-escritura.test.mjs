@@ -38,7 +38,7 @@ function cuerpoDeCatalogo(txt, tabla) {
  * Es el mismo criterio que tests/supabase-writer.test.mjs: afirmar sobre el mapeo que se
  * subiria, no sobre una copia de la logica escrita en la prueba.
  */
-function filasDeMatrix(estado) {
+function filasDeCatalogo(estado, tabla) {
   const contexto = {
     console,
     AbortController, setTimeout, clearTimeout, Math, Date, JSON, Object, Array,
@@ -51,7 +51,7 @@ function filasDeMatrix(estado) {
   contexto.globalThis = contexto;
   vm.createContext(contexto);
   vm.runInContext(escritor, contexto, { filename: "supabase-writer.js" });
-  const filas = contexto.PPSupabaseWriter.armarCatalogos(estado).matrix.filas;
+  const filas = contexto.PPSupabaseWriter.armarCatalogos(estado)[tabla || "matrix"].filas;
   // JSON por una razon de realm: el objeto viene de otro contexto de vm y su prototipo no
   // es el de este proceso, asi que deepStrictEqual lo veria como distinto aunque sea igual.
   return JSON.parse(JSON.stringify(filas));
@@ -114,7 +114,7 @@ test("lo que la persona desmarco se manda como false aunque la rejilla lo traiga
   // El caso de desmarcar: la rejilla llego con AMBAS marcadas al arrancar, la persona quito
   // a BERTA. Sin el valor derivado de state.matrix, la celda conservaria habilitado: true y
   // la desmarcada se quedaria marcada para siempre (con el borrado apagado no hay DELETE).
-  const filas = filasDeMatrix({
+  const filas = filasDeCatalogo({
     matrixFull: [
       { capabilityKey: "120::FRESADO", operator: "ALFREDO", habilitado: true },
       { capabilityKey: "120::FRESADO", operator: "BERTA", habilitado: true },
@@ -130,7 +130,7 @@ test("lo que la persona desmarco se manda como false aunque la rejilla lo traiga
 test("una marca nueva que el universo no conoce se sube con true", () => {
   // La rejilla nace en el arrancar: una casilla marcada DESPUES no esta en ella. Si el
   // mapeo solo recorriera la rejilla, la marca nueva no se subiria nunca.
-  const filas = filasDeMatrix({
+  const filas = filasDeCatalogo({
     matrixFull: [],
     matrix: { "120::FRESADO": ["CARLOS"] },
   });
@@ -143,7 +143,7 @@ test("MEDIDO 2026-10-06: sin la rejilla poblada ya no se suben 0 filas", () => {
   // Regresion directa del bug: state.matrixFull undefined NO puede significar "nada que
   // subir" mientras state.matrix tenga marcas. Lo que falto el 2026-10-06 era el mapeo en
   // applyImported (candado de arriba), y esta prueba fija el sintoma que se vio.
-  const filas = filasDeMatrix({
+  const filas = filasDeCatalogo({
     matrix: { "120::FRESADO": ["ALFREDO"] },
   });
   assert.deepEqual(filas, [
@@ -156,7 +156,7 @@ test("sin state.matrix no se manda la matriz entera en false", () => {
   // puente que no lo trajo) derivar todo en false seria desmarcar la matriz entera sin que
   // nadie lo pidiera. En ese caso manda la rejilla con su habilitado, que es el
   // comportamiento anterior: no empeora lo que ya sabemos hacer.
-  const filas = filasDeMatrix({
+  const filas = filasDeCatalogo({
     matrixFull: [{ capabilityKey: "120::FRESADO", operator: "ALFREDO", habilitado: false }],
   });
   assert.deepEqual(filas, [
@@ -171,7 +171,7 @@ test("una pareja repetida en la rejilla se manda una vez", () => {
   const c = cuerpoDeCatalogo(escritor, "matrix");
   assert.match(c, /vistos\.has\(/, "tiene que deduplicar por la clave compuesta");
   assert.match(c, /vistos\.add\(/);
-  const filas = filasDeMatrix({
+  const filas = filasDeCatalogo({
     matrixFull: [
       { capabilityKey: "120::FRESADO", operator: "ALFREDO", habilitado: true },
       { capabilityKey: "120::FRESADO", operator: "ALFREDO", habilitado: true },
@@ -191,20 +191,90 @@ test("operation_catalog NO se escribe: es el listado de operaciones de NetSuite"
   // caracteres) no cabia en un toast de 360px y salia cortado por abajo, sin final.
   // Ahora el aviso dice que operation_catalog es de NetSuite, y el "y que no se toca"
   // esta en el codigo, que es donde lo lee quien tenga que arreglarlo.
-  assert.match(escritor, /operation_catalog \(de NetSuite\)/,
+  assert.match(escritor, /operation_catalog no \(es de NetSuite\)/,
     "el aviso tiene que decir que operation_catalog es de NetSuite");
   assert.match(escritor, /pisaria el ERP/,
     "y el motivo de no tocarla (pisaria el ERP) tiene que estar escrito en el codigo");
 });
 
-test("capabilities NO se escribe, y el aviso dice por que", () => {
-  // MEDIDO: capabilities tiene 15 columnas y el estado trae 9. Faltan ct y operacion, y el
-  // lector solo da la lista de CT distintos, no el CT de cada capacidad. Escribirla mandaria
-  // esas dos vacias en 76 filas. Es la misma clase de perdida que las 76 de ot_configurations.
-  assert.doesNotMatch(escritor, /tabla:\s*"capabilities"/,
-    "capabilities no se puede escribir todavia: se perderian ct y operacion");
-  assert.match(escritor, /NO capabilities/,
-    "y el aviso tiene que decirlo, no callar lo que no se guarda");
-  assert.match(escritor, /ct y operacion/,
-    "las dos columnas que le faltan a la pagina tienen que estar escritas en el codigo");
+test("capabilities SI se escribe: el CT y la operacion salen de la propia clave", () => {
+  // MEDIDO 2026-12-02, bug reportado: la persona agrego CT 12149 "37OTD : MUESCAS" a la
+  // matriz, genero el plan y le dijo que faltaba la operacion; al rato reaparecia como
+  // disponible. La fila estaba en `matrix` (creada ese dia 18:47) pero capabilities seguia
+  // con las 76 filas de la siembra del 2026-09-28: addCt solo tocaba
+  // state.configuredCapabilities, y el sync que corre antes de generar volvia a pisar la
+  // lista con la tabla vieja (MISSING_CAPABILITY).
+  assert.match(escritor, /tabla:\s*"capabilities"/,
+    "capabilities tiene que estar en el catalogo que escribe la pagina");
+  const c = cuerpoDeCatalogo(escritor, "capabilities");
+  assert.match(c, /clave:\s*"key"/, "la clave unica medida es key");
+  // El CT y la operacion no se inventan: la clave es `ct::LABEL` (capabilityKey, app.js).
+  assert.match(c, /const corte = k\.indexOf\("::"\)/,
+    "el CT tiene que salir del prefijo de la clave, que es donde vive");
+  assert.match(c, /ct:\s*ct/, "la fila manda ct");
+  assert.match(c, /operacion:/, "la fila manda operacion");
+  assert.doesNotMatch(escritor, /NO capabilities/,
+    "el aviso ya no puede decir que capabilities no se guarda");
+
+  const filas = filasDeCatalogo({
+    operationCatalog: [
+      { key: "12149::37OTD_:_MUESCAS", ct: "12149", label: "37OTD : MUESCAS" },
+    ],
+    configuredCapabilities: ["12149::37OTD_:_MUESCAS", "5458::3OTD_:_CORTE_DE_TUBO"],
+    hiddenCapabilities: ["5490::61OTD_:_LIMPIEZA_PREVIO_A_PINTURA"],
+    capacityModes: { "12149::37OTD_:_MUESCAS": "INFINITA" },
+    operationRules: {
+      "12149::37OTD_:_MUESCAS": {
+        overlap: 0.5, efficiency: 80, keywords: "muescas",
+        requiresTool: false, requiresKit: false,
+      },
+    },
+    customCapabilities: [],
+  }, "capabilities");
+
+  const nueva = filas.find((fila) => fila.key === "12149::37OTD_:_MUESCAS");
+  assert.deepEqual(nueva, {
+    key: "12149::37OTD_:_MUESCAS",
+    ct: "12149",
+    operacion: "37OTD : MUESCAS",
+    activa: true,
+    capacidad: "INFINITA",
+    solapamiento: 0.5,
+    eficiencia_pct: 80,
+    palabras_clave: "muescas",
+    requiere_herramental: false,
+    requiere_kit: false,
+    custom: false,
+  }, "la operacion agregada tiene que subir COMPLETA, no solo la clave");
+
+  const sinCatalogo = filas.find((fila) => fila.key === "5458::3OTD_:_CORTE_DE_TUBO");
+  assert.equal(sinCatalogo.operacion, "3OTD : CORTE DE TUBO",
+    "sin entrada en el catalogo, la operacion se reconstruye del sufijo de la clave");
+  assert.equal(sinCatalogo.activa, true, "configuredCapabilities se escribe activa=true");
+
+  const retirada = filas.find((fila) => fila.key === "5490::61OTD_:_LIMPIEZA_PREVIO_A_PINTURA");
+  assert.equal(retirada.activa, false,
+    "hiddenCapabilities se escribe activa=false: es como removeCapability retira sin borrar");
+  assert.equal(retirada.operacion, "61OTD : LIMPIEZA PREVIO A PINTURA",
+    "tambien la retirada conserva su operacion");
+});
+
+test("una clave de capabilities sin `::` no se escribe con un CT inventado", () => {
+  // El prefijo es lo unico que dice a que CT pertenece la fila. Una clave suelta (legado,
+  // o una que la persona escribio mal) no puede adivinar el CT: escribirla con el CT de
+  // otra capacidad haria que el plan asignara por la operacion equivocada.
+  const filas = filasDeCatalogo({
+    configuredCapabilities: ["SIN_SEPARADOR", "5458::3OTD_:_CORTE_DE_TUBO"],
+  }, "capabilities");
+  assert.deepEqual(filas.map((fila) => fila.key), ["5458::3OTD_:_CORTE_DE_TUBO"]);
+});
+
+test("capabilities deduplica por clave: la misma capacidad dos veces es un 23505", () => {
+  const filas = filasDeCatalogo({
+    configuredCapabilities: ["5458::3OTD_:_CORTE_DE_TUBO", "5458::3OTD_:_CORTE_DE_TUBO"],
+    hiddenCapabilities: ["5458::3OTD_:_CORTE_DE_TUBO"],
+  }, "capabilities");
+  assert.equal(filas.length, 1, "una clave repetida se manda una sola vez");
+  assert.equal(filas[0].activa, false,
+    "si esta configurada y oculta a la vez gana oculta: es lo que hace isCapabilityConfigured");
 });

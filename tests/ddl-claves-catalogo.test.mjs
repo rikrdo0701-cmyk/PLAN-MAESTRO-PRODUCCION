@@ -87,7 +87,11 @@ test("el escritor manda una clave que EXISTE en la base, y el DDL solo declara l
   // tampoco necesita indice NUEVO aqui, porque su propio DDL (docs/schema-machine-catalog.sql)
   // crea machine_catalog_nombre_uniq al aplicarse. Este test mira el DDL de cierre, que es
   // donde estan los indices que hay que COMPLETAR, no ese.
-  assert.equal(delEscritor.length, 9, "esperaba los nueve catalogos con clave");
+  //
+  // MEDIDO 2026-12-02: son diez. capabilities se sumo al escritor (RULE-SUP-081) porque
+  // addCt cambiaba el estado en memoria y la fila nunca llegaba a la base. Tampoco necesita
+  // indice nuevo: la base ya tiene UNIQUE (key), el mismo que usa el espejo de las Hojas.
+  assert.equal(delEscritor.length, 10, "esperaba los diez catalogos con clave");
 
   // Las dos que el DDL tiene que arreglar: indice PARCIAL, que ON CONFLICT no infiere.
   for (const tabla of ["tools", "subcontracts"]) {
@@ -107,9 +111,10 @@ test("el escritor manda una clave que EXISTE en la base, y el DDL solo declara l
   //   article_configurations_articulo_key               (articulo)
   //   machine_planning_overrides_machine_nombre_key     (machine_nombre)
   //   operators_nombre_key                              (nombre)
+  //   capabilities_key_key                              (key)
   //   matrix_capability_key_operator_key                (capability_key, operator)
   for (const tabla of ["calendar_exceptions", "ot_configurations", "article_configurations",
-                      "machine_planning_overrides", "operators", "matrix"]) {
+                      "machine_planning_overrides", "operators", "capabilities", "matrix"]) {
     assert.doesNotMatch(sentencias, new RegExp(`create unique index[^;]*on public\\.${tabla}\\b`, "i"),
       `${tabla} ya tiene su indice unico en la base; volver a declararlo deja dos para lo mismo`);
   }

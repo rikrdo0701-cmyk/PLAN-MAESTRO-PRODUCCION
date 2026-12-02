@@ -119,11 +119,15 @@
    * Tablas por las que el arranque NO alarma de antiguedad. Son DOS casos distintos, y por eso la
    * lista es de TABLAS, no de "sin escritor":
    *
-   * (1) SIN ESCRITOR DESDE LA PAGINA: capabilities, operation_catalog y ot_types. Su unico
-   *     escritor es el ESPEJO de las Hojas (16-supabase-catalogo.js), que corre cuando un guardado
-   *     llega al despliegue de Apps Script, y ese puente esta apagado (RULE-SUP-030). Estan
-   *     congeladas en la siembra de NetSuite, asi que SIEMPRE saldrian viejas y nadie podria
-   *     refrescarlas desde la app.
+   * (1) SIN ESCRITOR DESDE LA PAGINA: operation_catalog y ot_types. Su unico escritor es el
+   *     ESPEJO de las Hojas (16-supabase-catalogo.js), que corre cuando un guardado llega al
+   *     despliegue de Apps Script, y ese puente esta apagado (RULE-SUP-030). Estan congeladas en
+   *     la siembra de NetSuite, asi que SIEMPRE saldrian viejas y nadie podria refrescarlas desde
+   *     la app.
+   *
+   *     capabilities SALIO DE ESTA LISTA el 2026-12-02: la pagina ya la escribe
+   *     (supabase-writer.js, catalogo `capabilities`), asi que su antiguedad SI es una senal:
+   *     si la matriz se edito y la tabla sigue vieja, el guardado no llego.
    *
    * (2) SOLO CAMBIAN AL CAMBIAR UNA DECISION: machine_planning_overrides. La pagina SI la escribe
    *     (supabase-writer.js, al apartar una maquina con excluded === true), pero su contenido es
@@ -140,7 +144,7 @@
    * calendar_exceptions, ot_configurations, article_configurations, machine_catalog) SIGUEN
    * midiendose: ahi un dato viejo si puede significar que el guardado no llego.
    */
-  const TABLAS_SIN_AVISO_DE_ANTIGUEDAD = ["capabilities", "operation_catalog", "ot_types", "machine_planning_overrides"];
+  const TABLAS_SIN_AVISO_DE_ANTIGUEDAD = ["operation_catalog", "ot_types", "machine_planning_overrides"];
 
   /**
    * Antiguedad de lo leido: cuando se escribio por ULTIMA VEZ. Sin esto, una tabla con
@@ -472,9 +476,11 @@
     // de consola y, peor, el aviso de "Datos viejos" nunca veia esos catalogos. Varias
     // rebanadas salen de la MISMA tabla (las cuatro de operador, todas de `operators`),
     // asi que se sondea una vez por tabla y el informe se indexa por tabla. Ver RULE-SUP-074.
-    // Y NO SE SONDEAN LAS TABLAS SIN AVISO UTIL (RULE-SUP-075): las tres que solo escribe el
-    // espejo de las Hojas (apagado) y machine_planning_overrides, que solo cambia al cambiar un
+    // Y NO SE SONDEAN LAS TABLAS SIN AVISO UTIL (RULE-SUP-075): las que solo escribe el espejo
+    // de las Hojas (apagado) y machine_planning_overrides, que solo cambia al cambiar un
     // apartado. Saldrian viejas sin accion real desde la app. Ver TABLAS_SIN_AVISO_DE_ANTIGUEDAD.
+    // capabilities ya NO esta vetada: la pagina la escribe (2026-12-02).
+
     const fuentes = resultado.fuentes || {};
     const tablas = [];
     for (const rebanada of Object.keys(resultado.catalogs || {})) {
