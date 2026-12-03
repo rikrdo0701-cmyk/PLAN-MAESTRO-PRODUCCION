@@ -13324,6 +13324,13 @@ async function aplicarEstadoDesdeSupabase(imported) {
   const entrada = imported && typeof imported === "object" ? Object.assign({}, imported) : {};
   if (entrada.excludedCapabilities === undefined) entrada.excludedCapabilities = state.excludedCapabilities;
   const aplicadas = Object.keys(entrada).filter((clave) => entrada[clave] !== undefined);
+  // LO QUE LA BASE TENIA, NO LO QUE LA PAGINA ACABE APLICANDO. Es la referencia contra la que
+  // `guardarPlanEnSupabase` comprueba que la cola no se encoja sin un retiro de una persona
+  // (RULE-OT-058, medido 2026-12-03). Se toma de la lectura y ANTES del apply: si se tomara
+  // despues, una importacion que trajera una lista mas corta quedaria autorizada por si misma.
+  if (Array.isArray(entrada.selectedOts)) {
+    state.__colaLeidaEnSupabase = entrada.selectedOts.map((ot) => String(ot || "").trim()).filter(Boolean);
+  }
   await applyImported(entrada, { preserveLocalPlanning: false, preferRemotePlanning: true });
   // RULE-SUP-068: solo puede encenderse AQUI, dentro de la puerta y tras aplicar:
   // la entrada trajo selectedOts como lista (lectura OK: el fallo llega como
@@ -16076,6 +16083,41 @@ async function guardarPlanEnSupabase(opciones = {}) {
     showToast("Supabase no esta disponible en este build: no se puede guardar el plan");
     return false;
   }
+  // RULE-OT-058 / MEDIDO 2026-12-03: LA COLA NO SE ENCOGE SOLA.
+  //
+  // Un guardado a las 13:39:55 UTC envio `selected_ots` con solo las 45 OTs del ultimo plan
+  // programado mientras su payload todavia llevaba las operaciones de las otras 83. El RPC deriva
+  // de ese diff las retiradas (`v_salientes`) y marco 795 operaciones de 83 OTs en el mismo
+  // instante: la cola quedo en 45 y esas OTs volvieron a Backlog al recargar. Ninguna estaba
+  // cerrada, no habia marcas de "por confirmar" y `operation_events` no registro nada, o sea que
+  // no fue una generacion, ni un cierre, ni un retiro de una persona.
+  //
+  // Aqui se compara la cola que se va a escribir contra la ULTIMA COLA LEIDA de Supabase
+  // (`__colaLeidaEnSupabase`, que pone la puerta de lectura y cada guardado exitoso). Si el
+  // guardado quitaria OTs que esta pagina no retiro (`_locallyRemovedDraftOts`) y que no estan
+  // confirmadas como cerradas, NO SE ESCRIBE: se avisa con los folios. Preferir un guardado
+  // detenido y un aviso a repetir el 3 de diciembre, que dejo 86 OTs fuera del plan y sus
+  // operaciones retiradas. Sin lectura previa (arranque sin sesion) no hay contra que comparar y
+  // la guarda no aplica: el comportamiento es el de siempre.
+  const coreDeCola = typeof window !== "undefined" ? window.PlanningWorkflowCore : PlanningWorkflowCore;
+  const colaLeida = Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : null;
+  const colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
+    ? coreDeCola.otsQueSePierdenSinPermiso(colaLeida, state.selectedOts, {
+      removidas: state._locallyRemovedDraftOts,
+      cerrada: (ot) => isConfirmedClosedWorkOrder(ot),
+    })
+    : [];
+  if (colaSinPermiso.length) {
+    state.__colaBloqueada = colaSinPermiso;
+    const muestra = colaSinPermiso.slice(0, 4).join(", ");
+    showToast(
+      "No se guardo: este guardado iba a quitar de Planeado " + colaSinPermiso.length +
+      " OT(s) sin que nadie las retirara (" + muestra + (colaSinPermiso.length > 4 ? ", ..." : "") +
+      "). No se escribio nada. Recarga la pagina.",
+      12000
+    );
+    return false;
+  }
   // LA COLA VACIA QUE SI HAY QUE ESCRIBIR. RULE-SUP-062 frena un estado vacio
   // (frenoDelRpc antes de llamar a plan_guardar, y escribirEspejo con 0 filas en
   // el camino viejo) porque una lectura fallida no puede vaciar el plan entero.
@@ -16167,6 +16209,10 @@ async function guardarPlanEnSupabase(opciones = {}) {
   const seleccionEscrita =
     informe.camino === "rpc" || Boolean(tablaSeleccion && !tablaSeleccion.nota);
   if (colaVaciadaPorRetiro && seleccionEscrita) delete state._locallyRemovedDraftOts;
+  // LO QUE ACABA DE ESCRIBIRSE ES LA NUEVA REFERENCIA: el siguiente guardado se compara contra
+  // esto, y un encogimiento posterior sin retiro de una persona vuelve a quedar detenido
+  // (RULE-OT-053, ver la guarda al principio de esta funcion).
+  state.__colaLeidaEnSupabase = (state.selectedOts || []).map((ot) => String(ot || "").trim()).filter(Boolean);
   if (Array.isArray(informe.avisos) && informe.avisos.length) {
     // MEDIDO 2026-10-07 (usuario, en produccion): antes esto ponia TODOS los avisos como
     // toasts en cascada — showToast reemplaza el unico #toast, los avisos se pisaban unos a

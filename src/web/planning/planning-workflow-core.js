@@ -1204,6 +1204,41 @@ expandedOts: without(state?.expandedOts),
     };
   }
 
+  /**
+   * LAS OTS QUE UN GUARDADO QUITARIA DE LA COLA SIN QUE NADIE LAS RETIRARA.
+   *
+   * POR QUE EXISTE. MEDIDO 2026-12-03 (OT 4563 y 85 mas). Un guardado a las 13:39:55 UTC envio
+   * `selected_ots` con solo las 45 OTs del ultimo plan programado, mientras su payload todavia
+   * llevaba las operaciones de las otras 83. `plan_guardar` deriva de ese diff las retiradas
+   * (`v_salientes`, schema-supabase-plan.sql:783) y marco `retirada_en` en 795 operaciones de 83
+   * OTs en el mismo instante; la cola quedo en 45 y esas OTs reaparecieron en Backlog al recargar.
+   * Ninguna estaba cerrada en NetSuite, no habia marcas de "por confirmar" y `operation_events`
+   * no registro nada: no fue una generacion, ni un cierre, ni un retiro de una persona. Fue un
+   * estado reemplazado por una lista mas corta y guardado entero.
+   *
+   * LA REGLA QUE ESTE PREDICADO DEFIENDE (RULE-OT-058, que escribe lo que RULE-OT-053 ya exigia): la cola solo se
+   * encoge por un retiro explicito de una persona o por evidencia de cierre. Ni un sync, ni una
+   * importacion, ni una normalizacion pueden encogerla.
+   *
+   * Devuelve las OTs (normalizadas) que estan en `colaAnterior`, no estan en `colaNueva`, no
+   * estan en `removidas` (los tombstones de retiro de esta pagina) y `cerrada` no confirma
+   * cerrada. Vacio = el encogimiento esta autorizado.
+   */
+  function otsQueSePierdenSinPermiso(colaAnterior, colaNueva, opciones) {
+    const antes = Array.isArray(colaAnterior) ? colaAnterior : [];
+    const despues = new Set((Array.isArray(colaNueva) ? colaNueva : []).map(normalize).filter(Boolean));
+    const removidas = new Set(((opciones && opciones.removidas) || []).map(normalize).filter(Boolean));
+    const cerrada = opciones && typeof opciones.cerrada === "function" ? opciones.cerrada : null;
+    const perdidas = [];
+    antes.forEach((ot) => {
+      const clave = normalize(ot);
+      if (!clave || despues.has(clave) || removidas.has(clave)) return;
+      if (cerrada && cerrada(ot) === true) return;
+      if (perdidas.indexOf(clave) < 0) perdidas.push(clave);
+    });
+    return perdidas;
+  }
+
   function needsPlanningPreparation(state, ot, signature) {
     if (!isOtEligibleForDraft(state, ot)) return false;
     return String(state?.preparedPlanningByOt?.[ot] || "") !== String(signature || "");
@@ -1744,6 +1779,7 @@ expandedOts: without(state?.expandedOts),
     compareWorkOrderLite, applyConfirmedWorkOrderChanges, schedulingSelectedOts, removeOtFromDraft,
     setDraftOperationCompletion, isPendingDraftOperation, isPublishedPlanSnapshot, operationalPlanOptions, draftExportOperations,
     draftScheduledOperations, reconcileOperationPlanStatuses, pruneDraftToOpenWorkOrders, reconcileActiveWorkOrders, removeClosedWorkOrdersFromDraft, purgeClosedWorkOrderRetention,
+    otsQueSePierdenSinPermiso,
     needsPlanningPreparation, canReusePlanningPreparation, markPlanningPrepared, commitPreparedOtSelection, planningPreparationSignature,
     buildDraftSnapshot, reconcilePublishedPlan, applyDraftToolSelection, effectiveJobTool,
     isCoherentDraft, selectNewestCoherentDraft, selectAuthoritativeRemoteDraft, defaultDailyPlanSource,
