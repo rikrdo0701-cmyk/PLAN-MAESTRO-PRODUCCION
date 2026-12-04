@@ -26046,8 +26046,14 @@ async function guardarPlanEnSupabase(opciones = {}) {
       if (puente && typeof puente.confirmWorkOrderClosures === "function") {
         const respuesta = await puente.confirmWorkOrderClosures(colaSinPermiso);
         confirmaciones = respuesta && respuesta.results ? respuesta.results : {};
+        console.info("[plan] RULE-OT-058 confirmacion: " + colaSinPermiso.length +
+          " perdidas. Respuesta: " + JSON.stringify(confirmaciones)
+            .slice(0, 800) + "...");
+      } else {
+        console.info("[plan] RULE-OT-058 sin puente confirmWorkOrderClosures");
       }
     } catch (error) {
+      console.error("[plan] RULE-OT-058 fallo al preguntar a work_orders:", String(error?.message || error));
       // Si no se pudo preguntar, no se autoriza nada: la guarda frena como siempre.
       confirmaciones = null;
     }
@@ -26059,19 +26065,20 @@ async function guardarPlanEnSupabase(opciones = {}) {
       delete state.__colaBloqueada;
       console.info("[plan] RULE-OT-058: salen del plan OTs ya cerradas en NetSuite: " + colaSinPermiso.join(", "));
     } else {
+      // Algunas no estan confirmadas: se frena el guardado con esas.
       colaSinPermiso = sinConfirmar;
+      state.__colaBloqueada = colaSinPermiso;
+      const muestra = colaSinPermiso.slice(0, 4).join(", ");
+      const falloConfirmacion = confirmaciones === null || (confirmaciones && !Object.keys(confirmaciones).length);
+      const motivo =
+        "este guardado iba a quitar de Planeado " + colaSinPermiso.length +
+        " OT(s) sin que nadie las retirara (" + muestra + (colaSinPermiso.length > 4 ? ", ..." : "") +
+        ")" + (falloConfirmacion ? ". No se pudo consultar work_orders (mirror de cierres)." : "") +
+        ". No se escribio nada. Recarga la pagina.";
+      recordarFalloDeGuardado(motivo, { reintentable: false });
+      showToast("No se guardo: " + motivo, 12000);
+      return false;
     }
-  }
-  if (colaSinPermiso.length) {
-    state.__colaBloqueada = colaSinPermiso;
-    const muestra = colaSinPermiso.slice(0, 4).join(", ");
-    const motivo =
-      "este guardado iba a quitar de Planeado " + colaSinPermiso.length +
-      " OT(s) sin que nadie las retirara (" + muestra + (colaSinPermiso.length > 4 ? ", ..." : "") +
-      "). No se escribio nada. Recarga la pagina.";
-    recordarFalloDeGuardado(motivo, { reintentable: false });
-    showToast("No se guardo: " + motivo, 12000);
-    return false;
   }
   // LA COLA VACIA QUE SI HAY QUE ESCRIBIR. RULE-SUP-062 frena un estado vacio
   // (frenoDelRpc antes de llamar a plan_guardar, y escribirEspejo con 0 filas en
