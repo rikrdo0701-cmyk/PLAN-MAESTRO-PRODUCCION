@@ -31,6 +31,10 @@ function bloque(desde, hasta) {
 // nombre (una declaracion de function se eleva, asi que en realidad da igual, pero mantener
 // el orden del archivo hace mas facil leer el diff).
 const FUENTES = [
+  // RULE-UI-016: los ayudantes del fallo de guardado viven justo antes de
+  // guardarPlanEnSupabase y esa funcion los llama. Se cortan con ella para que el recorte
+  // siga siendo autosuficiente.
+  bloque("function recordarFalloDeGuardado(", "async function guardarPlanEnSupabase("),
   bloque("async function guardarPlanEnSupabase(", "async function guardarCatalogosEnSupabase("),
   bloque("async function guardarCatalogosEnSupabase(", "function ambitosDeCatalogo("),
   bloque("function ambitosDeCatalogo(", "async function saveAppSheet("),

@@ -2787,6 +2787,11 @@ function planAlertItems() {
     netSuiteSyncAlert: state.netSuiteSyncAlert?.message || "",
     netSuiteChangeAlerts: (state.netSuiteChangeAlerts || []).map((alert) => [alert.ot, alert.severity, alert.summary]),
     syncWarnings: (state.syncWarnings || []).join("|"),
+    ultimoFalloGuardado: state.__ultimoFalloGuardado
+      ? [state.__ultimoFalloGuardado.at, state.__ultimoFalloGuardado.motivo, state.__ultimoFalloGuardado.conflicto]
+      : null,
+    colaBloqueada: (state.__colaBloqueada || []).join("|"),
+    pendientesDeAgregado: (Array.isArray(state.__pendingAddOts) ? state.__pendingAddOts : []).join("|"),
   });
   const cache = typeof planAlertItemsCache === "undefined" ? planAlertItems.cache : planAlertItemsCache;
   if (cache?.signature === signature) return cache.result;
@@ -2823,6 +2828,31 @@ function planAlertItems() {
       title: "Sin conexion con el plan",
       message: "Mostrando lo guardado en este navegador, que puede estar atrasado. "
         + "No generes ni publiques el plan hasta que este aviso desaparezca.",
+    });
+  }
+  // RULE-UI-016: LO QUE FALLO AL GUARDAR, EN PANTALLA Y CON EL MOTIVO REAL. Un toast se va en
+  // segundos y este aviso queda hasta que un guardado confirme: es la diferencia entre "la OT
+  // se agrego" y "la OT se agrego y esta en Supabase".
+  if (state.__ultimoFalloGuardado) {
+    const fallo = state.__ultimoFalloGuardado;
+    // Se lee el estado directo: los tests recortan planAlertItems y ejecutan solo esa funcion.
+    const pendientes = Array.isArray(state.__pendingAddOts) ? state.__pendingAddOts : [];
+    const nombreOts = pendientes.length
+      ? "OT " + pendientes.slice(0, 4).join(", ") + (pendientes.length > 4 ? ", ..." : "") + ": "
+      : "";
+    alerts.push({
+      level: fallo.reintentable ? "warning" : "critical",
+      title: fallo.conflicto ? "El plan cambio en la base" : "El plan no se guardo",
+      message: nombreOts + fallo.motivo,
+    });
+  }
+  if ((state.__colaBloqueada || []).length) {
+    alerts.push({
+      level: "critical",
+      title: "Guardado detenido: la cola se encogia sola",
+      message: "Iba a quitar " + state.__colaBloqueada.length + " OT(s) sin retiro: "
+        + state.__colaBloqueada.slice(0, 6).join(", ")
+        + (state.__colaBloqueada.length > 6 ? ", ..." : "") + ". Recarga la pagina.",
     });
   }
   for (const alert of state.netSuiteChangeAlerts || []) {
@@ -3358,6 +3388,7 @@ function individualPlanningActionStatusLabel(status, message = "") {
     loading: "Cargando",
     saving: "Guardando",
     saved: "Guardado",
+    pending: "Guardado pendiente",
     error: "Error",
   }[status] || "";
 }
@@ -3429,7 +3460,9 @@ function selectJob(ot, selected) {
     const outcome = { cancelled: false };
     try {
       const completed = await performSelectJob(ot, selected, outcome);
-      status = completed === true ? "saved" : (outcome.cancelled ? "" : "error");
+      status = completed === true
+        ? "saved"
+        : (completed === "pending" ? "pending" : (outcome.cancelled ? "" : "error"));
       return completed;
     } catch (error) {
       showToast(error?.message || `No se pudo procesar la OT ${ot}`, 9000);
@@ -3531,13 +3564,29 @@ async function performSelectJob(ot, selected, outcome = {}) {
     const signature = String(state.preparedPlanningByOt?.[ot] || "");
     Object.assign(state, window.PlanningWorkflowCore.commitPreparedOtSelection(state, ot, signature));
     state._locallyAddedDraftOts = [...new Set([...(state._locallyAddedDraftOts || []), String(ot)])];
-    if (typeof forgetDraftRemovedOt === "function") forgetDraftRemovedOt(ot);
-    if (typeof invalidatePriorityJobsCache === "function") invalidatePriorityJobsCache();
+    // RULE-UI-016: la OT queda marcada como agregado SIN CONFIRMAR hasta que un guardado
+    // responda. `_pendingAddOt` se borra al confirmar el estado (su trabajo era el rollback
+    // de una preparacion que falla); el agregado ya confirmado lo lleva `__pendingAddOts`,
+    // que NO se revierte por un fallo transitorio: se reintenta y se avisa. Se lee el estado
+    // directo porque los tests de la accion individual recortan esta zona del archivo.
+    state.__pendingAddOts = [...new Set([
+      ...(Array.isArray(state.__pendingAddOts) ? state.__pendingAddOts : []),
+      String(ot),
+    ])];
     delete state._pendingAddOt;
     delete state._pendingAddOtSnapshot;
+    if (typeof forgetDraftRemovedOt === "function") forgetDraftRemovedOt(ot);
+    if (typeof invalidatePriorityJobsCache === "function") invalidatePriorityJobsCache();
   }
   if (!selected && alreadySelected) {
     Object.assign(state, window.PlanningWorkflowCore.removeOtFromDraft(state, ot));
+    // Si la OT sale antes de que un guardado la confirmara, el pendiente se va con ella:
+    // si no, la alerta y la tarjeta seguirian nombrando una OT que ya no esta en el plan.
+    if (Array.isArray(state.__pendingAddOts)) {
+      state.__pendingAddOts = state.__pendingAddOts
+        .filter((item) => materialOtKey(item) !== materialOtKey(ot));
+      if (!state.__pendingAddOts.length) delete state.__pendingAddOts;
+    }
     if (typeof rememberDraftRemovedOts === "function") rememberDraftRemovedOts([ot]);
   }
   if (!selected && alreadySelected) invalidatePriorityJobsCache();
@@ -3563,10 +3612,21 @@ async function performSelectJob(ot, selected, outcome = {}) {
   });
   const saved = await flushPlanSave();
   if (!saved) {
-    outcome.errorMessage = `OT ${ot} quedo en el plan solo en esta sesion; el guardado se reintentara`;
-    showToast(outcome.errorMessage, 7000);
-    return false;
+    // RULE-UI-016: el motivo real ya esta en state.__ultimoFalloGuardado (guardarPlanEnSupabase
+    // lo dejo ahi). Se nombra en el aviso y en la tarjeta: "Error" a secas no dice que paso.
+    const motivo = state.__ultimoFalloGuardado && state.__ultimoFalloGuardado.motivo
+      ? state.__ultimoFalloGuardado.motivo
+      : "";
+    outcome.errorMessage = motivo
+      ? `OT ${ot} quedo en el plan; el guardado se reintenta. Motivo: ${motivo}`
+      : `OT ${ot} quedo en el plan; el guardado se reintenta`;
+    delete state._pendingAddOt;
+    delete state._pendingAddOtSnapshot;
+    showToast(outcome.errorMessage, 9000);
+    return "pending";
   }
+  delete state._pendingAddOt;
+  delete state._pendingAddOtSnapshot;
   // Si selected es false y la OT no estaba en la cola, no hay nada que acusar:
   // el guardado se lanza igual para no dejar el ambito sucio pendiente.
   showToast(selected ? `OT ${ot} agregada al plan y guardada` : `OT ${ot} devuelta al backlog`);
@@ -16326,6 +16386,39 @@ function motivoDelInforme(informe) {
 }
 
 /**
+ * RULE-UI-016 — EL MOTIVO DEL GUARDADO RECHAZADO NO SE PIERDE.
+ *
+ * MEDIDO 2026-12-04 (usuario): al agregar una OT al plan, la tarjeta quedaba en "Error" y el
+ * toast decia solo "No se pudo guardar el plan (OT 4624); se reintentara en segundo plano".
+ * Ese texto es el generico de performance-client.js y PISA el toast especifico que ya habia
+ * puesto guardarPlanEnSupabase ("No se pudo guardar el plan: <motivo>"). Resultado: no habia
+ * forma de saber si fue un conflicto de revision, el freno de la cola (RULE-OT-058), un 401,
+ * un 400 de plan_guardar o una tabla que fallo. Aqui se guarda el motivo REAL en memoria
+ * (`__ultimoFalloGuardado`, con prefijo `__` para que persistableState no lo escriba en
+ * app_state) para que la tarjeta, el toast y el aviso de la pantalla digan lo mismo.
+ */
+function recordarFalloDeGuardado(motivo, opciones = {}) {
+  const texto = String(motivo == null ? "" : motivo).trim() || "el escritor no dio motivo";
+  state.__ultimoFalloGuardado = {
+    motivo: texto.length > 240 ? texto.slice(0, 237) + "..." : texto,
+    conflicto: opciones.conflicto === true,
+    reintentable: opciones.reintentable !== false,
+    at: new Date().toISOString(),
+  };
+  // El informe entero va a la consola: el toast se acota y esto es lo que se mira para
+  // arreglar la causa. No se imprime el token ni la clave (el escritor ya los sanea).
+  if (typeof console !== "undefined" && typeof console.error === "function") {
+    console.error("[plan] guardado rechazado:", texto, opciones.informe || "");
+  }
+  return state.__ultimoFalloGuardado;
+}
+
+function olvidarFalloDeGuardado() {
+  delete state.__ultimoFalloGuardado;
+  delete state.__colaBloqueada;
+}
+
+/**
  * Guarda el plan en Supabase con PPSupabaseWriter.guardar().
  *
  * Devuelve true si se escribio, false si no. En caso de conflicto de revision,
@@ -16351,6 +16444,7 @@ async function guardarPlanEnSupabase(opciones = {}) {
   await esperarPrimeraLecturaDeSupabase();
   const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
   if (!writer || typeof writer.guardar !== "function") {
+    recordarFalloDeGuardado("Supabase no esta disponible en este build", { reintentable: false });
     showToast("Supabase no esta disponible en este build: no se puede guardar el plan");
     return false;
   }
@@ -16381,12 +16475,12 @@ async function guardarPlanEnSupabase(opciones = {}) {
   if (colaSinPermiso.length) {
     state.__colaBloqueada = colaSinPermiso;
     const muestra = colaSinPermiso.slice(0, 4).join(", ");
-    showToast(
-      "No se guardo: este guardado iba a quitar de Planeado " + colaSinPermiso.length +
+    const motivo =
+      "este guardado iba a quitar de Planeado " + colaSinPermiso.length +
       " OT(s) sin que nadie las retirara (" + muestra + (colaSinPermiso.length > 4 ? ", ..." : "") +
-      "). No se escribio nada. Recarga la pagina.",
-      12000
-    );
+      "). No se escribio nada. Recarga la pagina.";
+    recordarFalloDeGuardado(motivo, { reintentable: false });
+    showToast("No se guardo: " + motivo, 12000);
     return false;
   }
   // LA COLA VACIA QUE SI HAY QUE ESCRIBIR. RULE-SUP-062 frena un estado vacio
@@ -16427,10 +16521,13 @@ async function guardarPlanEnSupabase(opciones = {}) {
       colaVaciadaPorRetiro ? { ...opciones, vaciarSiEstaVacio: true } : opciones
     );
   } catch (error) {
-    showToast("No se pudo guardar el plan: " + (error && error.message ? error.message : error));
+    const motivo = error && error.message ? error.message : String(error);
+    recordarFalloDeGuardado(motivo, { informe: null });
+    showToast("No se pudo guardar el plan: " + motivo);
     return false;
   }
   if (!informe) {
+    recordarFalloDeGuardado("el escritor no devolvio informe", { reintentable: false });
     showToast("No se pudo guardar el plan: el escritor no devolvio informe");
     return false;
   }
@@ -16451,6 +16548,11 @@ async function guardarPlanEnSupabase(opciones = {}) {
       revisionActual: informe.conflicto.revision_actual ?? null,
       revisionEsperada: informe.conflicto.revision_esperada ?? null,
     };
+    const motivoConflicto =
+      "El plan cambio desde la ultima carga (revision " +
+      (informe.conflicto.revision_actual || "?") + " en la base, " +
+      (informe.conflicto.revision_esperada || "?") + " en esta pagina)";
+    recordarFalloDeGuardado(motivoConflicto, { conflicto: true, reintentable: false, informe });
     showToast(
       "El plan cambio desde la ultima carga. Recarga la pagina y vuelve a guardar. " +
       "(revision " + (informe.conflicto.revision_actual || "?") + " en la base, " +
@@ -16461,7 +16563,9 @@ async function guardarPlanEnSupabase(opciones = {}) {
   }
   delete state._conflictoSupabase;
   if (!informe.ok) {
-    showToast("No se pudo guardar el plan: " + motivoDelInforme(informe), 9000);
+    const motivo = motivoDelInforme(informe);
+    recordarFalloDeGuardado(motivo, { informe });
+    showToast("No se pudo guardar el plan: " + motivo, 9000);
     return false;
   }
   // RULE-SUP-072: el marcador de retiro de la ultima OT se borra AQUI, y solo cuando ESTE
@@ -16513,6 +16617,7 @@ async function guardarPlanEnSupabase(opciones = {}) {
     });
     if (avisosDeAccion.length) showToast("Aviso: " + avisosDeAccion.join(" | "), 7000);
   }
+  olvidarFalloDeGuardado();
   return true;
 }
 
@@ -16654,6 +16759,10 @@ async function saveAppSheet(showMessage) {
     return false;
   }
   const scopes = appSheetConsumeDirtyScopes();
+  // RULE-UI-016: los agregados que ESTE guardado va a confirmar se toman antes de escribir.
+  // Una OT agregada mientras el guardado esta en vuelo no viaja en el payload, asi que no
+  // puede cerrarse con el exito de este guardado: sigue pendiente hasta el siguiente.
+  const pendientesEnEsteGuardado = Array.isArray(state.__pendingAddOts) ? [...state.__pendingAddOts] : [];
   try {
     // MEDIDO 2026-09-29 en el sitio estatico: esta linea decia `isAppsScriptRuntime()`,
     // que ahi da TRUE por el predicado mentiroso del puente (`bridgeAvailable`, en
@@ -16699,8 +16808,20 @@ async function saveAppSheet(showMessage) {
       }
     }
     appSheetAvailable = true;
+    // RULE-UI-016: este guardado confirmo lo que habia en el estado, agregados incluidos.
+    // Los pendientes se cierran AQUI y no al agregarlos: mientras no haya guardado, la OT
+    // esta en el plan solo en esta sesion y hay que decirlo. Solo se cierran los que estaban
+    // cuando arranco el guardado; los que se agregaron mientras tanto siguen pendientes.
+    const confirmadas = new Set(pendientesEnEsteGuardado.map((ot) => String(ot)));
+    if (Array.isArray(state.__pendingAddOts)) {
+      state.__pendingAddOts = state.__pendingAddOts.filter((ot) => !confirmadas.has(String(ot)));
+      if (!state.__pendingAddOts.length) delete state.__pendingAddOts;
+    }
     delete state._pendingAddOt;
     delete state._pendingAddOtSnapshot;
+    if (pendientesEnEsteGuardado.length && typeof setIndividualPlanningActionStatus === "function") {
+      pendientesEnEsteGuardado.forEach((ot) => setIndividualPlanningActionStatus(ot, "saved"));
+    }
     // RULE-SUP-072: NO se borra el marcador de retiro cuando la cola quedo VACIA. Este
     // guardado pudo armarse ANTES de que la persona retirara la ultima OT (su payload todavia
     // la lleva) y su exito no prueba que el retiro se haya escrito: borrar la senal aqui dejaba
@@ -16722,17 +16843,36 @@ async function saveAppSheet(showMessage) {
     scopes.forEach((scope) => appSheetDirtyScopes.add(scope));
     appSheetAvailable = true;
     if (state._pendingAddOt) {
+      // La OT se estaba preparando (dialogo) y el guardado de ESA preparacion fallo: nunca
+      // llego a confirmarse en el estado, asi que se devuelve al backlog como siempre.
       const ot = state._pendingAddOt;
       const snapshot = state._pendingAddOtSnapshot;
       delete state._pendingAddOt;
       delete state._pendingAddOtSnapshot;
-      delete state._locallyAddedDraftOts;
+      state._locallyAddedDraftOts = (state._locallyAddedDraftOts || [])
+        .filter((item) => materialOtKey(item) !== materialOtKey(ot));
+      if (!state._locallyAddedDraftOts.length) delete state._locallyAddedDraftOts;
       delete state._locallyEditedOtConfigurations;
+      state.__pendingAddOts = (Array.isArray(state.__pendingAddOts) ? state.__pendingAddOts : [])
+        .filter((item) => materialOtKey(item) !== materialOtKey(ot));
       state.selectedOts = snapshot || state.selectedOts.filter((item) => item !== ot);
       state.operations.filter((op) => op.ot === ot).forEach((op) => { op.locked = false; op.prioridad = 999; });
       saveState("ui");
       requestAnimationFrame(() => { renderTop(); renderPlanAlerts(); renderPriorityList(); renderPriorityQueue(); });
       showToast(`Error al guardar, OT ${ot} devuelta al backlog`);
+    } else if (Array.isArray(state.__pendingAddOts) && state.__pendingAddOts.length) {
+      // RULE-UI-016: LA OT AGREGADA NO SE REVIERTE POR UN FALLO TRANSITORIO. Antes este
+      // camino no existia (el marcador _pendingAddOt se borraba antes de guardar), asi que
+      // la OT quedaba en pantalla sin estarlo en Supabase y volvia al backlog al recargar,
+      // sin que nadie lo hubiera pedido. Ahora se queda en el plan, marcada "Guardado
+      // pendiente", y el reintento de performance-client la sube con el motivo a la vista.
+      state.__pendingAddOts.forEach((ot) => {
+        if (typeof setIndividualPlanningActionStatus === "function") {
+          setIndividualPlanningActionStatus(ot, "pending");
+        }
+      });
+      if (typeof renderPlanAlerts === "function") renderPlanAlerts();
+      if (showMessage) showToast(`No se pudo guardar hoja app: ${error.message}`);
     } else {
       if (showMessage) showToast(`No se pudo guardar hoja app: ${error.message}`);
     }

@@ -43,6 +43,7 @@ async function settleMicrotasks() {
 function loadClient(options = {}) {
   const calls = [];
   const timers = [];
+  const timerDelays = [];
   const toasts = [];
   const rootListeners = new Map();
   const documentListeners = new Map();
@@ -89,7 +90,7 @@ function loadClient(options = {}) {
   };
   const root = {
     location: { hostname: "localhost" },
-    setTimeout: (callback) => { timers.push(callback); return timers.length; },
+    setTimeout: (callback, delay) => { timers.push(callback); timerDelays.push(delay); return timers.length; },
     clearTimeout: () => {},
     addEventListener: (type, listener) => { rootListeners.set(type, listener); },
     requestIdleCallback: (callback) => { callback({ didTimeout: false, timeRemaining: () => 50 }); return 1; },
@@ -186,6 +187,9 @@ function loadClient(options = {}) {
       context.saveAppSheetLlamadas = (context.saveAppSheetLlamadas || 0) + 1;
       // El `saveAppSheet` real de app.js consume los ambitos sucios al empezar el guardado.
       context.appSheetConsumeDirtyScopes();
+      // Un test puede pedir que el guardado SI funcione, para observar el reinicio del
+      // reintento con espera creciente despues de un exito (RULE-UI-016).
+      if (options.saveAppSheetResult === true) return true;
       if (options.guardadoConConflicto !== false) {
         state._conflictoSupabase = { revisionActual: 2, revisionEsperada: 1 };
       }
@@ -286,6 +290,7 @@ function loadClient(options = {}) {
     state,
     calls,
     timers,
+    timerDelays,
     toasts,
     rootListeners,
     documentListeners,
@@ -378,6 +383,59 @@ test("un conflicto conserva una OT recien agregada localmente y la reintenta per
   assert.deepEqual(JSON.parse(JSON.stringify(fixture.state._locallyAddedDraftOts)), ["300"]);
   assert.deepEqual([...fixture.context.appSheetDirtyScopes], ["plan"]);
   assert.equal(fixture.timers.length, 1);
+});
+
+test("un conflicto conserva las operaciones locales de una OT recien agregada aunque el remoto no las traiga", async () => {
+  // RULE-UI-016: una OT agregada trae sus operaciones de NetSuite y viven SOLO en memoria
+  // hasta que un guardado las sube. Si en el medio hay un conflicto, la recarga trae las del
+  // servidor, donde no estan, y la OT se caia de la cola al recargar ("a veces volvia al
+  // backlog"). Se capturan antes del applyImported y se reinsertan despues.
+  const fixture = loadClient({
+    state: {
+      revision: 1,
+      _locallyAddedDraftOts: ["300"],
+      selectedOts: ["200", "300"],
+      operations: [{ ot: "200", id: "op-200" }, { ot: "300", id: "op-300", ct: "CORTE" }],
+      workOrders: [{ ot: "200" }, { ot: "300", articulo: "A-300" }],
+    },
+    remote: {
+      revision: 2,
+      selectedOts: ["200"],
+      operations: [{ ot: "200", id: "op-200" }],
+      workOrders: [{ ot: "200" }],
+    },
+  });
+
+  const saved = await fixture.context.saveAppSheet(false);
+
+  assert.equal(saved, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(fixture.state.selectedOts)), ["200", "300"]);
+  const ids = fixture.state.operations.map((op) => op.id);
+  assert.ok(ids.includes("op-300"), "la operacion local de la OT nueva sigue en el estado");
+  const fichas = fixture.state.workOrders.map((ficha) => ficha.ot);
+  assert.ok(fichas.includes("300"), "la ficha local de la OT nueva sigue en el estado");
+  // Lo que si trajo el remoto no se duplica.
+  assert.equal(ids.filter((id) => id === "op-200").length, 1);
+});
+
+test("un guardado exitoso reinicia el reintento con espera creciente", async () => {
+  // RULE-UI-016: `saveRetryAttempt` solo crecia, asi que despues de un fallo todos los
+  // reintentos siguientes quedaban en la espera maxima aunque la red ya estuviera bien.
+  const options = { guardadoConConflicto: false, saveAppSheetResult: false };
+  const fixture = loadClient(options);
+  // El debounce de 850 ms tambien programa un temporizador; los reintentos son >= 1200 ms.
+  const reintentos = () => fixture.timerDelays.filter((delay) => delay >= 1200);
+
+  await fixture.context.saveAppSheet(false);
+  await fixture.context.saveAppSheet(false);
+  assert.deepEqual(reintentos(), [1200, 2500]);
+
+  options.saveAppSheetResult = true;
+  assert.equal(await fixture.context.saveAppSheet(false), true);
+
+  options.saveAppSheetResult = false;
+  await fixture.context.saveAppSheet(false);
+  assert.deepEqual(reintentos(), [1200, 2500, 1200]);
 });
 
 test("un conflicto no revive una OT agregada localmente que no existe en el estado remoto", async () => {
@@ -1037,7 +1095,7 @@ test("un conflicto que no puede recargar conserva el ambito sucio, avisa la OT y
   assert.deepEqual([...fixture.context.appSheetDirtyScopes], ["plan"]);
   // Un temporizador es el reintento con espera creciente y otro el rearmado del debounce.
   assert.equal(fixture.timers.length, 2);
-  assert.deepEqual(fixture.toasts, ["No se pudo guardar el plan (OT 300); se reintentara en segundo plano"]);
+  assert.deepEqual(fixture.toasts, ["No se pudo guardar el plan (OT 300); se reintentara en segundo plano."]);
   assert.equal(fixture.context.document.body.dataset.saveStatus, "pending");
 });
 
@@ -1062,7 +1120,7 @@ test("un fallo de red en el guardado avisa la OT y conserva el cache local con l
   assert.deepEqual([...fixture.context.appSheetDirtyScopes], ["plan"]);
   // Reintento con espera creciente mas el rearmado del debounce del finally.
   assert.equal(fixture.timers.length, 2);
-  assert.deepEqual(fixture.toasts, ["No se pudo guardar el plan (OT 300); se reintentara en segundo plano"]);
+  assert.deepEqual(fixture.toasts, ["No se pudo guardar el plan (OT 300); se reintentara en segundo plano."]);
   const cached = JSON.parse(fixture.storage.get("test"));
   assert.deepEqual(cached.selectedOts, ["200", "300"]);
   assert.deepEqual(cached.operations, []);

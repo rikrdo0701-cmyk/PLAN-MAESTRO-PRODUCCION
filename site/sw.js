@@ -1,4 +1,4 @@
-const CACHE_NAME = "plan-maestro-ff7f21567929-sheets-ot-v2";
+const CACHE_NAME = "plan-maestro-b78c288e05a8-sheets-ot-v2";
 const APP_SHELL = ["./", "./index.html", "./operator.html", "./skills.html", "./prd.html", "./manifest.webmanifest", "./prd.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));

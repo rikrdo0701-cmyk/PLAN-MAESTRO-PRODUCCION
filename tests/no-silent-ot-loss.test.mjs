@@ -80,6 +80,11 @@ const AUTORIZADAS = new Set([
   // toca la cola y este lugar ya no existe. Si alguien las vuelve a poner, el scanner lo marca como
   // funcion nueva y hay que decidirlo otra vez.
   "src/web/planning/app.js :: renderPlanStatusChange()",
+  // RULE-PLAN-017: aplicarOrdenColaImportado SOLO permuta la cola. Valida que el orden
+  // importado sea una permutacion exacta de selectedOts antes de asignarla, y si el guardado
+  // falla la devuelve al orden anterior. No agrega ni quita OTs: reasignar la misma lista en
+  // otro orden es justo lo que pide la persona al importar el XLSX.
+  "src/web/planning/app.js :: aplicarOrdenColaImportado()",
   "src/web/planning/app.js :: reorderSelectedJobs()",
   "src/web/planning/app.js :: sigueViva()",
   "src/web/planning/app.js :: toggleAllJobs()",

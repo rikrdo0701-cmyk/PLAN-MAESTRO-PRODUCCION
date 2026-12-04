@@ -473,6 +473,47 @@
     return /Otro proceso esta actualizando el plan/i.test(String(error?.message || error));
   }
 
+  /**
+   * RULE-UI-016 — LAS OPERACIONES DE UNA OT RECIEN AGREGADA VIAJAN CON ELLA.
+   *
+   * Cuando se agrega una OT, sus operaciones se traen de NetSuite y viven SOLO en memoria
+   * hasta que un guardado las sube. Si en el medio hay un conflicto de revision, la recarga
+   * reemplaza `state.operations` con las del servidor: las de la OT nueva no estan (nunca se
+   * guardaron) y `reapplyLocalAddedDraftOts` la descartaba por no tener ficha ni operaciones.
+   * Por eso "a veces" la tarjeta volvia al backlog al refrescar. Se capturan ANTES del
+   * applyImported y se reinsertan DESPUES, con la misma clave del estado (`op.id` para
+   * operaciones, `ot` para fichas).
+   */
+  function captureLocalRowsForPendingAdds(ots) {
+    const wanted = new Set((ots || []).map(materialOtKey).filter(Boolean));
+    if (!wanted.size) return { operations: [], workOrders: [] };
+    const pick = (list) => (Array.isArray(list) ? list : [])
+      .filter((row) => row && wanted.has(materialOtKey(row.ot)));
+    return { operations: pick(state.operations), workOrders: pick(state.workOrders) };
+  }
+
+  function restoreLocalRowsForPendingAdds(rows) {
+    if (!rows) return 0;
+    let restored = 0;
+    const merge = (key, incoming, idOf) => {
+      if (!Array.isArray(incoming) || !incoming.length) return;
+      const current = Array.isArray(state[key]) ? state[key] : [];
+      const seen = new Set(current.map(idOf).filter(Boolean));
+      for (const row of incoming) {
+        const id = idOf(row);
+        if (id && seen.has(id)) continue;
+        current.push(row);
+        if (id) seen.add(id);
+        restored += 1;
+      }
+      state[key] = current;
+    };
+    merge("operations", rows.operations, (row) => materialOtKey(row && row.id)
+      || [row && row.ot, row && row.secuencia, row && row.ct].map(materialOtKey).join("|"));
+    merge("workOrders", rows.workOrders, (row) => materialOtKey(row && row.ot));
+    return restored;
+  }
+
   function reapplyLocalAddedDraftOts(addedOts, localPrepared) {
     if (!Array.isArray(addedOts) || addedOts.length === 0) return 0;
     const removed = new Set((state._locallyRemovedDraftOts || []).map(materialOtKey).filter(Boolean));
@@ -569,11 +610,13 @@
     try {
       const localRemovedDraftOts = [...(state._locallyRemovedDraftOts || [])];
       const localAddedDraftOts = [...(state._locallyAddedDraftOts || [])];
+      const localAddedRows = captureLocalRowsForPendingAdds(localAddedDraftOts);
       const localEditedOtConfigurations = (state._locallyEditedOtConfigurations || []).map(materialOtKey).filter(Boolean);
       const localOtConfigurations = state.otConfigurations && typeof state.otConfigurations === "object" ? clone(state.otConfigurations) : null;
       const localPrepared = state.preparedPlanningByOt && typeof state.preparedPlanningByOt === "object" ? clone(state.preparedPlanningByOt) : null;
       const imported = await readRemoteStateForConflict();
       applyImported(imported, { preserveLocalPlanning: false });
+      restoreLocalRowsForPendingAdds(localAddedRows);
       const reappliedDraftRemovals = applyLocalDraftRemovalTombstones(localRemovedDraftOts);
       const reappliedDraftAdditions = reapplyLocalAddedDraftOts(localAddedDraftOts, localPrepared);
       const reappliedConfigurations = reapplyLocalOtConfigurations(localOtConfigurations, localEditedOtConfigurations);
@@ -659,12 +702,25 @@
     // debajo (`saveCatalogState` / `saveSkillState` / `savePlanningStateOptimized`) suben a
     // las Hojas: eran el unico camino del modulo que escribia fuera de Supabase.
     const guardado = await originalSaveAppSheet(showMessage);
-    if (guardado) return true;
+    if (guardado) {
+      // RULE-UI-016: el reintento con espera creciente se reinicia cuando el guardado
+      // funciona. Antes `saveRetryAttempt` solo crecia, asi que tras un fallo todos los
+      // reintentos siguientes quedaban en la espera maxima aunque la red ya estuviera bien.
+      saveRetryAttempt = 0;
+      return true;
+    }
     // Las OTs que la persona acaba de agregar y que siguen sin guardar. El aviso las nombra
     // porque no hay otra forma de saber que se perdieron si no se dijeran.
     const pendingAdds = (Array.isArray(state._locallyAddedDraftOts) ? state._locallyAddedDraftOts : [])
       .map((ot) => String(ot || "").trim())
       .filter(Boolean);
+    // RULE-UI-016: el motivo REAL lo dejo guardarPlanEnSupabase en `__ultimoFalloGuardado`
+    // (conflicto, freno de la cola, 401, 400 de plan_guardar, tabla que fallo). Antes este
+    // toast generico lo pisaba y la persona no tenia como saber que paso.
+    const motivoReal = state.__ultimoFalloGuardado && state.__ultimoFalloGuardado.motivo
+      ? " Motivo: " + state.__ultimoFalloGuardado.motivo
+      : "";
+    const otsPendientes = pendingAdds.length ? ` (OT ${pendingAdds.join(", ")})` : "";
     if (!state._conflictoSupabase) {
       // Fallo que NO es de conflicto (red, RLS, escritor caido). El guardado de app.js ya
       // devuelto los ambitos sucios y el cache local ya conserva la cola, asi que aqui solo
@@ -675,9 +731,9 @@
       scheduleRetry();
       document.body.dataset.saveStatus = "pending";
       rearmarDebounceDeGuardado();
-      if (showMessage) showToast("Guardado pendiente; se reintentara en segundo plano", 4200);
+      if (showMessage) showToast("Guardado pendiente; se reintentara en segundo plano." + motivoReal, 7000);
       else if (pendingAdds.length) {
-        showToast(`No se pudo guardar el plan (OT ${pendingAdds.join(", ")}); se reintentara en segundo plano`, 6000);
+        showToast(`No se pudo guardar el plan${otsPendientes}; se reintentara en segundo plano.` + motivoReal, 9000);
       }
       return false;
     }
@@ -710,10 +766,10 @@
     scheduleLocalStorageFlush();
     document.body.dataset.saveStatus = reloaded ? (keepDirty ? "pending" : "conflict") : "pending";
     if (showMessage) showToast(reloaded
-      ? "Otro usuario guardo cambios; se recargo el estado vigente"
-      : "Conflicto de guardado; se reintentara en segundo plano", 4200);
+      ? "Otro usuario guardo cambios; se recargo el estado vigente" + motivoReal
+      : "Conflicto de guardado; se reintentara en segundo plano." + motivoReal, 7000);
     else if (pendingAdds.length) {
-      showToast(`No se pudo guardar el plan (OT ${pendingAdds.join(", ")}); se reintentara en segundo plano`, 6000);
+      showToast(`No se pudo guardar el plan${otsPendientes}; se reintentara en segundo plano.` + motivoReal, 9000);
     }
     return false;
   };
@@ -762,6 +818,7 @@
     // Se capturan antes de importar: applyImported reemplaza state.selectedOts con el
     // estado remoto y una OT agregada a Planeado todavia no guardada se perderia.
     const localAddedDraftOts = [...(state._locallyAddedDraftOts || [])];
+    const localAddedRows = captureLocalRowsForPendingAdds(localAddedDraftOts);
     const localEditedOtConfigurations = (state._locallyEditedOtConfigurations || []).map(materialOtKey).filter(Boolean);
     const localOtConfigurations = state.otConfigurations && typeof state.otConfigurations === "object" ? clone(state.otConfigurations) : null;
     const localPrepared = state.preparedPlanningByOt && typeof state.preparedPlanningByOt === "object" ? clone(state.preparedPlanningByOt) : null;
@@ -795,6 +852,7 @@
       }
     }
     applyImported(imported, { preserveLocalPlanning: false });
+    restoreLocalRowsForPendingAdds(localAddedRows);
     state.fromLocalCache = false;
     const reappliedAdditions = reapplyLocalAddedDraftOts(localAddedDraftOts, localPrepared);
     const reappliedConfigurations = reapplyLocalOtConfigurations(localOtConfigurations, localEditedOtConfigurations);

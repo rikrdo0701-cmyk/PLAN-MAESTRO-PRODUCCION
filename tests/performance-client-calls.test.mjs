@@ -470,7 +470,7 @@ test("la accion individual conserva Guardado para el siguiente render de su tarj
   assert.equal(fixture.actionStatus("100"), "saved");
 });
 
-test("el traslado al plan conserva la OT y marca Error cuando el guardado no se pudo confirmar", async () => {
+test("el traslado al plan conserva la OT y la marca Guardado pendiente cuando el guardado no se pudo confirmar", async () => {
   const statusNode = { textContent: "" };
   const addButton = { disabled: false };
   const card = {
@@ -488,12 +488,14 @@ test("el traslado al plan conserva la OT y marca Error cuando el guardado no se 
 
   const completed = await fixture.selectJob("100", true);
 
-  assert.equal(completed, false);
-  assert.equal(statusNode.textContent, "Error");
-  assert.equal(fixture.actionStatus("100"), "error");
-  // La OT sigue en la cola local: el reintento en segundo plano la puede persistir.
+  // RULE-UI-016: un fallo transitorio NO devuelve la OT al backlog ni la marca "Error".
+  // Se queda en el plan, marcada como pendiente, y el reintento la sube.
+  assert.equal(completed, "pending");
+  assert.equal(statusNode.textContent, "Guardado pendiente");
+  assert.equal(fixture.actionStatus("100"), "pending");
   assert.deepEqual(state.selectedOts, ["100"]);
-  assert.deepEqual(toasts, ["OT 100 quedo en el plan solo en esta sesion; el guardado se reintentara"]);
+  assert.deepEqual(state.__pendingAddOts, ["100"]);
+  assert.deepEqual(toasts, ["OT 100 quedo en el plan; el guardado se reintenta"]);
 });
 
 test("el traslado al plan se persiste de inmediato sin esperar el debounce", async () => {
@@ -536,6 +538,33 @@ test("el traslado al plan reporta el fallo del guardado sin confirmarlo como Gua
   assert.equal(saved, false);
   assert.equal(fixture.flow.inFlight, false);
   assert.deepEqual(fixture.flow.dirtyScopes, ["plan"]);
+});
+
+test("un fallo de guardado NO devuelve al backlog la OT que ya se agrego", async () => {
+  // RULE-UI-016: antes el marcador `_pendingAddOt` se borraba antes de guardar y el rollback
+  // nunca corria, asi que la OT quedaba en pantalla y fuera de Supabase. Ahora el agregado
+  // confirmado vive en `__pendingAddOts` y un fallo transitorio no lo revierte.
+  const fixture = loadAppSheetSaveFlow({
+    state: { selectedOts: ["100"], __pendingAddOts: ["100"], _locallyAddedDraftOts: ["100"] },
+    failSave: "conflicto de revision",
+  });
+
+  const saved = await fixture.flow.flushPlanSave("plan");
+
+  assert.equal(saved, false);
+  assert.deepEqual(fixture.state.selectedOts, ["100"]);
+  assert.deepEqual(fixture.state.__pendingAddOts, ["100"]);
+  assert.deepEqual(fixture.flow.dirtyScopes, ["plan"]);
+});
+
+test("un guardado confirmado cierra el pendiente de agregado", async () => {
+  const fixture = loadAppSheetSaveFlow({ state: { selectedOts: ["100"], __pendingAddOts: ["100"] } });
+
+  const saved = await fixture.flow.flushPlanSave("plan");
+
+  assert.equal(saved, true);
+  assert.equal(fixture.state.__pendingAddOts, undefined);
+  assert.equal(fixture.state._pendingAddOt, undefined);
 });
 
 test("fuera de Apps Script, un ambito de catalogo sube el plan y LUEGO los catalogos", async () => {
