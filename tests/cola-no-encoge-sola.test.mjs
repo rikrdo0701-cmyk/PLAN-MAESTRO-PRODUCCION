@@ -73,11 +73,33 @@ test("sin argumentos no revienta", () => {
   assert.deepEqual(lista(core.otsQueSePierdenSinPermiso(null, null)), []);
 });
 
+test("el cierre confirmado por el espejo autoriza la salida aunque el estado no lo recuerde", () => {
+  // MEDIDO 2026-12-04 (usuario, OT 4622): 16 OTs ya cerradas en NetSuite habian
+  // desaparecido de la pantalla; el estado local ya no tenia su ficha ni su resumen, y el
+  // guardado que las sacaria de selected_ots quedaba frenado para siempre. El espejo
+  // work_orders (cerradas de 90 dias, RULE-SUP-050) es la evidencia que falta.
+  const perdidas = lista(core.otsQueSePierdenSinPermiso(["4456", "4512", "4463", "4459"], []));
+  assert.deepEqual(perdidas, ["4456", "4512", "4463", "4459"]);
+  const quedan = lista(core.otsSinCierreConfirmado(perdidas, {
+    "4456": { ot: "4456", found: true, closed: true },
+    "4512": { ot: "4512", found: true, closed: false },
+    "4463": { ot: "4463", found: false, closed: false },
+    "4459": { ot: "4459", found: true, closed: true, status: "Orden de trabajo : Cerrada" },
+  }));
+  assert.deepEqual(quedan, ["4512", "4463"], "solo el cierre confirmado autoriza");
+});
+
+test("sin respuesta del espejo no se autoriza nada", () => {
+  assert.deepEqual(lista(core.otsSinCierreConfirmado(["4456", "4512"], null)), ["4456", "4512"]);
+  assert.deepEqual(lista(core.otsSinCierreConfirmado(["4456", "4512"], {})), ["4456", "4512"]);
+  assert.deepEqual(lista(core.otsSinCierreConfirmado()), []);
+});
+
 test("el guardado de la pagina consulta el predicado antes de escribir y refresca la referencia", async () => {
   const app = await readFile(path.resolve("src/web/planning/app.js"), "utf8");
   const guardar = app.indexOf("async function guardarPlanEnSupabase");
   assert.ok(guardar > 0, "no existe guardarPlanEnSupabase");
-  const cuerpo = app.slice(guardar, guardar + 12000);
+  const cuerpo = app.slice(guardar, guardar + 18000);
   assert.match(cuerpo, /otsQueSePierdenSinPermiso\(colaLeida, state\.selectedOts/);
   assert.match(cuerpo, /state\.__colaLeidaEnSupabase = \(state\.selectedOts \|\| \[\]\)/);
   // La referencia se toma de la lectura de Supabase, antes de applyImported: si se tomara
@@ -85,4 +107,10 @@ test("el guardado de la pagina consulta el predicado antes de escribir y refresc
   const lectura = app.indexOf("state.__colaLeidaEnSupabase = entrada.selectedOts");
   const apply = app.indexOf("await applyImported(entrada, { preserveLocalPlanning: false, preferRemotePlanning: true });");
   assert.ok(lectura > 0 && apply > lectura, "la referencia de cola debe tomarse antes de applyImported");
+  // El cierre se pregunta al espejo ANTES de frenar: sin eso, una OT cerrada que ya salio
+  // de la pantalla bloquea todos los guardados (medido 2026-12-04, 16 OTs).
+  assert.match(cuerpo, /confirmWorkOrderClosures\(colaSinPermiso\)/);
+  const confirma = cuerpo.indexOf("confirmWorkOrderClosures(colaSinPermiso)");
+  const frena = cuerpo.indexOf("state.__colaBloqueada = colaSinPermiso");
+  assert.ok(confirma > 0 && frena > confirma, "primero se confirma el cierre y después se frena");
 });

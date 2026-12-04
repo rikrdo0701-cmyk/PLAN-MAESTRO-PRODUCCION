@@ -16466,12 +16466,45 @@ async function guardarPlanEnSupabase(opciones = {}) {
   // la guarda no aplica: el comportamiento es el de siempre.
   const coreDeCola = typeof window !== "undefined" ? window.PlanningWorkflowCore : PlanningWorkflowCore;
   const colaLeida = Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : null;
-  const colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
+  let colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
     ? coreDeCola.otsQueSePierdenSinPermiso(colaLeida, state.selectedOts, {
       removidas: state._locallyRemovedDraftOts,
       cerrada: (ot) => isConfirmedClosedWorkOrder(ot),
     })
     : [];
+  if (colaSinPermiso.length) {
+    // RULE-OT-058 / MEDIDO 2026-12-04 (usuario, alta de la OT 4622): UN CIERRE REAL NO ES
+    // UNA PERDIDA. `isConfirmedClosedWorkOrder` solo ve el estado local, y el estado local
+    // pierde el cierre a proposito: la ficha cerrada no entra al catalogo
+    // (`soloWorkOrdersAbiertas`) y el resumen de cierre se poda si no trae articulo ni
+    // cantidad (para que el reporte no invente filas fantasma). Resultado medido: 16 OTs ya
+    // cerradas habian desaparecido de la pantalla y el guardado que las sacaria de
+    // `selected_ots` quedaba frenado para siempre — el guardado que limpia la cola era el
+    // mismo que la guarda impedia. Antes de frenar se pregunta al espejo `work_orders`, que
+    // trae las cerradas de los ultimos 90 dias (RULE-SUP-050) y es la evidencia positiva de
+    // RULE-OT-051. Solo `closed === true` autoriza; found:false o abierta NO.
+    let confirmaciones = null;
+    try {
+      const puente = typeof PPSupabaseBridgeReplacement !== "undefined" ? PPSupabaseBridgeReplacement : null;
+      if (puente && typeof puente.confirmWorkOrderClosures === "function") {
+        const respuesta = await puente.confirmWorkOrderClosures(colaSinPermiso);
+        confirmaciones = respuesta && respuesta.results ? respuesta.results : {};
+      }
+    } catch (error) {
+      // Si no se pudo preguntar, no se autoriza nada: la guarda frena como siempre.
+      confirmaciones = null;
+    }
+    const sinConfirmar = confirmaciones && coreDeCola && typeof coreDeCola.otsSinCierreConfirmado === "function"
+      ? coreDeCola.otsSinCierreConfirmado(colaSinPermiso, confirmaciones)
+      : colaSinPermiso;
+    if (!sinConfirmar.length) {
+      // Todas cerradas en NetSuite: la salida esta autorizada y el guardado limpia la cola.
+      delete state.__colaBloqueada;
+      console.info("[plan] RULE-OT-058: salen del plan OTs ya cerradas en NetSuite: " + colaSinPermiso.join(", "));
+    } else {
+      colaSinPermiso = sinConfirmar;
+    }
+  }
   if (colaSinPermiso.length) {
     state.__colaBloqueada = colaSinPermiso;
     const muestra = colaSinPermiso.slice(0, 4).join(", ");

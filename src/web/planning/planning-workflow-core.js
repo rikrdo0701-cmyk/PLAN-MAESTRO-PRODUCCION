@@ -1239,6 +1239,34 @@ expandedOts: without(state?.expandedOts),
     return perdidas;
   }
 
+  /**
+   * RULE-OT-058 — DE LAS OTs QUE UN GUARDADO QUITARIA, CUALES SIGUEN SIN PERMISO DESPUES
+   * DE PREGUNTAR A NETSUITE.
+   *
+   * POR QUE HACE FALTA. `otsQueSePierdenSinPermiso` solo autoriza un cierre si el estado
+   * local todavia lo recuerda (`state.workOrders` o `state.closedWorkOrderSummaries`). Ese
+   * recuerdo se pierde por dos caminos deliberados: la ficha cerrada no entra al catalogo
+   * (`soloWorkOrdersAbiertas`) y el resumen de cierre se poda cuando no trae articulo ni
+   * cantidad (para que el reporte no invente filas fantasma). MEDIDO 2026-12-04 (usuario,
+   * alta de la OT 4622): 16 OTs ya cerradas en NetSuite habian desaparecido de la pantalla y
+   * el guardado que las sacaria de `selected_ots` quedaba frenado para siempre, porque no
+   * habia forma de probar el cierre desde el estado.
+   *
+   * LA RESPUESTA YA EXISTE: `confirmWorkOrderClosures` lee `work_orders`, que trae las
+   * cerradas de los ultimos 90 dias (RULE-SUP-050) y usa `workOrderCerrada`. Aqui solo se
+   * filtra: una OT cuya fila dice cerrada queda autorizada; found:false, estatus vacio o
+   * abierto NO autoriza nada. Sin respuesta (fallo de red) se devuelven todas.
+   */
+  function otsSinCierreConfirmado(perdidas, resultados) {
+    const confirmadas = new Set();
+    for (const [clave, item] of Object.entries(resultados || {})) {
+      if (item && item.closed === true) confirmadas.add(normalize(item.ot || clave));
+    }
+    return (Array.isArray(perdidas) ? perdidas : [])
+      .map(normalize)
+      .filter((ot) => ot && !confirmadas.has(ot));
+  }
+
   function validarOrdenColaImportado(colaActual, bloqueadas, foliosDelArchivo) {
     // Importar el orden de la cola SOLO reordena: no agrega, no quita y no cambia datos.
     // La comparacion de folios es literal (trim + mayusculas): "OT-4563" no es "4563",
@@ -1857,7 +1885,7 @@ expandedOts: without(state?.expandedOts),
     compareWorkOrderLite, applyConfirmedWorkOrderChanges, schedulingSelectedOts, removeOtFromDraft,
     setDraftOperationCompletion, isPendingDraftOperation, isPublishedPlanSnapshot, operationalPlanOptions, draftExportOperations,
     draftScheduledOperations, reconcileOperationPlanStatuses, pruneDraftToOpenWorkOrders, reconcileActiveWorkOrders, removeClosedWorkOrdersFromDraft, purgeClosedWorkOrderRetention,
-    otsQueSePierdenSinPermiso, validarOrdenColaImportado,
+    otsQueSePierdenSinPermiso, otsSinCierreConfirmado, validarOrdenColaImportado,
     needsPlanningPreparation, canReusePlanningPreparation, markPlanningPrepared, commitPreparedOtSelection, planningPreparationSignature,
     buildDraftSnapshot, reconcilePublishedPlan, applyDraftToolSelection, effectiveJobTool,
     isCoherentDraft, selectNewestCoherentDraft, selectAuthoritativeRemoteDraft, defaultDailyPlanSource,
