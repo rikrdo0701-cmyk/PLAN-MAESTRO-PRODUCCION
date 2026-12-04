@@ -1173,6 +1173,8 @@ function bindElements() {
     "exportCsvBtn",
     "exportBacklogXlsxBtn",
     "exportQueueXlsxBtn",
+    "importQueueXlsxBtn",
+    "importQueueXlsxInput",
     "balanceBtn",
     "printWeekBtn",
     "toolPartInput",
@@ -1395,6 +1397,12 @@ function bindEvents() {
   els.exportCsvBtn.addEventListener("click", exportCsv);
   els.exportBacklogXlsxBtn.addEventListener("click", exportBacklogXlsx);
   els.exportQueueXlsxBtn.addEventListener("click", exportQueueXlsx);
+  // RULE-PLAN-017: el boton Importar solo reordena la cola con el archivo exportado.
+  els.importQueueXlsxBtn?.addEventListener("click", () => els.importQueueXlsxInput?.click());
+  els.importQueueXlsxInput?.addEventListener("change", () => {
+    const archivo = els.importQueueXlsxInput.files && els.importQueueXlsxInput.files[0];
+    if (archivo) importQueueXlsx(archivo);
+  });
   els.exportReleaseXlsxBtn?.addEventListener("click", exportReleaseXlsx);
   // RULE-SUP-078: el reporte "Liberacion real". Exportar e imprimir; el render se dispara al
   // abrir la pestana (showTab) y con el boton de exportar si aun no hay datos.
@@ -13554,21 +13562,278 @@ function exportBacklogXlsx() {
   downloadBlob(bytes, "backlog.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
-function exportQueueXlsx() {
-  const jobsByOt = new Map(getPriorityJobs().map((job) => [job.ot, job]));
-  const ordered = state.selectedOts.map((ot) => jobsByOt.get(ot)).filter(Boolean);
-  const rows = ordered.map((job) => [
-    job.ot || "",
-    job.parte || "SIN ARTICULO",
-    job.descripcion || job.materialBase || "Sin descripcion",
-    jobExportCantidad(job),
-    normalizeOtDate(job.dueDate) || "",
-    jobMaquinas(job),
-    jobHerramentales(job),
-    jobExportTipo(job),
-  ]);
-  const bytes = buildXlsxBytes(XLSX_QUEUE_HEADERS, rows, "Planeado / Por planear");
-  downloadBlob(bytes, "planeado-por-planear.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+const COLA_XLSX_HOJA = "Cola";
+const COLA_XLSX_HOJA_CONTROL = "control";
+const COLA_XLSX_SELLO = "plan-produccion-cola-sello-v1";
+
+function planGenerandose() {
+  return Boolean(els.scheduleBtn && els.scheduleBtn.classList.contains("is-running"));
+}
+
+// El candado que CUENTA es el que se VE: la tarjeta lo oculta cuando la OT esta programada
+// (3049-3058). Decision del usuario 2026-12-03: una programada sin candado es libre para el
+// archivo aunque siga en `lockedOts`. RULE-PLAN-017.
+function bloqueadaVisibleCola(ot) {
+  return isJobLocked(ot) && !isProgrammedJobStatus(jobStatusForOt(ot));
+}
+
+function colaBloqueadasVisibles() {
+  return (Array.isArray(state.lockedOts) ? state.lockedOts : []).filter((ot) => bloqueadaVisibleCola(ot));
+}
+
+function filasSelloCola(total) {
+  return [
+    ["sello", COLA_XLSX_SELLO],
+    ["revision", String(Number(state.revision || 0))],
+    ["exportado", new Date().toISOString()],
+    ["total", String(Number(total) || 0)],
+    ["hoja", COLA_XLSX_HOJA],
+  ];
+}
+
+async function exportQueueXlsx() {
+  const boton = els.exportQueueXlsxBtn;
+  if (boton && boton.disabled) return;
+  if (planGenerandose()) return showToast("Esperá a que termine de generarse el plan", 9000);
+  if (!Array.isArray(state.__colaLeidaEnSupabase)) {
+    return showToast("La cola todavía no está sincronizada; esperá y volvé a intentar", 9000);
+  }
+  const libres = (state.selectedOts || []).filter((ot) => !bloqueadaVisibleCola(ot));
+  if (!libres.length) return showToast("No hay OTs libres para exportar", 9000);
+  if (boton) boton.disabled = true;
+  try {
+    // El guardado tiene 900 ms de debounce y flushPlanSave SIEMPRE guarda (sube la revision).
+    // El sello se arma DESPUES para que nazca con la revision que quedo en la base.
+    const guardado = await flushPlanSave("plan");
+    if (!guardado && appSheetDisponible()) {
+      showToast("No se pudo confirmar el estado actual del plan; reintentá en unos segundos", 9000);
+      return;
+    }
+    const jobsByOt = new Map(getPriorityJobs().map((job) => [job.ot, job]));
+    const filas = libres.map((ot, indice) => {
+      const job = jobsByOt.get(ot);
+      return [
+        indice + 1,
+        ot,
+        job && job.parte ? job.parte : "SIN ARTICULO",
+        job ? (job.descripcion || job.materialBase || "Sin descripcion") : "POR CONFIRMAR",
+        job ? jobExportCantidad(job) : 0,
+        job ? (normalizeOtDate(job.dueDate) || "") : "",
+        job ? jobMaquinas(job) : "",
+        job ? jobHerramentales(job) : "",
+        job ? jobExportTipo(job) : "",
+      ];
+    });
+    // Nombre de hoja valido a proposito: "/" esta prohibido en Excel y el nombre viejo
+    // ("Planeado / Por planear") puede hacer que Excel repare el archivo al abrirlo.
+    const bytes = buildMultiSheetXlsxBytes([
+      { name: COLA_XLSX_HOJA, headers: ["Orden", ...XLSX_QUEUE_HEADERS], rows: filas },
+      { name: COLA_XLSX_HOJA_CONTROL, hidden: true, headers: ["Campo", "Valor"], rows: filasSelloCola(libres.length) },
+    ]);
+    downloadBlob(bytes, "planeado-por-planear.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    const bloqueadas = (state.selectedOts || []).length - libres.length;
+    showToast("Archivo exportado: " + libres.length + " OTs libres" + (bloqueadas ? " · " + bloqueadas + " bloqueadas no incluidas" : ""));
+  } catch (error) {
+    showToast("No se pudo exportar: " + (error && error.message ? error.message : error), 9000);
+  } finally {
+    if (boton) boton.disabled = false;
+  }
+}
+
+function nombreHojaClave(nombre) {
+  return String(nombre || "").trim().toLowerCase();
+}
+
+function leerSelloCola(hojas) {
+  const control = (hojas || []).find((hoja) => nombreHojaClave(hoja.nombre) === COLA_XLSX_HOJA_CONTROL);
+  if (!control) return { error: "Este archivo no salió del botón Exportar de esta página. Volvé a exportar." };
+  const valores = {};
+  (control.filas || []).forEach((fila) => {
+    const clave = String(fila && fila[0] != null ? fila[0] : "").trim().toLowerCase();
+    if (clave) valores[clave] = String(fila[1] == null ? "" : fila[1]).trim();
+  });
+  return {
+    sello: valores.sello || "",
+    revision: Number(valores.revision),
+    exportado: valores.exportado || "",
+    total: Number(valores.total),
+    hoja: valores.hoja || "",
+  };
+}
+
+function validarSelloCola(sello) {
+  if (!sello || sello.error) return sello && sello.error ? sello.error : "El archivo no trae el sello de exportación. Volvé a exportar.";
+  if (sello.sello !== COLA_XLSX_SELLO) return "Este archivo no salió del botón Exportar de esta página. Volvé a exportar.";
+  if (!Number.isFinite(sello.revision)) return "El sello del archivo está incompleto. Volvé a exportar.";
+  if (sello.revision !== Number(state.revision || 0)) {
+    return "La cola cambió desde que exportaste (revisión " + sello.revision + " → " + Number(state.revision || 0) + "). Volvé a exportar.";
+  }
+  if (!Number.isFinite(sello.total)) return "El sello del archivo está incompleto. Volvé a exportar.";
+  return "";
+}
+
+// "Orden" a secas NO cuenta como OT: la columna auxiliar se llama asi y elegirla dejaria
+// el import leyendo numeros de orden como folios.
+function encabezadoOt(celda) {
+  return String(celda || "").trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
+}
+
+function buscarColumnaOt(filas) {
+  const alias = new Set(["OT", "ORDEN DE TRABAJO", "FOLIO", "ORDEN DE PRODUCCION"]);
+  const limite = Math.min((filas || []).length, 15);
+  for (let indice = 0; indice < limite; indice += 1) {
+    const fila = filas[indice] || [];
+    for (let columna = 0; columna < fila.length; columna += 1) {
+      if (alias.has(encabezadoOt(fila[columna]))) return { fila: indice, columna };
+    }
+  }
+  return null;
+}
+
+function hojaDeCola(libro, sello) {
+  const hojas = (libro && libro.hojas) || [];
+  const porNombre = hojas.find((hoja) => nombreHojaClave(hoja.nombre) === nombreHojaClave(sello && sello.hoja));
+  if (porNombre) return porNombre;
+  const otras = hojas.filter((hoja) => nombreHojaClave(hoja.nombre) !== COLA_XLSX_HOJA_CONTROL);
+  return otras.find((hoja) => buscarColumnaOt(hoja.filas)) || otras[0] || null;
+}
+
+function htmlListaErrores(errores) {
+  const visibles = (errores || []).slice(0, 30).map((error) => {
+    const detalle = error.codigo === "DUPLICADA"
+      ? "OT " + escapeHtml(error.ot) + " repetida (fila " + error.fila + ", ya estaba en la fila " + error.repetidaEn + ")"
+      : error.codigo === "AJENA"
+        ? "OT " + escapeHtml(error.ot) + " (fila " + error.fila + ") no está en la cola"
+        : error.codigo === "FALTANTE"
+          ? "Falta la OT " + escapeHtml(error.ot)
+        : error.codigo === "COLA_DUPLICADA"
+          ? "La cola tiene la OT " + escapeHtml(error.ot) + " repetida; corregila antes de importar"
+          : error.codigo === "SIN_OTS"
+            ? "El archivo no trae ninguna OT"
+            : error.codigo === "COLA_VACIA"
+              ? "La cola no tiene OTs"
+              : error.ot ? "OT " + escapeHtml(error.ot) : "Error";
+    return "<li>" + detalle + "</li>";
+  });
+  const resto = (errores || []).length > visibles.length ? "<li>y " + (errores.length - visibles.length) + " más</li>" : "";
+  return "<ul>" + visibles.join("") + resto + "</ul>";
+}
+
+async function importQueueXlsx(archivo) {
+  const boton = els.importQueueXlsxBtn;
+  try {
+    if (!archivo) return;
+    if (planGenerandose()) return showToast("Esperá a que termine de generarse el plan", 9000);
+    if (!window.PlanningXlsx || typeof window.PlanningXlsx.leerLibro !== "function") {
+      return showToast("El lector de Excel no está disponible; recargá la página (Ctrl+Shift+R)", 9000);
+    }
+    if (archivo.size > (window.PlanningXlsx.LIMITES?.archivo || 10 * 1024 * 1024)) {
+      return showToast("El archivo supera el máximo de 10 MB", 9000);
+    }
+    if (boton) boton.disabled = true;
+    const libro = await window.PlanningXlsx.leerLibro(new Uint8Array(await archivo.arrayBuffer()));
+    const sello = leerSelloCola(libro.hojas);
+    const errorSello = validarSelloCola(sello);
+    if (errorSello) return showToast(errorSello, 12000);
+    const hoja = hojaDeCola(libro, sello);
+    if (!hoja) return showToast("El archivo no tiene una hoja con la cola", 9000);
+    const encontrado = buscarColumnaOt(hoja.filas);
+    if (!encontrado) return showToast("No encuentro la columna OT en el archivo. Volvé a exportarlo.", 9000);
+    const folios = [];
+    let filasSinOt = 0;
+    hoja.filas.slice(encontrado.fila + 1).forEach((fila, indice) => {
+      const numeroFila = encontrado.fila + indice + 2;
+      const filaSegura = Array.isArray(fila) ? fila : [];
+      const ot = String(filaSegura[encontrado.columna] == null ? "" : filaSegura[encontrado.columna]).trim();
+      const otrasConDatos = filaSegura.some((celda, columna) => columna !== encontrado.columna && String(celda == null ? "" : celda).trim());
+      if (ot) folios.push({ ot, fila: numeroFila });
+      else if (otrasConDatos) filasSinOt += 1;
+    });
+    if (filasSinOt) return showToast("Hay " + filasSinOt + " fila(s) con datos pero sin OT. Completalas o borralas.", 12000);
+    if (!folios.length) return showToast("El archivo no trae ninguna OT", 9000);
+    if (sello.total !== folios.length) {
+      return showToast("El archivo está incompleto: el sello decía " + sello.total + " OTs y trae " + folios.length, 12000);
+    }
+    const bloqueadas = colaBloqueadasVisibles();
+    const resultado = window.PlanningWorkflowCore?.validarOrdenColaImportado
+      ? window.PlanningWorkflowCore.validarOrdenColaImportado(state.selectedOts, bloqueadas, folios)
+      : null;
+    if (!resultado) return showToast("No se pudo validar el archivo", 9000);
+    if (!resultado.ok) {
+      await openPlanningDialog({
+        title: "El archivo no se puede importar",
+        summary: "No se tocó la cola. Corregí el archivo o volvé a exportarlo.",
+        body: htmlListaErrores(resultado.errores),
+        confirmLabel: "Cerrar",
+        cancelVisible: false,
+      });
+      return;
+    }
+    const ocultas = (hoja.filasOcultas || []).filter((fila) => fila > encontrado.fila + 1).length;
+    const detalle = [
+      "<p><strong>" + resultado.total + " OTs</strong> en la cola · <strong>" + resultado.cambios + "</strong> cambian de lugar.</p>",
+      bloqueadas.length ? "<p>" + bloqueadas.length + " bloqueadas suben al principio.</p>" : "",
+      resultado.ignoradas.length ? "<p>" + resultado.ignoradas.length + " bloqueadas venían en el archivo; se ignoran.</p>" : "",
+      ocultas ? "<p>" + ocultas + " filas ocultas también se importan en su posición actual.</p>" : "",
+      "<p>Se aplica a las " + resultado.total + " OTs de la cola, no al filtro de búsqueda.</p>",
+    ].join("");
+    const confirmado = await openPlanningDialog({
+      title: "Importar el orden de la cola",
+      summary: "Archivo válido: " + folios.length + " OTs libres.",
+      body: detalle,
+      confirmLabel: "Aplicar orden",
+    });
+    if (!confirmado) return;
+    await aplicarOrdenColaImportado(resultado);
+  } catch (error) {
+    showToast("No se pudo leer el archivo: " + (error && error.message ? error.message : error), 12000);
+  } finally {
+    if (boton) boton.disabled = false;
+    if (els.importQueueXlsxInput) els.importQueueXlsxInput.value = "";
+  }
+}
+
+async function aplicarOrdenColaImportado(resultado) {
+  const antes = Array.isArray(state.selectedOts) ? state.selectedOts.slice() : [];
+  const orden = Array.isArray(resultado.orden) ? resultado.orden.slice() : [];
+  const clavesAntes = new Set(antes.map(materialOtKey));
+  const clavesOrden = new Set(orden.map(materialOtKey));
+  // Defensa contra un bug de validacion: el orden TIENE que ser una permutacion exacta.
+  const esPermutacion = orden.length === antes.length
+    && clavesOrden.size === clavesAntes.size
+    && orden.every((ot) => clavesAntes.has(materialOtKey(ot)));
+  if (!esPermutacion) {
+    showToast("El orden calculado no coincide con la cola. No se aplicó nada.", 12000);
+    return;
+  }
+  checkpointState();
+  const prioridadesAntes = state.operations.map((operacion) => operacion.prioridad);
+  const queueMoveAntes = state.queueMoveOt;
+  state.selectedOts = orden;
+  state.queueMoveOt = "";
+  // Prioridad de TODAS (incluidas las programadas, que applyQueuePriorities salta), igual
+  // que la recalcula normalizeState al cargar (1913-1917). No se llama normalizeState aca:
+  // reordena la cola (manda al final las OTs "por confirmar") y desharia el orden importado.
+  const prioridadPorOt = new Map(orden.map((ot, indice) => [materialOtKey(ot), indice + 1]));
+  state.operations.forEach((operacion) => {
+    const prioridad = prioridadPorOt.get(materialOtKey(operacion.ot));
+    if (prioridad) operacion.prioridad = prioridad;
+  });
+  saveAndRenderQueueChange("Orden importado: " + orden.length + " OTs");
+  const guardado = await flushPlanSave("plan");
+  if (!guardado && appSheetDisponible()) {
+    // La revision no se movio: si la pantalla quedara con el orden nuevo, la proxima recarga
+    // la desmentiria. Se vuelve al orden anterior y se avisa.
+    state.selectedOts = antes;
+    state.operations.forEach((operacion, indice) => {
+      operacion.prioridad = prioridadesAntes[indice];
+    });
+    state.queueMoveOt = queueMoveAntes;
+    invalidatePriorityJobsCache();
+    renderPriorityQueue();
+    saveState("ui");
+    showToast("No se pudo guardar el orden; la cola volvió al orden anterior", 15000);
+  }
 }
 
 function jobExportCantidad(job) {
@@ -13628,7 +13893,7 @@ function buildMultiSheetXlsxBytes(sheets) {
   const contentTypesOverrides = lista.map((sheet, index) =>
     `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("");
   const workbookSheets = lista.map((sheet, index) =>
-    `<sheet name="${xmlEscape(String(sheet.name || `Hoja${index + 1}`))}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("");
+    `<sheet name="${xmlEscape(String(sheet.name || `Hoja${index + 1}`))}" sheetId="${index + 1}"${sheet.hidden === true ? ' state="hidden"' : ""} r:id="rId${index + 1}"/>`).join("");
   const workbookRels = lista.map((sheet, index) =>
     `<Relationship Id="rId${index + 1}" Type="${XLSX_NS_OFFICE}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("");
   const entries = [

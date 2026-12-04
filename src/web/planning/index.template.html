@@ -166,7 +166,9 @@
             <div class="panel-header">
               <div><h2>Planeado / Por planear</h2><span id="selectedJobCount">0 en el plan</span></div>
               <div class="queue-actions">
-                <button id="exportQueueXlsxBtn" class="button small" type="button" title="Descargar Planeado / Por planear en Excel (.xlsx)">Exportar</button>
+                <button id="exportQueueXlsxBtn" class="button small" type="button" title="Descargar las OTs libres para ordenar en Excel (.xlsx)">Exportar</button>
+                <button id="importQueueXlsxBtn" class="button small" type="button" title="Importar el orden desde el .xlsx exportado">Importar</button>
+                <input id="importQueueXlsxInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
                 <button id="lockAllBtn" class="icon-button" type="button" aria-label="Bloquear todos los trabajos" title="Bloquear todos">
                   <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
                 </button>
@@ -574,6 +576,7 @@
 {{PLANNER_CORE}}
 </script>
     <script>
+{{XLSX_READER}}
 {{PLANNING_WORKFLOW_CORE}}
 {{INSPECTION_CORE}}
 {{PLANNING_APP}}

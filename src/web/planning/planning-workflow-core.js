@@ -1239,6 +1239,84 @@ expandedOts: without(state?.expandedOts),
     return perdidas;
   }
 
+  function validarOrdenColaImportado(colaActual, bloqueadas, foliosDelArchivo) {
+    // Importar el orden de la cola SOLO reordena: no agrega, no quita y no cambia datos.
+    // La comparacion de folios es literal (trim + mayusculas): "OT-4563" no es "4563",
+    // para no adivinar prefijos ni ceros que el archivo no trae.
+    const claveOt = (valor) => String(valor == null ? "" : valor).trim().toUpperCase();
+    // Se conserva el valor ORIGINAL de la cola (sin trim): el orden devuelto se asigna tal
+    // cual a state.selectedOts. Solo la CLAVE se normaliza para comparar.
+    const cola = (Array.isArray(colaActual) ? colaActual : [])
+      .map((ot) => String(ot == null ? "" : ot))
+      .filter((ot) => claveOt(ot));
+    const bloqueadasSet = new Set((Array.isArray(bloqueadas) ? bloqueadas : []).map(claveOt).filter(Boolean));
+    const porClave = new Map();
+    cola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (clave && !porClave.has(clave)) porClave.set(clave, ot);
+    });
+    const entradas = (Array.isArray(foliosDelArchivo) ? foliosDelArchivo : [])
+      .map((item, indice) => {
+        if (item && typeof item === "object") {
+          return { ot: String(item.ot == null ? "" : item.ot).trim(), fila: Number(item.fila) || indice + 2 };
+        }
+        return { ot: String(item == null ? "" : item).trim(), fila: indice + 2 };
+      })
+      .filter((item) => item.ot);
+    const errores = [];
+    const ignoradas = [];
+    const vistas = new Map();
+    const libresDelArchivo = [];
+    entradas.forEach((entrada) => {
+      const clave = claveOt(entrada.ot);
+      if (vistas.has(clave)) {
+        errores.push({ codigo: "DUPLICADA", ot: entrada.ot, fila: entrada.fila, repetidaEn: vistas.get(clave) });
+        return;
+      }
+      vistas.set(clave, entrada.fila);
+      if (!porClave.has(clave)) {
+        errores.push({ codigo: "AJENA", ot: entrada.ot, fila: entrada.fila });
+        return;
+      }
+      // Una OT que HOY tiene candado visible no deberia venir en el archivo (el export la
+      // excluye). Si viene, se ignora: no se mueve y no se pierde.
+      if (bloqueadasSet.has(clave)) {
+        ignoradas.push({ ot: porClave.get(clave), fila: entrada.fila });
+        return;
+      }
+      libresDelArchivo.push({ ot: porClave.get(clave), clave });
+    });
+    const libresEnCola = cola.filter((ot) => !bloqueadasSet.has(claveOt(ot)));
+    const faltantes = [];
+    const archivoClaves = new Set(libresDelArchivo.map((entrada) => entrada.clave));
+    libresEnCola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (!archivoClaves.has(clave)) faltantes.push(ot);
+    });
+    if (!cola.length) errores.push({ codigo: "COLA_VACIA", ot: "", fila: 0 });
+    if (!entradas.length) errores.push({ codigo: "SIN_OTS", ot: "", fila: 0 });
+    // Una cola con folios repetidos no se puede reordenar sin perder uno: se rechaza.
+    const vistasEnCola = new Set();
+    cola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (vistasEnCola.has(clave)) errores.push({ codigo: "COLA_DUPLICADA", ot, fila: 0 });
+      else vistasEnCola.add(clave);
+    });
+    if (faltantes.length) {
+      faltantes.forEach((ot) => errores.push({ codigo: "FALTANTE", ot, fila: 0 }));
+    }
+    if (errores.length) {
+      return { ok: false, errores, ignoradas, faltantes, orden: null, cambios: 0, total: cola.length };
+    }
+    const orden = cola.filter((ot) => bloqueadasSet.has(claveOt(ot)))
+      .concat(libresDelArchivo.map((entrada) => entrada.ot));
+    let cambios = 0;
+    for (let indice = 0; indice < orden.length; indice += 1) {
+      if (claveOt(orden[indice]) !== claveOt(cola[indice])) cambios += 1;
+    }
+    return { ok: true, errores, ignoradas, faltantes, orden, cambios, total: cola.length };
+  }
+
   function needsPlanningPreparation(state, ot, signature) {
     if (!isOtEligibleForDraft(state, ot)) return false;
     return String(state?.preparedPlanningByOt?.[ot] || "") !== String(signature || "");
@@ -1779,7 +1857,7 @@ expandedOts: without(state?.expandedOts),
     compareWorkOrderLite, applyConfirmedWorkOrderChanges, schedulingSelectedOts, removeOtFromDraft,
     setDraftOperationCompletion, isPendingDraftOperation, isPublishedPlanSnapshot, operationalPlanOptions, draftExportOperations,
     draftScheduledOperations, reconcileOperationPlanStatuses, pruneDraftToOpenWorkOrders, reconcileActiveWorkOrders, removeClosedWorkOrdersFromDraft, purgeClosedWorkOrderRetention,
-    otsQueSePierdenSinPermiso,
+    otsQueSePierdenSinPermiso, validarOrdenColaImportado,
     needsPlanningPreparation, canReusePlanningPreparation, markPlanningPrepared, commitPreparedOtSelection, planningPreparationSignature,
     buildDraftSnapshot, reconcilePublishedPlan, applyDraftToolSelection, effectiveJobTool,
     isCoherentDraft, selectNewestCoherentDraft, selectAuthoritativeRemoteDraft, defaultDailyPlanSource,

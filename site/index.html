@@ -2544,7 +2544,9 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
             <div class="panel-header">
               <div><h2>Planeado / Por planear</h2><span id="selectedJobCount">0 en el plan</span></div>
               <div class="queue-actions">
-                <button id="exportQueueXlsxBtn" class="button small" type="button" title="Descargar Planeado / Por planear en Excel (.xlsx)">Exportar</button>
+                <button id="exportQueueXlsxBtn" class="button small" type="button" title="Descargar las OTs libres para ordenar en Excel (.xlsx)">Exportar</button>
+                <button id="importQueueXlsxBtn" class="button small" type="button" title="Importar el orden desde el .xlsx exportado">Importar</button>
+                <input id="importQueueXlsxInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
                 <button id="lockAllBtn" class="icon-button" type="button" aria-label="Bloquear todos los trabajos" title="Bloquear todos">
                   <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
                 </button>
@@ -6685,6 +6687,342 @@ function operationToolKey(op, state) {
 });
 </script>
     <script>
+/**
+ * LECTOR XLSX NATIVO (sin dependencias) PARA LA COLA "PLANEADO / POR PLANEAR".
+ *
+ * La pagina exporta la cola a .xlsx y la persona la reordena en Excel; este modulo lee
+ * ese archivo de vuelta. No usa DOMParser ni librerias: recorre el ZIP a mano y extrae
+ * el texto de las hojas con expresiones regulares, para poder probarlo en Node sin
+ * navegador (tests/orden-cola-xlsx.test.mjs) y para no agregar una dependencia.
+ *
+ * SOLO DEVUELVE TEXTO. No interpreta el orden, no valida la cola y no toca estado: eso
+ * vive en la pagina (importQueueXlsx) y en planning-workflow-core.
+ *
+ * LECTURA DEL ZIP: los tamanos salen del DIRECTORIO CENTRAL, no de la cabecera local.
+ * Es a proposito: Excel y varios escritores usan "data descriptor" (bit 3) y dejan los
+ * tamanos de la cabecera local en cero; el directorio central siempre los tiene.
+ *
+ * METODOS: 0 (STORE, el que usa buildZipBytes de la pagina) y 8 (DEFLATE, el que usa
+ * Excel al guardar) con DecompressionStream("deflate-raw"). Si el navegador no lo tiene,
+ * se rechaza con un mensaje claro; nunca se intenta "adivinar".
+ */
+(function initPlanningXlsx(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.PlanningXlsx = api;
+  if (typeof window !== "undefined") window.PlanningXlsx = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function createPlanningXlsx() {
+  "use strict";
+
+  const LIMITE_ARCHIVO = 10 * 1024 * 1024;
+  const LIMITE_ENTRADAS = 200;
+  const LIMITE_FILAS = 5000;
+  const LIMITE_DESCOMPRIMIDO = 20 * 1024 * 1024;
+
+  const FIRMA_ZIP = 0x04034b50;
+  const FIRMA_CENTRAL = 0x02014b50;
+  const FIRMA_EOCD = 0x06054b50;
+  const FIRMA_OLE = [0xd0, 0xcf, 0x11, 0xe0];
+
+  function errorXlsx(mensaje, codigo) {
+    const error = new Error(mensaje);
+    error.codigo = codigo || "XLSX";
+    return error;
+  }
+
+  function aBytes(fuente) {
+    // ArrayBuffer.isView y toString funcionan entre realms (el modulo se prueba en vm);
+    // `instanceof` no: un Uint8Array del test no es instancia del Uint8Array del vm.
+    if (fuente && ArrayBuffer.isView(fuente)) {
+      return new Uint8Array(fuente.buffer, fuente.byteOffset, fuente.byteLength);
+    }
+    if (fuente && Object.prototype.toString.call(fuente) === "[object ArrayBuffer]") {
+      return new Uint8Array(fuente);
+    }
+    throw errorXlsx("El archivo no llegó como bytes.", "XLSX_BYTES");
+  }
+
+  function esOle(bytes) {
+    return bytes.length >= 4 && FIRMA_OLE.every((valor, indice) => bytes[indice] === valor);
+  }
+
+  function decodificarXml(texto) {
+    return String(texto || "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&#x([0-9a-fA-F]+);/g, (todo, hex) => {
+        const codigo = parseInt(hex, 16);
+        return Number.isFinite(codigo) ? String.fromCodePoint(codigo) : todo;
+      })
+      .replace(/&#(\d+);/g, (todo, decimal) => {
+        const codigo = parseInt(decimal, 10);
+        return Number.isFinite(codigo) ? String.fromCodePoint(codigo) : todo;
+      })
+      // El &amp; va al final: si fuera primero, "&amp;lt;" se convertiria en "<".
+      .replace(/&amp;/g, "&");
+  }
+
+  function atributo(tag, nombre) {
+    const escapado = String(nombre).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const coincidencia = String(tag || "").match(new RegExp("(?:^|\\s)" + escapado + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"));
+    if (!coincidencia) return "";
+    return decodificarXml(coincidencia[1] != null ? coincidencia[1] : coincidencia[2]);
+  }
+
+  function textoDeTagsT(xml) {
+    // <rPh> es la guia fonetica del japones: si se concatena, el texto sale duplicado.
+    const limpio = String(xml || "").replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, "");
+    const partes = [];
+    const re = /<(?:\w+:)?t\b[^>]*>([\s\S]*?)<\/(?:\w+:)?t>/g;
+    let coincidencia;
+    while ((coincidencia = re.exec(limpio))) partes.push(decodificarXml(coincidencia[1]));
+    return partes.join("");
+  }
+
+  function columnaDeRef(ref) {
+    const letras = String(ref || "").match(/^[A-Za-z]+/);
+    if (!letras) return -1;
+    let indice = 0;
+    for (const letra of letras[0].toUpperCase()) indice = indice * 26 + (letra.charCodeAt(0) - 64);
+    return indice - 1;
+  }
+
+  function nombreNormalizado(nombre) {
+    return String(nombre || "").trim().toLowerCase();
+  }
+
+  function resolverRuta(destino, entradas) {
+    const objetivo = String(destino || "").replace(/\\/g, "/").trim();
+    if (!objetivo) return "";
+    const candidatos = [];
+    if (objetivo.startsWith("/")) {
+      candidatos.push(objetivo.slice(1));
+    } else {
+      candidatos.push("xl/" + objetivo);
+      candidatos.push(objetivo);
+    }
+    const resolver = (ruta) => {
+      const partes = [];
+      for (const segmento of ruta.split("/")) {
+        if (!segmento || segmento === ".") continue;
+        if (segmento === "..") partes.pop();
+        else partes.push(segmento);
+      }
+      return partes.join("/");
+    };
+    for (const candidato of candidatos) {
+      const ruta = resolver(candidato);
+      if (entradas.has(ruta)) return ruta;
+    }
+    return resolver(candidatos[0]);
+  }
+
+  async function inflarDeflate(datos) {
+    if (typeof DecompressionStream !== "function") {
+      throw errorXlsx("Este navegador no puede leer archivos .xlsx (no tiene DecompressionStream).", "XLSX_SIN_INFLADOR");
+    }
+    let stream;
+    try {
+      stream = new DecompressionStream("deflate-raw");
+    } catch (error) {
+      throw errorXlsx("Este navegador no puede leer archivos .xlsx (deflate-raw no disponible).", "XLSX_SIN_INFLADOR");
+    }
+    const lector = new Blob([datos]).stream().pipeThrough(stream);
+    const inflado = await new Response(lector).arrayBuffer();
+    return new Uint8Array(inflado);
+  }
+
+  function indiceZip(bytes) {
+    if (!bytes.length) throw errorXlsx("El archivo está vacío.", "XLSX_VACIO");
+    if (esOle(bytes)) {
+      throw errorXlsx("El archivo es un Excel antiguo (.xls) o está protegido con contraseña. Guardalo como .xlsx sin contraseña.", "XLSX_OLE");
+    }
+    if (bytes.length > LIMITE_ARCHIVO) {
+      throw errorXlsx("El archivo supera el máximo de 10 MB.", "XLSX_GRANDE");
+    }
+    if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+      throw errorXlsx("El archivo no es un .xlsx válido (no es un ZIP). Si lo exportaste de otra herramienta, volvé a exportarlo desde la página.", "XLSX_NO_ZIP");
+    }
+    const vista = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const minimo = Math.max(0, bytes.length - 22 - 65535);
+    let eocd = -1;
+    for (let posicion = bytes.length - 22; posicion >= minimo; posicion -= 1) {
+      if (vista.getUint32(posicion, true) === FIRMA_EOCD) {
+        eocd = posicion;
+        break;
+      }
+    }
+    if (eocd < 0) throw errorXlsx("El archivo está dañado: no se encontró el índice del ZIP.", "XLSX_SIN_EOCD");
+    const totalEntradas = vista.getUint16(eocd + 10, true);
+    const tamanoCentral = vista.getUint32(eocd + 12, true);
+    const offsetCentral = vista.getUint32(eocd + 16, true);
+    if (totalEntradas === 0xffff || tamanoCentral === 0xffffffff || offsetCentral === 0xffffffff) {
+      throw errorXlsx("El archivo usa ZIP64, que este lector no soporta.", "XLSX_ZIP64");
+    }
+    if (totalEntradas > LIMITE_ENTRADAS) {
+      throw errorXlsx("El archivo tiene demasiadas entradas internas.", "XLSX_ENTRADAS");
+    }
+    const entradas = new Map();
+    let posicion = offsetCentral;
+    for (let indice = 0; indice < totalEntradas; indice += 1) {
+      if (posicion + 46 > bytes.length || vista.getUint32(posicion, true) !== FIRMA_CENTRAL) {
+        throw errorXlsx("El archivo está dañado: el índice del ZIP no coincide.", "XLSX_CENTRAL");
+      }
+      const metodo = vista.getUint16(posicion + 10, true);
+      const comprimido = vista.getUint32(posicion + 20, true);
+      const descomprimido = vista.getUint32(posicion + 24, true);
+      const largoNombre = vista.getUint16(posicion + 28, true);
+      const largoExtra = vista.getUint16(posicion + 30, true);
+      const largoComentario = vista.getUint16(posicion + 32, true);
+      const offsetLocal = vista.getUint32(posicion + 42, true);
+      if (comprimido === 0xffffffff || descomprimido === 0xffffffff || offsetLocal === 0xffffffff) {
+        throw errorXlsx("El archivo usa ZIP64, que este lector no soporta.", "XLSX_ZIP64");
+      }
+      const nombre = new TextDecoder("utf-8").decode(bytes.subarray(posicion + 46, posicion + 46 + largoNombre));
+      entradas.set(nombre.replace(/\\/g, "/"), { metodo, comprimido, descomprimido, offsetLocal });
+      posicion += 46 + largoNombre + largoExtra + largoComentario;
+    }
+    return entradas;
+  }
+
+  async function extraer(bytes, entradas, nombre) {
+    const entrada = entradas.get(nombre);
+    if (!entrada) return null;
+    const vista = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const offset = entrada.offsetLocal;
+    if (offset + 30 > bytes.length || vista.getUint32(offset, true) !== FIRMA_ZIP) {
+      throw errorXlsx("El archivo está dañado: falta la cabecera de " + nombre + ".", "XLSX_LOCAL");
+    }
+    const largoNombre = vista.getUint16(offset + 26, true);
+    const largoExtra = vista.getUint16(offset + 28, true);
+    const inicio = offset + 30 + largoNombre + largoExtra;
+    const fin = inicio + entrada.comprimido;
+    if (fin > bytes.length) throw errorXlsx("El archivo está incompleto: " + nombre + " se corta.", "XLSX_CORTADO");
+    const datos = bytes.subarray(inicio, fin);
+    if (entrada.metodo === 0) return datos;
+    if (entrada.metodo === 8) {
+      const inflado = await inflarDeflate(datos);
+      if (inflado.length > LIMITE_DESCOMPRIMIDO) {
+        throw errorXlsx("El archivo se descomprime demasiado (posible ZIP bomba).", "XLSX_BOMBA");
+      }
+      return inflado;
+    }
+    throw errorXlsx("El archivo usa un método de compresión no soportado.", "XLSX_METODO");
+  }
+
+  async function leerTexto(bytes, entradas, nombre) {
+    const datos = await extraer(bytes, entradas, nombre);
+    if (!datos) return null;
+    return new TextDecoder("utf-8").decode(datos);
+  }
+
+  function leerHojas(workbookXml, relsXml, entradas) {
+    const relaciones = new Map();
+    for (const coincidencia of String(relsXml || "").matchAll(/<(?:\w+:)?Relationship\b[^>]*\/?>/g)) {
+      const tag = coincidencia[0];
+      const id = atributo(tag, "Id");
+      const destino = atributo(tag, "Target");
+      if (id && destino) relaciones.set(id, destino);
+    }
+    const hojas = [];
+    for (const coincidencia of String(workbookXml || "").matchAll(/<(?:\w+:)?sheet\b[^>]*\/?>/g)) {
+      const tag = coincidencia[0];
+      const nombre = atributo(tag, "name");
+      if (!nombre) continue;
+      const rid = atributo(tag, "r:id") || atributo(tag, "id");
+      const destino = relaciones.get(rid) || "";
+      hojas.push({
+        nombre,
+        oculta: /hidden|veryHidden/i.test(atributo(tag, "state")),
+        ruta: destino ? resolverRuta(destino, entradas) : "",
+      });
+    }
+    return hojas;
+  }
+
+  function leerCompartidos(sharedXml) {
+    const textos = [];
+    for (const coincidencia of String(sharedXml || "").matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)) {
+      textos.push(textoDeTagsT(coincidencia[1]));
+    }
+    return textos;
+  }
+
+  function leerFilas(sheetXml, compartidos) {
+    const filas = [];
+    const ocultas = [];
+    for (const coincidencia of String(sheetXml || "").matchAll(/<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g)) {
+      const atributos = coincidencia[1] || "";
+      const contenido = coincidencia[2] || "";
+      const numero = Number(atributo("<row" + atributos + ">", "r"));
+      if (Number.isFinite(numero) && numero > 0) {
+        if (filas.length >= LIMITE_FILAS) throw errorXlsx("La hoja tiene más de " + LIMITE_FILAS + " filas.", "XLSX_FILAS");
+        const indice = numero - 1;
+        if (/^(1|true)$/i.test(atributo("<row" + atributos + ">", "hidden"))) ocultas.push(numero);
+        const celdas = [];
+        let secuencial = 0;
+        for (const celda of contenido.matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)) {
+          const tag = "<c" + (celda[1] || "") + ">";
+          const cuerpo = celda[2] || "";
+          const referencia = atributo(tag, "r");
+          let columna = columnaDeRef(referencia);
+          if (columna < 0) columna = secuencial;
+          secuencial = columna + 1;
+          const tipo = atributo(tag, "t");
+          let valor = "";
+          if (tipo === "inlineStr") {
+            const is = cuerpo.match(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/);
+            valor = is ? textoDeTagsT(is[1]) : "";
+          } else {
+            const v = cuerpo.match(/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/);
+            const crudo = v ? decodificarXml(v[1]) : "";
+            if (tipo === "s") valor = compartidos[Number(crudo)] ?? "";
+            else if (tipo === "b") valor = crudo === "1" ? "TRUE" : (crudo === "0" ? "FALSE" : crudo);
+            else valor = crudo;
+          }
+          celdas[columna] = valor;
+        }
+        filas[indice] = Array.from(celdas, (valor) => valor == null ? "" : String(valor));
+      }
+    }
+    // Rellena los huecos que dejan las filas/columnas ausentes sin cambiar la posicion.
+    for (let indice = 0; indice < filas.length; indice += 1) if (!filas[indice]) filas[indice] = [];
+    return { filas, ocultas };
+  }
+
+  async function leerLibro(fuente) {
+    const bytes = aBytes(fuente);
+    const entradas = indiceZip(bytes);
+    const workbookXml = await leerTexto(bytes, entradas, "xl/workbook.xml");
+    if (!workbookXml) throw errorXlsx("El archivo no tiene libro de Excel (falta xl/workbook.xml).", "XLSX_SIN_LIBRO");
+    const relsXml = await leerTexto(bytes, entradas, "xl/_rels/workbook.xml.rels");
+    const sharedXml = await leerTexto(bytes, entradas, "xl/sharedStrings.xml");
+    const compartidos = leerCompartidos(sharedXml);
+    const declaradas = leerHojas(workbookXml, relsXml, entradas);
+    if (!declaradas.length) throw errorXlsx("El archivo no tiene hojas.", "XLSX_SIN_HOJAS");
+    const hojas = [];
+    for (const hoja of declaradas) {
+      if (!hoja.ruta || !entradas.has(hoja.ruta)) continue;
+      const sheetXml = await leerTexto(bytes, entradas, hoja.ruta);
+      const { filas, ocultas } = leerFilas(sheetXml, compartidos);
+      hojas.push({ nombre: hoja.nombre, oculta: hoja.oculta, filas, filasOcultas: ocultas });
+    }
+    if (!hojas.length) throw errorXlsx("El archivo no tiene hojas legibles.", "XLSX_SIN_HOJAS");
+    return { hojas };
+  }
+
+  return {
+    leerLibro,
+    LIMITES: {
+      archivo: LIMITE_ARCHIVO,
+      entradas: LIMITE_ENTRADAS,
+      filas: LIMITE_FILAS,
+      descomprimido: LIMITE_DESCOMPRIMIDO,
+    },
+  };
+});
 (function initPlanningWorkflowCore(root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -7891,6 +8229,119 @@ expandedOts: without(state?.expandedOts),
     };
   }
 
+  /**
+   * LAS OTS QUE UN GUARDADO QUITARIA DE LA COLA SIN QUE NADIE LAS RETIRARA.
+   *
+   * POR QUE EXISTE. MEDIDO 2026-12-03 (OT 4563 y 85 mas). Un guardado a las 13:39:55 UTC envio
+   * `selected_ots` con solo las 45 OTs del ultimo plan programado, mientras su payload todavia
+   * llevaba las operaciones de las otras 83. `plan_guardar` deriva de ese diff las retiradas
+   * (`v_salientes`, schema-supabase-plan.sql:783) y marco `retirada_en` en 795 operaciones de 83
+   * OTs en el mismo instante; la cola quedo en 45 y esas OTs reaparecieron en Backlog al recargar.
+   * Ninguna estaba cerrada en NetSuite, no habia marcas de "por confirmar" y `operation_events`
+   * no registro nada: no fue una generacion, ni un cierre, ni un retiro de una persona. Fue un
+   * estado reemplazado por una lista mas corta y guardado entero.
+   *
+   * LA REGLA QUE ESTE PREDICADO DEFIENDE (RULE-OT-058, que escribe lo que RULE-OT-053 ya exigia): la cola solo se
+   * encoge por un retiro explicito de una persona o por evidencia de cierre. Ni un sync, ni una
+   * importacion, ni una normalizacion pueden encogerla.
+   *
+   * Devuelve las OTs (normalizadas) que estan en `colaAnterior`, no estan en `colaNueva`, no
+   * estan en `removidas` (los tombstones de retiro de esta pagina) y `cerrada` no confirma
+   * cerrada. Vacio = el encogimiento esta autorizado.
+   */
+  function otsQueSePierdenSinPermiso(colaAnterior, colaNueva, opciones) {
+    const antes = Array.isArray(colaAnterior) ? colaAnterior : [];
+    const despues = new Set((Array.isArray(colaNueva) ? colaNueva : []).map(normalize).filter(Boolean));
+    const removidas = new Set(((opciones && opciones.removidas) || []).map(normalize).filter(Boolean));
+    const cerrada = opciones && typeof opciones.cerrada === "function" ? opciones.cerrada : null;
+    const perdidas = [];
+    antes.forEach((ot) => {
+      const clave = normalize(ot);
+      if (!clave || despues.has(clave) || removidas.has(clave)) return;
+      if (cerrada && cerrada(ot) === true) return;
+      if (perdidas.indexOf(clave) < 0) perdidas.push(clave);
+    });
+    return perdidas;
+  }
+
+  function validarOrdenColaImportado(colaActual, bloqueadas, foliosDelArchivo) {
+    // Importar el orden de la cola SOLO reordena: no agrega, no quita y no cambia datos.
+    // La comparacion de folios es literal (trim + mayusculas): "OT-4563" no es "4563",
+    // para no adivinar prefijos ni ceros que el archivo no trae.
+    const claveOt = (valor) => String(valor == null ? "" : valor).trim().toUpperCase();
+    // Se conserva el valor ORIGINAL de la cola (sin trim): el orden devuelto se asigna tal
+    // cual a state.selectedOts. Solo la CLAVE se normaliza para comparar.
+    const cola = (Array.isArray(colaActual) ? colaActual : [])
+      .map((ot) => String(ot == null ? "" : ot))
+      .filter((ot) => claveOt(ot));
+    const bloqueadasSet = new Set((Array.isArray(bloqueadas) ? bloqueadas : []).map(claveOt).filter(Boolean));
+    const porClave = new Map();
+    cola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (clave && !porClave.has(clave)) porClave.set(clave, ot);
+    });
+    const entradas = (Array.isArray(foliosDelArchivo) ? foliosDelArchivo : [])
+      .map((item, indice) => {
+        if (item && typeof item === "object") {
+          return { ot: String(item.ot == null ? "" : item.ot).trim(), fila: Number(item.fila) || indice + 2 };
+        }
+        return { ot: String(item == null ? "" : item).trim(), fila: indice + 2 };
+      })
+      .filter((item) => item.ot);
+    const errores = [];
+    const ignoradas = [];
+    const vistas = new Map();
+    const libresDelArchivo = [];
+    entradas.forEach((entrada) => {
+      const clave = claveOt(entrada.ot);
+      if (vistas.has(clave)) {
+        errores.push({ codigo: "DUPLICADA", ot: entrada.ot, fila: entrada.fila, repetidaEn: vistas.get(clave) });
+        return;
+      }
+      vistas.set(clave, entrada.fila);
+      if (!porClave.has(clave)) {
+        errores.push({ codigo: "AJENA", ot: entrada.ot, fila: entrada.fila });
+        return;
+      }
+      // Una OT que HOY tiene candado visible no deberia venir en el archivo (el export la
+      // excluye). Si viene, se ignora: no se mueve y no se pierde.
+      if (bloqueadasSet.has(clave)) {
+        ignoradas.push({ ot: porClave.get(clave), fila: entrada.fila });
+        return;
+      }
+      libresDelArchivo.push({ ot: porClave.get(clave), clave });
+    });
+    const libresEnCola = cola.filter((ot) => !bloqueadasSet.has(claveOt(ot)));
+    const faltantes = [];
+    const archivoClaves = new Set(libresDelArchivo.map((entrada) => entrada.clave));
+    libresEnCola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (!archivoClaves.has(clave)) faltantes.push(ot);
+    });
+    if (!cola.length) errores.push({ codigo: "COLA_VACIA", ot: "", fila: 0 });
+    if (!entradas.length) errores.push({ codigo: "SIN_OTS", ot: "", fila: 0 });
+    // Una cola con folios repetidos no se puede reordenar sin perder uno: se rechaza.
+    const vistasEnCola = new Set();
+    cola.forEach((ot) => {
+      const clave = claveOt(ot);
+      if (vistasEnCola.has(clave)) errores.push({ codigo: "COLA_DUPLICADA", ot, fila: 0 });
+      else vistasEnCola.add(clave);
+    });
+    if (faltantes.length) {
+      faltantes.forEach((ot) => errores.push({ codigo: "FALTANTE", ot, fila: 0 }));
+    }
+    if (errores.length) {
+      return { ok: false, errores, ignoradas, faltantes, orden: null, cambios: 0, total: cola.length };
+    }
+    const orden = cola.filter((ot) => bloqueadasSet.has(claveOt(ot)))
+      .concat(libresDelArchivo.map((entrada) => entrada.ot));
+    let cambios = 0;
+    for (let indice = 0; indice < orden.length; indice += 1) {
+      if (claveOt(orden[indice]) !== claveOt(cola[indice])) cambios += 1;
+    }
+    return { ok: true, errores, ignoradas, faltantes, orden, cambios, total: cola.length };
+  }
+
   function needsPlanningPreparation(state, ot, signature) {
     if (!isOtEligibleForDraft(state, ot)) return false;
     return String(state?.preparedPlanningByOt?.[ot] || "") !== String(signature || "");
@@ -8431,6 +8882,7 @@ expandedOts: without(state?.expandedOts),
     compareWorkOrderLite, applyConfirmedWorkOrderChanges, schedulingSelectedOts, removeOtFromDraft,
     setDraftOperationCompletion, isPendingDraftOperation, isPublishedPlanSnapshot, operationalPlanOptions, draftExportOperations,
     draftScheduledOperations, reconcileOperationPlanStatuses, pruneDraftToOpenWorkOrders, reconcileActiveWorkOrders, removeClosedWorkOrdersFromDraft, purgeClosedWorkOrderRetention,
+    otsQueSePierdenSinPermiso, validarOrdenColaImportado,
     needsPlanningPreparation, canReusePlanningPreparation, markPlanningPrepared, commitPreparedOtSelection, planningPreparationSignature,
     buildDraftSnapshot, reconcilePublishedPlan, applyDraftToolSelection, effectiveJobTool,
     isCoherentDraft, selectNewestCoherentDraft, selectAuthoritativeRemoteDraft, defaultDailyPlanSource,
@@ -10248,6 +10700,8 @@ function bindElements() {
     "exportCsvBtn",
     "exportBacklogXlsxBtn",
     "exportQueueXlsxBtn",
+    "importQueueXlsxBtn",
+    "importQueueXlsxInput",
     "balanceBtn",
     "printWeekBtn",
     "toolPartInput",
@@ -10470,6 +10924,12 @@ function bindEvents() {
   els.exportCsvBtn.addEventListener("click", exportCsv);
   els.exportBacklogXlsxBtn.addEventListener("click", exportBacklogXlsx);
   els.exportQueueXlsxBtn.addEventListener("click", exportQueueXlsx);
+  // RULE-PLAN-017: el boton Importar solo reordena la cola con el archivo exportado.
+  els.importQueueXlsxBtn?.addEventListener("click", () => els.importQueueXlsxInput?.click());
+  els.importQueueXlsxInput?.addEventListener("change", () => {
+    const archivo = els.importQueueXlsxInput.files && els.importQueueXlsxInput.files[0];
+    if (archivo) importQueueXlsx(archivo);
+  });
   els.exportReleaseXlsxBtn?.addEventListener("click", exportReleaseXlsx);
   // RULE-SUP-078: el reporte "Liberacion real". Exportar e imprimir; el render se dispara al
   // abrir la pestana (showTab) y con el boton de exportar si aun no hay datos.
@@ -18719,16 +19179,19 @@ function renderSubcontractReport() {
   els.subcontractPrintContext.textContent = formatReportDateTime(new Date());
   els.subcontractReport.classList.toggle("report-show-all-table", selection.showAll);
   const statusActions = reportSourceAllowsOperationTracking();
-  const headers = ["OT", "Articulo", "Tipo de subcontrato", "Dias", "Fecha inicio", "Hora inicio", "Fecha fin", "Hora fin", "Comentarios"];
+  // DECISION DEL USUARIO 2026-12-03: la columna muestra PIEZAS, no dias de subcontrato.
+  // La cantidad sale de la ficha de la OT (cantidad total, la misma que usa el reporte de
+  // Liberacion y el caso de la OT cerrada de RULE-REP-028), no de los dias configurados.
+  const headers = ["OT", "Articulo", "Tipo de subcontrato", "Piezas", "Fecha inicio", "Hora inicio", "Fecha fin", "Hora fin", "Comentarios"];
   if (statusActions) headers.push("Estado");
   const body = selection.rows.map((row) => {
     const missingType = !row.type;
-    const missingDays = !(row.days > 0);
+    const missingPieces = !(row.pieces > 0);
     return `<tr>
       <td>${escapeHtml(row.ot)}</td>
       <td>${escapeHtml(row.article)}</td>
       <td class="${missingType ? "report-warning" : ""}">${escapeHtml(row.type || "FALTA CONFIGURAR")}</td>
-      <td class="${missingDays ? "report-warning" : ""}">${missingDays ? "FALTA CONFIGURAR" : escapeHtml(row.days)}</td>
+      <td class="${missingPieces ? "report-warning" : ""}">${missingPieces ? "SIN CANTIDAD" : escapeHtml(formatMaterialQuantity(row.pieces))}</td>
       <td>${escapeHtml(formatReportDate(row.start))}</td>
       <td>${escapeHtml(formatReportTime(row.start))}</td>
       <td>${escapeHtml(formatReportDate(row.end))}</td>
@@ -18771,6 +19234,15 @@ function subcontractRowsForReportWeek(weekDate = state.reportWeekStart) {
   return [...grouped.values()].map((group) => {
     const configuration = reportSnapshot ? {} : (state.otConfigurations[group.ot] || {});
     const workOrder = workOrderForOt(group.ot);
+    // PIEZAS: la cantidad de la OT, no los dias de subcontrato (decision del usuario 2026-12-03).
+    // Se resuelve en la fuente del reporte —el snapshot, si se esta viendo uno— igual que
+    // `releaseReportRows`, y si la ficha ya no esta se usa el resumen de la OT cerrada, que es
+    // de donde salen el articulo y la cantidad cuando la OT se cerro. Sin ficha ni resumen no se
+    // inventa un 0 con forma de dato: la celda lo dice.
+    const fuente = sourceStateForReports();
+    const fichaFuente = workOrderForSource(fuente, group.ot) || workOrder;
+    const resumenCierre = closedSummaryForSource(fuente, group.ot);
+    const piezas = Number(fichaFuente?.quantity) || Number(closedSummaryFichaForOt(resumenCierre, group.ot).quantity) || 0;
     const reportOps = reportOperationsSource();
     const statusOperation = reportOps.find((op) => group.operationIds.includes(op.id));
     const completed = group.statuses.every(Boolean);
@@ -18779,6 +19251,7 @@ function subcontractRowsForReportWeek(weekDate = state.reportWeekStart) {
       article: workOrder?.item || state.operations.find((op) => op.ot === group.ot)?.parte || "",
       type: String(configuration.subcontractType || group.types[0] || "").trim().toUpperCase(),
       days: Math.max(0, Math.round(Number(configuration.subcontractDays || group.days[0] || 0))),
+      pieces: piezas,
       start: new Date(Math.min(...group.starts.map((date) => date.getTime()))),
       end: new Date(Math.max(...group.ends.map((date) => date.getTime()))),
       operations: uniq(group.operations),
@@ -22401,6 +22874,13 @@ async function aplicarEstadoDesdeSupabase(imported) {
   const entrada = imported && typeof imported === "object" ? Object.assign({}, imported) : {};
   if (entrada.excludedCapabilities === undefined) entrada.excludedCapabilities = state.excludedCapabilities;
   const aplicadas = Object.keys(entrada).filter((clave) => entrada[clave] !== undefined);
+  // LO QUE LA BASE TENIA, NO LO QUE LA PAGINA ACABE APLICANDO. Es la referencia contra la que
+  // `guardarPlanEnSupabase` comprueba que la cola no se encoja sin un retiro de una persona
+  // (RULE-OT-058, medido 2026-12-03). Se toma de la lectura y ANTES del apply: si se tomara
+  // despues, una importacion que trajera una lista mas corta quedaria autorizada por si misma.
+  if (Array.isArray(entrada.selectedOts)) {
+    state.__colaLeidaEnSupabase = entrada.selectedOts.map((ot) => String(ot || "").trim()).filter(Boolean);
+  }
   await applyImported(entrada, { preserveLocalPlanning: false, preferRemotePlanning: true });
   // RULE-SUP-068: solo puede encenderse AQUI, dentro de la puerta y tras aplicar:
   // la entrada trajo selectedOts como lista (lectura OK: el fallo llega como
@@ -22611,21 +23091,278 @@ function exportBacklogXlsx() {
   downloadBlob(bytes, "backlog.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
-function exportQueueXlsx() {
-  const jobsByOt = new Map(getPriorityJobs().map((job) => [job.ot, job]));
-  const ordered = state.selectedOts.map((ot) => jobsByOt.get(ot)).filter(Boolean);
-  const rows = ordered.map((job) => [
-    job.ot || "",
-    job.parte || "SIN ARTICULO",
-    job.descripcion || job.materialBase || "Sin descripcion",
-    jobExportCantidad(job),
-    normalizeOtDate(job.dueDate) || "",
-    jobMaquinas(job),
-    jobHerramentales(job),
-    jobExportTipo(job),
-  ]);
-  const bytes = buildXlsxBytes(XLSX_QUEUE_HEADERS, rows, "Planeado / Por planear");
-  downloadBlob(bytes, "planeado-por-planear.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+const COLA_XLSX_HOJA = "Cola";
+const COLA_XLSX_HOJA_CONTROL = "control";
+const COLA_XLSX_SELLO = "plan-produccion-cola-sello-v1";
+
+function planGenerandose() {
+  return Boolean(els.scheduleBtn && els.scheduleBtn.classList.contains("is-running"));
+}
+
+// El candado que CUENTA es el que se VE: la tarjeta lo oculta cuando la OT esta programada
+// (3049-3058). Decision del usuario 2026-12-03: una programada sin candado es libre para el
+// archivo aunque siga en `lockedOts`. RULE-PLAN-017.
+function bloqueadaVisibleCola(ot) {
+  return isJobLocked(ot) && !isProgrammedJobStatus(jobStatusForOt(ot));
+}
+
+function colaBloqueadasVisibles() {
+  return (Array.isArray(state.lockedOts) ? state.lockedOts : []).filter((ot) => bloqueadaVisibleCola(ot));
+}
+
+function filasSelloCola(total) {
+  return [
+    ["sello", COLA_XLSX_SELLO],
+    ["revision", String(Number(state.revision || 0))],
+    ["exportado", new Date().toISOString()],
+    ["total", String(Number(total) || 0)],
+    ["hoja", COLA_XLSX_HOJA],
+  ];
+}
+
+async function exportQueueXlsx() {
+  const boton = els.exportQueueXlsxBtn;
+  if (boton && boton.disabled) return;
+  if (planGenerandose()) return showToast("Esperá a que termine de generarse el plan", 9000);
+  if (!Array.isArray(state.__colaLeidaEnSupabase)) {
+    return showToast("La cola todavía no está sincronizada; esperá y volvé a intentar", 9000);
+  }
+  const libres = (state.selectedOts || []).filter((ot) => !bloqueadaVisibleCola(ot));
+  if (!libres.length) return showToast("No hay OTs libres para exportar", 9000);
+  if (boton) boton.disabled = true;
+  try {
+    // El guardado tiene 900 ms de debounce y flushPlanSave SIEMPRE guarda (sube la revision).
+    // El sello se arma DESPUES para que nazca con la revision que quedo en la base.
+    const guardado = await flushPlanSave("plan");
+    if (!guardado && appSheetDisponible()) {
+      showToast("No se pudo confirmar el estado actual del plan; reintentá en unos segundos", 9000);
+      return;
+    }
+    const jobsByOt = new Map(getPriorityJobs().map((job) => [job.ot, job]));
+    const filas = libres.map((ot, indice) => {
+      const job = jobsByOt.get(ot);
+      return [
+        indice + 1,
+        ot,
+        job && job.parte ? job.parte : "SIN ARTICULO",
+        job ? (job.descripcion || job.materialBase || "Sin descripcion") : "POR CONFIRMAR",
+        job ? jobExportCantidad(job) : 0,
+        job ? (normalizeOtDate(job.dueDate) || "") : "",
+        job ? jobMaquinas(job) : "",
+        job ? jobHerramentales(job) : "",
+        job ? jobExportTipo(job) : "",
+      ];
+    });
+    // Nombre de hoja valido a proposito: "/" esta prohibido en Excel y el nombre viejo
+    // ("Planeado / Por planear") puede hacer que Excel repare el archivo al abrirlo.
+    const bytes = buildMultiSheetXlsxBytes([
+      { name: COLA_XLSX_HOJA, headers: ["Orden", ...XLSX_QUEUE_HEADERS], rows: filas },
+      { name: COLA_XLSX_HOJA_CONTROL, hidden: true, headers: ["Campo", "Valor"], rows: filasSelloCola(libres.length) },
+    ]);
+    downloadBlob(bytes, "planeado-por-planear.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    const bloqueadas = (state.selectedOts || []).length - libres.length;
+    showToast("Archivo exportado: " + libres.length + " OTs libres" + (bloqueadas ? " · " + bloqueadas + " bloqueadas no incluidas" : ""));
+  } catch (error) {
+    showToast("No se pudo exportar: " + (error && error.message ? error.message : error), 9000);
+  } finally {
+    if (boton) boton.disabled = false;
+  }
+}
+
+function nombreHojaClave(nombre) {
+  return String(nombre || "").trim().toLowerCase();
+}
+
+function leerSelloCola(hojas) {
+  const control = (hojas || []).find((hoja) => nombreHojaClave(hoja.nombre) === COLA_XLSX_HOJA_CONTROL);
+  if (!control) return { error: "Este archivo no salió del botón Exportar de esta página. Volvé a exportar." };
+  const valores = {};
+  (control.filas || []).forEach((fila) => {
+    const clave = String(fila && fila[0] != null ? fila[0] : "").trim().toLowerCase();
+    if (clave) valores[clave] = String(fila[1] == null ? "" : fila[1]).trim();
+  });
+  return {
+    sello: valores.sello || "",
+    revision: Number(valores.revision),
+    exportado: valores.exportado || "",
+    total: Number(valores.total),
+    hoja: valores.hoja || "",
+  };
+}
+
+function validarSelloCola(sello) {
+  if (!sello || sello.error) return sello && sello.error ? sello.error : "El archivo no trae el sello de exportación. Volvé a exportar.";
+  if (sello.sello !== COLA_XLSX_SELLO) return "Este archivo no salió del botón Exportar de esta página. Volvé a exportar.";
+  if (!Number.isFinite(sello.revision)) return "El sello del archivo está incompleto. Volvé a exportar.";
+  if (sello.revision !== Number(state.revision || 0)) {
+    return "La cola cambió desde que exportaste (revisión " + sello.revision + " → " + Number(state.revision || 0) + "). Volvé a exportar.";
+  }
+  if (!Number.isFinite(sello.total)) return "El sello del archivo está incompleto. Volvé a exportar.";
+  return "";
+}
+
+// "Orden" a secas NO cuenta como OT: la columna auxiliar se llama asi y elegirla dejaria
+// el import leyendo numeros de orden como folios.
+function encabezadoOt(celda) {
+  return String(celda || "").trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
+}
+
+function buscarColumnaOt(filas) {
+  const alias = new Set(["OT", "ORDEN DE TRABAJO", "FOLIO", "ORDEN DE PRODUCCION"]);
+  const limite = Math.min((filas || []).length, 15);
+  for (let indice = 0; indice < limite; indice += 1) {
+    const fila = filas[indice] || [];
+    for (let columna = 0; columna < fila.length; columna += 1) {
+      if (alias.has(encabezadoOt(fila[columna]))) return { fila: indice, columna };
+    }
+  }
+  return null;
+}
+
+function hojaDeCola(libro, sello) {
+  const hojas = (libro && libro.hojas) || [];
+  const porNombre = hojas.find((hoja) => nombreHojaClave(hoja.nombre) === nombreHojaClave(sello && sello.hoja));
+  if (porNombre) return porNombre;
+  const otras = hojas.filter((hoja) => nombreHojaClave(hoja.nombre) !== COLA_XLSX_HOJA_CONTROL);
+  return otras.find((hoja) => buscarColumnaOt(hoja.filas)) || otras[0] || null;
+}
+
+function htmlListaErrores(errores) {
+  const visibles = (errores || []).slice(0, 30).map((error) => {
+    const detalle = error.codigo === "DUPLICADA"
+      ? "OT " + escapeHtml(error.ot) + " repetida (fila " + error.fila + ", ya estaba en la fila " + error.repetidaEn + ")"
+      : error.codigo === "AJENA"
+        ? "OT " + escapeHtml(error.ot) + " (fila " + error.fila + ") no está en la cola"
+        : error.codigo === "FALTANTE"
+          ? "Falta la OT " + escapeHtml(error.ot)
+        : error.codigo === "COLA_DUPLICADA"
+          ? "La cola tiene la OT " + escapeHtml(error.ot) + " repetida; corregila antes de importar"
+          : error.codigo === "SIN_OTS"
+            ? "El archivo no trae ninguna OT"
+            : error.codigo === "COLA_VACIA"
+              ? "La cola no tiene OTs"
+              : error.ot ? "OT " + escapeHtml(error.ot) : "Error";
+    return "<li>" + detalle + "</li>";
+  });
+  const resto = (errores || []).length > visibles.length ? "<li>y " + (errores.length - visibles.length) + " más</li>" : "";
+  return "<ul>" + visibles.join("") + resto + "</ul>";
+}
+
+async function importQueueXlsx(archivo) {
+  const boton = els.importQueueXlsxBtn;
+  try {
+    if (!archivo) return;
+    if (planGenerandose()) return showToast("Esperá a que termine de generarse el plan", 9000);
+    if (!window.PlanningXlsx || typeof window.PlanningXlsx.leerLibro !== "function") {
+      return showToast("El lector de Excel no está disponible; recargá la página (Ctrl+Shift+R)", 9000);
+    }
+    if (archivo.size > (window.PlanningXlsx.LIMITES?.archivo || 10 * 1024 * 1024)) {
+      return showToast("El archivo supera el máximo de 10 MB", 9000);
+    }
+    if (boton) boton.disabled = true;
+    const libro = await window.PlanningXlsx.leerLibro(new Uint8Array(await archivo.arrayBuffer()));
+    const sello = leerSelloCola(libro.hojas);
+    const errorSello = validarSelloCola(sello);
+    if (errorSello) return showToast(errorSello, 12000);
+    const hoja = hojaDeCola(libro, sello);
+    if (!hoja) return showToast("El archivo no tiene una hoja con la cola", 9000);
+    const encontrado = buscarColumnaOt(hoja.filas);
+    if (!encontrado) return showToast("No encuentro la columna OT en el archivo. Volvé a exportarlo.", 9000);
+    const folios = [];
+    let filasSinOt = 0;
+    hoja.filas.slice(encontrado.fila + 1).forEach((fila, indice) => {
+      const numeroFila = encontrado.fila + indice + 2;
+      const filaSegura = Array.isArray(fila) ? fila : [];
+      const ot = String(filaSegura[encontrado.columna] == null ? "" : filaSegura[encontrado.columna]).trim();
+      const otrasConDatos = filaSegura.some((celda, columna) => columna !== encontrado.columna && String(celda == null ? "" : celda).trim());
+      if (ot) folios.push({ ot, fila: numeroFila });
+      else if (otrasConDatos) filasSinOt += 1;
+    });
+    if (filasSinOt) return showToast("Hay " + filasSinOt + " fila(s) con datos pero sin OT. Completalas o borralas.", 12000);
+    if (!folios.length) return showToast("El archivo no trae ninguna OT", 9000);
+    if (sello.total !== folios.length) {
+      return showToast("El archivo está incompleto: el sello decía " + sello.total + " OTs y trae " + folios.length, 12000);
+    }
+    const bloqueadas = colaBloqueadasVisibles();
+    const resultado = window.PlanningWorkflowCore?.validarOrdenColaImportado
+      ? window.PlanningWorkflowCore.validarOrdenColaImportado(state.selectedOts, bloqueadas, folios)
+      : null;
+    if (!resultado) return showToast("No se pudo validar el archivo", 9000);
+    if (!resultado.ok) {
+      await openPlanningDialog({
+        title: "El archivo no se puede importar",
+        summary: "No se tocó la cola. Corregí el archivo o volvé a exportarlo.",
+        body: htmlListaErrores(resultado.errores),
+        confirmLabel: "Cerrar",
+        cancelVisible: false,
+      });
+      return;
+    }
+    const ocultas = (hoja.filasOcultas || []).filter((fila) => fila > encontrado.fila + 1).length;
+    const detalle = [
+      "<p><strong>" + resultado.total + " OTs</strong> en la cola · <strong>" + resultado.cambios + "</strong> cambian de lugar.</p>",
+      bloqueadas.length ? "<p>" + bloqueadas.length + " bloqueadas suben al principio.</p>" : "",
+      resultado.ignoradas.length ? "<p>" + resultado.ignoradas.length + " bloqueadas venían en el archivo; se ignoran.</p>" : "",
+      ocultas ? "<p>" + ocultas + " filas ocultas también se importan en su posición actual.</p>" : "",
+      "<p>Se aplica a las " + resultado.total + " OTs de la cola, no al filtro de búsqueda.</p>",
+    ].join("");
+    const confirmado = await openPlanningDialog({
+      title: "Importar el orden de la cola",
+      summary: "Archivo válido: " + folios.length + " OTs libres.",
+      body: detalle,
+      confirmLabel: "Aplicar orden",
+    });
+    if (!confirmado) return;
+    await aplicarOrdenColaImportado(resultado);
+  } catch (error) {
+    showToast("No se pudo leer el archivo: " + (error && error.message ? error.message : error), 12000);
+  } finally {
+    if (boton) boton.disabled = false;
+    if (els.importQueueXlsxInput) els.importQueueXlsxInput.value = "";
+  }
+}
+
+async function aplicarOrdenColaImportado(resultado) {
+  const antes = Array.isArray(state.selectedOts) ? state.selectedOts.slice() : [];
+  const orden = Array.isArray(resultado.orden) ? resultado.orden.slice() : [];
+  const clavesAntes = new Set(antes.map(materialOtKey));
+  const clavesOrden = new Set(orden.map(materialOtKey));
+  // Defensa contra un bug de validacion: el orden TIENE que ser una permutacion exacta.
+  const esPermutacion = orden.length === antes.length
+    && clavesOrden.size === clavesAntes.size
+    && orden.every((ot) => clavesAntes.has(materialOtKey(ot)));
+  if (!esPermutacion) {
+    showToast("El orden calculado no coincide con la cola. No se aplicó nada.", 12000);
+    return;
+  }
+  checkpointState();
+  const prioridadesAntes = state.operations.map((operacion) => operacion.prioridad);
+  const queueMoveAntes = state.queueMoveOt;
+  state.selectedOts = orden;
+  state.queueMoveOt = "";
+  // Prioridad de TODAS (incluidas las programadas, que applyQueuePriorities salta), igual
+  // que la recalcula normalizeState al cargar (1913-1917). No se llama normalizeState aca:
+  // reordena la cola (manda al final las OTs "por confirmar") y desharia el orden importado.
+  const prioridadPorOt = new Map(orden.map((ot, indice) => [materialOtKey(ot), indice + 1]));
+  state.operations.forEach((operacion) => {
+    const prioridad = prioridadPorOt.get(materialOtKey(operacion.ot));
+    if (prioridad) operacion.prioridad = prioridad;
+  });
+  saveAndRenderQueueChange("Orden importado: " + orden.length + " OTs");
+  const guardado = await flushPlanSave("plan");
+  if (!guardado && appSheetDisponible()) {
+    // La revision no se movio: si la pantalla quedara con el orden nuevo, la proxima recarga
+    // la desmentiria. Se vuelve al orden anterior y se avisa.
+    state.selectedOts = antes;
+    state.operations.forEach((operacion, indice) => {
+      operacion.prioridad = prioridadesAntes[indice];
+    });
+    state.queueMoveOt = queueMoveAntes;
+    invalidatePriorityJobsCache();
+    renderPriorityQueue();
+    saveState("ui");
+    showToast("No se pudo guardar el orden; la cola volvió al orden anterior", 15000);
+  }
 }
 
 function jobExportCantidad(job) {
@@ -22685,7 +23422,7 @@ function buildMultiSheetXlsxBytes(sheets) {
   const contentTypesOverrides = lista.map((sheet, index) =>
     `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("");
   const workbookSheets = lista.map((sheet, index) =>
-    `<sheet name="${xmlEscape(String(sheet.name || `Hoja${index + 1}`))}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("");
+    `<sheet name="${xmlEscape(String(sheet.name || `Hoja${index + 1}`))}" sheetId="${index + 1}"${sheet.hidden === true ? ' state="hidden"' : ""} r:id="rId${index + 1}"/>`).join("");
   const workbookRels = lista.map((sheet, index) =>
     `<Relationship Id="rId${index + 1}" Type="${XLSX_NS_OFFICE}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("");
   const entries = [
@@ -25153,6 +25890,41 @@ async function guardarPlanEnSupabase(opciones = {}) {
     showToast("Supabase no esta disponible en este build: no se puede guardar el plan");
     return false;
   }
+  // RULE-OT-058 / MEDIDO 2026-12-03: LA COLA NO SE ENCOGE SOLA.
+  //
+  // Un guardado a las 13:39:55 UTC envio `selected_ots` con solo las 45 OTs del ultimo plan
+  // programado mientras su payload todavia llevaba las operaciones de las otras 83. El RPC deriva
+  // de ese diff las retiradas (`v_salientes`) y marco 795 operaciones de 83 OTs en el mismo
+  // instante: la cola quedo en 45 y esas OTs volvieron a Backlog al recargar. Ninguna estaba
+  // cerrada, no habia marcas de "por confirmar" y `operation_events` no registro nada, o sea que
+  // no fue una generacion, ni un cierre, ni un retiro de una persona.
+  //
+  // Aqui se compara la cola que se va a escribir contra la ULTIMA COLA LEIDA de Supabase
+  // (`__colaLeidaEnSupabase`, que pone la puerta de lectura y cada guardado exitoso). Si el
+  // guardado quitaria OTs que esta pagina no retiro (`_locallyRemovedDraftOts`) y que no estan
+  // confirmadas como cerradas, NO SE ESCRIBE: se avisa con los folios. Preferir un guardado
+  // detenido y un aviso a repetir el 3 de diciembre, que dejo 86 OTs fuera del plan y sus
+  // operaciones retiradas. Sin lectura previa (arranque sin sesion) no hay contra que comparar y
+  // la guarda no aplica: el comportamiento es el de siempre.
+  const coreDeCola = typeof window !== "undefined" ? window.PlanningWorkflowCore : PlanningWorkflowCore;
+  const colaLeida = Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : null;
+  const colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
+    ? coreDeCola.otsQueSePierdenSinPermiso(colaLeida, state.selectedOts, {
+      removidas: state._locallyRemovedDraftOts,
+      cerrada: (ot) => isConfirmedClosedWorkOrder(ot),
+    })
+    : [];
+  if (colaSinPermiso.length) {
+    state.__colaBloqueada = colaSinPermiso;
+    const muestra = colaSinPermiso.slice(0, 4).join(", ");
+    showToast(
+      "No se guardo: este guardado iba a quitar de Planeado " + colaSinPermiso.length +
+      " OT(s) sin que nadie las retirara (" + muestra + (colaSinPermiso.length > 4 ? ", ..." : "") +
+      "). No se escribio nada. Recarga la pagina.",
+      12000
+    );
+    return false;
+  }
   // LA COLA VACIA QUE SI HAY QUE ESCRIBIR. RULE-SUP-062 frena un estado vacio
   // (frenoDelRpc antes de llamar a plan_guardar, y escribirEspejo con 0 filas en
   // el camino viejo) porque una lectura fallida no puede vaciar el plan entero.
@@ -25244,6 +26016,10 @@ async function guardarPlanEnSupabase(opciones = {}) {
   const seleccionEscrita =
     informe.camino === "rpc" || Boolean(tablaSeleccion && !tablaSeleccion.nota);
   if (colaVaciadaPorRetiro && seleccionEscrita) delete state._locallyRemovedDraftOts;
+  // LO QUE ACABA DE ESCRIBIRSE ES LA NUEVA REFERENCIA: el siguiente guardado se compara contra
+  // esto, y un encogimiento posterior sin retiro de una persona vuelve a quedar detenido
+  // (RULE-OT-053, ver la guarda al principio de esta funcion).
+  state.__colaLeidaEnSupabase = (state.selectedOts || []).map((ot) => String(ot || "").trim()).filter(Boolean);
   if (Array.isArray(informe.avisos) && informe.avisos.length) {
     // MEDIDO 2026-10-07 (usuario, en produccion): antes esto ponia TODOS los avisos como
     // toasts en cascada — showToast reemplaza el unico #toast, los avisos se pisaban unos a
@@ -25305,8 +26081,10 @@ async function guardarSyncDeOrdenesTrabajoEnSupabase() {
 }
 
 /**
- * Guarda los CATALOGOS en Supabase: las nueve tablas de guardarCatalogos (las seis de la
- * pestana Catalogos, mas operators y matrix de la Matriz y machine_catalog, unica de la pagina).
+ * Guarda los CATALOGOS en Supabase: las diez tablas de guardarCatalogos (las seis de la
+ * pestana Catalogos, mas operators, capabilities y matrix de la Matriz, y machine_catalog,
+ * unica de la pagina). capabilities se sumo el 2026-12-02 (RULE-SUP-081): la matriz la
+ * editaba en memoria y el sync/recarga la borraba.
  *
  * POR QUE ESTE CAMINO Y NO EL DE LOS CATALOGOS DE ANTES. Antes, guardar un catalogo
  * era `saveCatalogState()`, que escribe las hojas de Apps Script y dispara el
@@ -25324,7 +26102,8 @@ async function guardarSyncDeOrdenesTrabajoEnSupabase() {
  * ciegas se llevaria filas que la pagina todavia no conoce.
  *
  * Devuelve true si se escribio sin errores. Los avisos se muestran SIEMPRE, tambien
- * en el camino bueno: el aviso de la pestana de Matriz no escrita es informacion que
+ * en el camino bueno: el aviso de la pestana de Matriz (que dice que capabilities y
+ * matrix si se guardaron y que operation_catalog es de NetSuite) es informacion que
  * la persona necesita, no un fallo.
  */
 /**
@@ -28223,11 +29002,15 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    * Tablas por las que el arranque NO alarma de antiguedad. Son DOS casos distintos, y por eso la
    * lista es de TABLAS, no de "sin escritor":
    *
-   * (1) SIN ESCRITOR DESDE LA PAGINA: capabilities, operation_catalog y ot_types. Su unico
-   *     escritor es el ESPEJO de las Hojas (16-supabase-catalogo.js), que corre cuando un guardado
-   *     llega al despliegue de Apps Script, y ese puente esta apagado (RULE-SUP-030). Estan
-   *     congeladas en la siembra de NetSuite, asi que SIEMPRE saldrian viejas y nadie podria
-   *     refrescarlas desde la app.
+   * (1) SIN ESCRITOR DESDE LA PAGINA: operation_catalog y ot_types. Su unico escritor es el
+   *     ESPEJO de las Hojas (16-supabase-catalogo.js), que corre cuando un guardado llega al
+   *     despliegue de Apps Script, y ese puente esta apagado (RULE-SUP-030). Estan congeladas en
+   *     la siembra de NetSuite, asi que SIEMPRE saldrian viejas y nadie podria refrescarlas desde
+   *     la app.
+   *
+   *     capabilities SALIO DE ESTA LISTA el 2026-12-02: la pagina ya la escribe
+   *     (supabase-writer.js, catalogo `capabilities`), asi que su antiguedad SI es una senal:
+   *     si la matriz se edito y la tabla sigue vieja, el guardado no llego.
    *
    * (2) SOLO CAMBIAN AL CAMBIAR UNA DECISION: machine_planning_overrides. La pagina SI la escribe
    *     (supabase-writer.js, al apartar una maquina con excluded === true), pero su contenido es
@@ -28244,7 +29027,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    * calendar_exceptions, ot_configurations, article_configurations, machine_catalog) SIGUEN
    * midiendose: ahi un dato viejo si puede significar que el guardado no llego.
    */
-  const TABLAS_SIN_AVISO_DE_ANTIGUEDAD = ["capabilities", "operation_catalog", "ot_types", "machine_planning_overrides"];
+  const TABLAS_SIN_AVISO_DE_ANTIGUEDAD = ["operation_catalog", "ot_types", "machine_planning_overrides"];
 
   /**
    * Antiguedad de lo leido: cuando se escribio por ULTIMA VEZ. Sin esto, una tabla con
@@ -28576,9 +29359,11 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // de consola y, peor, el aviso de "Datos viejos" nunca veia esos catalogos. Varias
     // rebanadas salen de la MISMA tabla (las cuatro de operador, todas de `operators`),
     // asi que se sondea una vez por tabla y el informe se indexa por tabla. Ver RULE-SUP-074.
-    // Y NO SE SONDEAN LAS TABLAS SIN AVISO UTIL (RULE-SUP-075): las tres que solo escribe el
-    // espejo de las Hojas (apagado) y machine_planning_overrides, que solo cambia al cambiar un
+    // Y NO SE SONDEAN LAS TABLAS SIN AVISO UTIL (RULE-SUP-075): las que solo escribe el espejo
+    // de las Hojas (apagado) y machine_planning_overrides, que solo cambia al cambiar un
     // apartado. Saldrian viejas sin accion real desde la app. Ver TABLAS_SIN_AVISO_DE_ANTIGUEDAD.
+    // capabilities ya NO esta vetada: la pagina la escribe (2026-12-02).
+
     const fuentes = resultado.fuentes || {};
     const tablas = [];
     for (const rebanada of Object.keys(resultado.catalogs || {})) {
@@ -29559,18 +30344,22 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // CATALOGOS: lo que edita la persona en la pestana Catalogos
   // ---------------------------------------------------------------------------
   //
-  // QUE ES Y QUE NO ES. Estas nueve tablas NO son un espejo del estado: son
+  // QUE ES Y QUE NO ES. Estas diez tablas NO son un espejo del estado: son
   // CATALOGOS, y el estado es la vista que de ellas tiene la pagina. Por eso aqui NO
   // se borra la tabla entera y se reescribe (el modelo de las seis de plan_guardar):
   // se hace UPSERT por clave natural de lo que hay en el estado (anexo), y el borrado
   // comparativo esta APAGADO desde 2026-09-30 (ver BORRADO APAGADO, abajo). La razon
-  // esta medida: OCHO de las nueve (todas menos machine_catalog) las escribe TAMBIEN
+  // esta medida: NUEVE de las diez (todas menos machine_catalog) las escribe TAMBIEN
   // el espejo de las Hojas (16-supabase-catalogo.js, borra-e-inserta desde las Hojas
   // congeladas), o sea que hay un segundo escritor (riesgo documentado en Project
   // Memory, decision del usuario 2026-10-03) y un borrado masivo desde un navegador
   // con estado viejo se llevaria filas que la persona todavia no ha visto. Es el mismo
   // peligro medido de la cabecera para operations/work_orders/materials, aqui con un
-  // escritor menos visible.
+  // escritor menos visible. capabilities se sumo a ese grupo el 2026-12-02: la pagina
+  // ya la escribe (RULE-SUP-081) y el espejo la sigue borrando-e-insertando desde la
+  // hoja CONGELADA, asi que si el espejo llegara a correr repondria las 76 filas de la
+  // siembra y se llevaria las claves agregadas. El espejo esta apagado (RULE-SUP-030);
+  // queda declarado como riesgo, no como algo que este codigo pueda evitar.
   //
   // POR QUE EL BORRADO NECESITA `clavesLeidas` Y NO PUEDE HACERSE SOLO. Para saber
   // que fila hay que borrar hay que compararla con lo que se leyo AL ARRANCAR. Sin
@@ -29583,12 +30372,20 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   //
   // LO QUE NO SE ESCRIBE, Y POR QUE. MEDIDO 2026-10-03: operators y matrix YA se
   // escriben desde aqui (arriba en CATALOGOS, con el mapeo inverso de mapOperators /
-  // mapMatrixFull de supabase-reader.js), asi que la pestana Matriz se guarda. Lo que
-  // sigue SIN escritora desde la pagina son capabilities y operation_catalog (y
-  // ot_types, que es de la hoja): su forma en el estado es indexada y con reglas
-  // derivadas (operationRules, capacityModes, cts), y mapearlas enteras al reves sin
-  // medir cada columna seria inventar el contrato. Se declara como no escrito y la
-  // pagina lo avisa, en vez de fingir que se guardo.
+  // mapMatrixFull de supabase-reader.js), asi que la pestana Matriz se guarda.
+  //
+  // MEDIDO 2026-12-02, BUG REPORTADO: capabilities TAMBIEN se escribe desde aqui.
+  // Antes no, y el sintoma era exactamente "agrego una operacion a la matriz, genero
+  // el plan y dice que falta, y al rato vuelve a aparecer como disponible". addCt
+  // agregaba la clave a state.configuredCapabilities, el guardado mandaba operators y
+  // matrix pero NO la fila de capabilities; el sync que corre antes de generar (o una
+  // recarga) volvia a leer la tabla vieja y pisaba la lista. La clave `ct::LABEL` ya
+  // lleva el CT y la operacion, que era el motivo por el que se creia imposible
+  // mapearla: la fila se puede reconstruir sin inventar columnas.
+  //
+  // Lo que sigue SIN escritora desde la pagina es operation_catalog (es el listado de
+  // NetSuite) y ot_types (es de la hoja). Se declaran en el aviso, en vez de fingir
+  // que se guardaron.
   //
   // MEDIDO 2026-09-29: con la sesion, RLS DEJA ESCRIBIR estas tablas. La sonda
   // .openchamber/sonda-rls-escritura.mjs manda un DELETE con un filtro que no puede
@@ -29598,10 +30395,10 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // falta el puente para ningun catalogo.
 
   /**
-   * Las nueve tablas, su clave natural y el mapeo desde el estado. El mapeo es el
+   * Las diez tablas, su clave natural y el mapeo desde el estado. El mapeo es el
    * INVERSO EXACTO de mapTools, mapSubcontracts, mapCalendar, mapOtConfigurations,
-   * mapArticleConfigurations, mapOperators, mapMatrixFull y mapMachines en
-   * supabase-reader.js: si uno de los dos lados cambia un nombre, el otro tiene que
+   * mapArticleConfigurations, mapOperators, mapCapabilities, mapMatrixFull y mapMachines
+   * en supabase-reader.js: si uno de los dos lados cambia un nombre, el otro tiene que
    * cambiarlo en la misma TASK, porque un guardado y su lectura tienen que cerrar.
    */
   const CATALOGOS = [
@@ -29796,6 +30593,75 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
             rendimiento_pct: Math.round(numero(rendimiento[n], 100)),
           };
         }).filter(Boolean);
+      },
+    },
+    {
+      tabla: "capabilities",
+      // MEDIDO 2026-12-02: clave unica `key`, 76 filas congeladas en la siembra del
+      // 2026-09-28 y ni una escritura despues. La matriz sumaba 78 claves, 7 de ellas
+      // sin fila aqui: esas 7 son operaciones que la persona agrego y que el siguiente
+      // sync/recarga borro del estado (MISSING_CAPABILITY al generar el plan).
+      //
+      // DE DONDE SALE CADA COLUMNA. El estado NO guarda un objeto por capacidad: guarda
+      // listas de claves. Pero la clave es `ct::LABEL` (capabilityKey, app.js), asi que
+      // el CT sale del prefijo y la operacion del sufijo, con el MISMO criterio que
+      // capabilityFromKey. No hay columna inventada: lo que el estado edita por clave
+      // (capacityModes, operationRules) se mapea tal cual, y el lector lo vuelve a leer
+      // con mapCapabilities.
+      //
+      // POR QUE activa=false Y NO DELETE. removeCapability mueve la clave a
+      // hiddenCapabilities, y mapCapabilities traduce activa=false a esa misma lista.
+      // Asi la operacion retirada sigue existiendo (no se pierde su matriz ni sus
+      // reglas) y el borrado no depende de una intencion que nadie registro.
+      clave: "key",
+      mapear: function (state) {
+        const catalogo = new Map();
+        (Array.isArray(state.operationCatalog) ? state.operationCatalog : [])
+          .concat(Array.isArray(state.customCapabilities) ? state.customCapabilities : [])
+          .forEach(function (item) {
+            if (item && item.key) catalogo.set(texto(item.key), item);
+          });
+        const custom = new Set((Array.isArray(state.customCapabilities) ? state.customCapabilities : [])
+          .map(function (item) { return texto(item && item.key); })
+          .filter(Boolean));
+        const reglas = state.operationRules && typeof state.operationRules === "object" ? state.operationRules : {};
+        const modos = state.capacityModes && typeof state.capacityModes === "object" ? state.capacityModes : {};
+        // Map y no arreglo: la misma clave dos veces en un POST da 23505 y se perderia el
+        // guardado ENTERO. Y si estuviera en las dos listas, gana `oculta` (activa=false),
+        // que es lo que hace isCapabilityConfigured (app.js) con una clave en ambas.
+        const filas = new Map();
+
+        function meter(key, activa) {
+          const k = texto(key);
+          if (!k) return;
+          // Sin `::` no se puede saber a que CT pertenece: esa clave se deja fuera antes
+          // que escribir una fila con el CT de otra capacidad (el plan asignaria mal).
+          // No se borra: el borrado solo sale de registrarBorrado (RULE-SUP-061).
+          const corte = k.indexOf("::");
+          if (corte <= 0) return;
+          const ct = k.slice(0, corte).trim();
+          const item = catalogo.get(k) || {};
+          const regla = reglas[k] || reglas[ct] || {};
+          filas.set(k, {
+            key: k,
+            ct: ct,
+            operacion: texto(item.label) || k.slice(corte + 2).replace(/_/g, " "),
+            activa: Boolean(activa),
+            capacidad: String(modos[k] || modos[ct] || "FINITA").toUpperCase(),
+            solapamiento: numero(regla.overlap, 1),
+            eficiencia_pct: Math.round(numero(regla.efficiency, 100)),
+            palabras_clave: texto(regla.keywords),
+            requiere_herramental: booleano(regla.requiresTool, false),
+            requiere_kit: booleano(regla.requiresKit, false),
+            custom: custom.has(k),
+          });
+        }
+
+        (Array.isArray(state.configuredCapabilities) ? state.configuredCapabilities : [])
+          .forEach(function (key) { meter(key, true); });
+        (Array.isArray(state.hiddenCapabilities) ? state.hiddenCapabilities : [])
+          .forEach(function (key) { meter(key, false); });
+        return [...filas.values()];
       },
     },
     {
@@ -30209,31 +31075,14 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     if (opts.ambito === "matrix") {
       informe.avisos.push(
         // MEDIDO 2026-09-30: esto eran ~470 caracteres y el toast tiene max-width: 360px con
-        // font-size: 11px: salia cortado por abajo y sin final. Es el MISMO fallo que el de los
-        // avisos del ERP, y lo cometi dos veces porque no habia un candado que lo midiera. Hay
-        // un test que mide el largo de los avisos del escritor.
+        // font-size: 11px: salia cortado por abajo y sin final. Hay un test que mide el largo
+        // de los avisos del escritor.
         //
-        // EL CORTO DICE QUE SE GUARDARON DOS Y QUE NO SE GUARDAN OTRAS DOS. El por que de
-        // cada una esta arriba, en los comments de los catalogos.
-        //
-        // MEDIDO 2026-10-01, CORRECCION DE UN MOTIVO QUE ESTABA MAL. Este texto decia que
-        // "a capabilities le faltan dos columnas a la pagina (ct y operacion, y el lector no
-        // las trae por capacidad, asi que escribirla las mandaria vacias en 76 filas)". Es
-        // FALSO: mapCapabilities (supabase-reader.js) SI lee las dos columnas de la tabla.
-        // El motivo real es otro y es mas grave: PP_buildState_ (02-storage.js:480-493), que
-        // es el CONTRATO del estado, no guarda el CT por capacidad. Solo lo mete en una lista
-        // plana `state.cts` (sin decir a que clave pertenece) y guarda OPERACION como `label`
-        // DENTRO de customCapabilities, y solo cuando custom es true. O sea que la
-        // associacion clave -> ct se DESTRUYE al leer: despues de un viaje de ida y vuelta no
-        // hay forma de saber que CT le tocaba a cada capacidad, ni aunque el lector trajera la
-        // columna. Escribirla exigiria 76 filas a las que se les pondria un CT equivocado, que
-        // es peor que no escribirla: el plan asignaria maquinas por una capacidad ajena.
-        // Para cerrarlo habria que cambiar el CONTRATO del estado (guardar ct y operacion por
-        // clave) y todos los que lo consumen, no solo el escritor.
-        //
-        // Y operation_catalog es el listado de operaciones DE NETSUITE: si la pagina lo
+        // MEDIDO 2026-12-02: capabilities YA se guarda (ver el catalogo de arriba), asi que
+        // el aviso deja de decir que no. Lo unico que sigue sin escribirse desde la pagina es
+        // operation_catalog, que es el listado de operaciones DE NETSUITE: si la pagina lo
         // escribiera, pisaria el ERP con lo local.
-        "Matriz: se guardaron operators y matrix. NO capabilities ni operation_catalog (de NetSuite)."
+        "Matriz: se guardaron operators, capabilities y matrix. operation_catalog no (es de NetSuite)."
       );
     }
     return cerrar(informe, t0);
@@ -33229,8 +34078,9 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    * escrituras, en el mismo orden que saveAppSheet de la web principal (app.js:14446):
    * primero el plan (writer.guardar sube la revision en app_state y detecta
    * CONFLICT_REVISION) y, solo si entro, los catalogos de la matriz (writer.guardarCatalogos
-   * con ambito matrix: sube operators y matrix, y NO capabilities/operation_catalog, que
-   * son de NetSuite -- el mismo recorte de la pestana de Matriz). Si el plan falla por
+   * con ambito matrix: sube operators, capabilities y matrix; operation_catalog NO, que es
+   * de NetSuite -- el mismo recorte de la pestana de Matriz desde el 2026-12-02, RULE-SUP-081).
+   * Si el plan falla por
    * conflicto NO se escriben catalogos: una matriz encima de un plan que no entro seria
    * guardar lo que no ocurrio.
    *

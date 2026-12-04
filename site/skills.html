@@ -3599,18 +3599,22 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // CATALOGOS: lo que edita la persona en la pestana Catalogos
   // ---------------------------------------------------------------------------
   //
-  // QUE ES Y QUE NO ES. Estas nueve tablas NO son un espejo del estado: son
+  // QUE ES Y QUE NO ES. Estas diez tablas NO son un espejo del estado: son
   // CATALOGOS, y el estado es la vista que de ellas tiene la pagina. Por eso aqui NO
   // se borra la tabla entera y se reescribe (el modelo de las seis de plan_guardar):
   // se hace UPSERT por clave natural de lo que hay en el estado (anexo), y el borrado
   // comparativo esta APAGADO desde 2026-09-30 (ver BORRADO APAGADO, abajo). La razon
-  // esta medida: OCHO de las nueve (todas menos machine_catalog) las escribe TAMBIEN
+  // esta medida: NUEVE de las diez (todas menos machine_catalog) las escribe TAMBIEN
   // el espejo de las Hojas (16-supabase-catalogo.js, borra-e-inserta desde las Hojas
   // congeladas), o sea que hay un segundo escritor (riesgo documentado en Project
   // Memory, decision del usuario 2026-10-03) y un borrado masivo desde un navegador
   // con estado viejo se llevaria filas que la persona todavia no ha visto. Es el mismo
   // peligro medido de la cabecera para operations/work_orders/materials, aqui con un
-  // escritor menos visible.
+  // escritor menos visible. capabilities se sumo a ese grupo el 2026-12-02: la pagina
+  // ya la escribe (RULE-SUP-081) y el espejo la sigue borrando-e-insertando desde la
+  // hoja CONGELADA, asi que si el espejo llegara a correr repondria las 76 filas de la
+  // siembra y se llevaria las claves agregadas. El espejo esta apagado (RULE-SUP-030);
+  // queda declarado como riesgo, no como algo que este codigo pueda evitar.
   //
   // POR QUE EL BORRADO NECESITA `clavesLeidas` Y NO PUEDE HACERSE SOLO. Para saber
   // que fila hay que borrar hay que compararla con lo que se leyo AL ARRANCAR. Sin
@@ -3623,12 +3627,20 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   //
   // LO QUE NO SE ESCRIBE, Y POR QUE. MEDIDO 2026-10-03: operators y matrix YA se
   // escriben desde aqui (arriba en CATALOGOS, con el mapeo inverso de mapOperators /
-  // mapMatrixFull de supabase-reader.js), asi que la pestana Matriz se guarda. Lo que
-  // sigue SIN escritora desde la pagina son capabilities y operation_catalog (y
-  // ot_types, que es de la hoja): su forma en el estado es indexada y con reglas
-  // derivadas (operationRules, capacityModes, cts), y mapearlas enteras al reves sin
-  // medir cada columna seria inventar el contrato. Se declara como no escrito y la
-  // pagina lo avisa, en vez de fingir que se guardo.
+  // mapMatrixFull de supabase-reader.js), asi que la pestana Matriz se guarda.
+  //
+  // MEDIDO 2026-12-02, BUG REPORTADO: capabilities TAMBIEN se escribe desde aqui.
+  // Antes no, y el sintoma era exactamente "agrego una operacion a la matriz, genero
+  // el plan y dice que falta, y al rato vuelve a aparecer como disponible". addCt
+  // agregaba la clave a state.configuredCapabilities, el guardado mandaba operators y
+  // matrix pero NO la fila de capabilities; el sync que corre antes de generar (o una
+  // recarga) volvia a leer la tabla vieja y pisaba la lista. La clave `ct::LABEL` ya
+  // lleva el CT y la operacion, que era el motivo por el que se creia imposible
+  // mapearla: la fila se puede reconstruir sin inventar columnas.
+  //
+  // Lo que sigue SIN escritora desde la pagina es operation_catalog (es el listado de
+  // NetSuite) y ot_types (es de la hoja). Se declaran en el aviso, en vez de fingir
+  // que se guardaron.
   //
   // MEDIDO 2026-09-29: con la sesion, RLS DEJA ESCRIBIR estas tablas. La sonda
   // .openchamber/sonda-rls-escritura.mjs manda un DELETE con un filtro que no puede
@@ -3638,10 +3650,10 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // falta el puente para ningun catalogo.
 
   /**
-   * Las nueve tablas, su clave natural y el mapeo desde el estado. El mapeo es el
+   * Las diez tablas, su clave natural y el mapeo desde el estado. El mapeo es el
    * INVERSO EXACTO de mapTools, mapSubcontracts, mapCalendar, mapOtConfigurations,
-   * mapArticleConfigurations, mapOperators, mapMatrixFull y mapMachines en
-   * supabase-reader.js: si uno de los dos lados cambia un nombre, el otro tiene que
+   * mapArticleConfigurations, mapOperators, mapCapabilities, mapMatrixFull y mapMachines
+   * en supabase-reader.js: si uno de los dos lados cambia un nombre, el otro tiene que
    * cambiarlo en la misma TASK, porque un guardado y su lectura tienen que cerrar.
    */
   const CATALOGOS = [
@@ -3836,6 +3848,75 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
             rendimiento_pct: Math.round(numero(rendimiento[n], 100)),
           };
         }).filter(Boolean);
+      },
+    },
+    {
+      tabla: "capabilities",
+      // MEDIDO 2026-12-02: clave unica `key`, 76 filas congeladas en la siembra del
+      // 2026-09-28 y ni una escritura despues. La matriz sumaba 78 claves, 7 de ellas
+      // sin fila aqui: esas 7 son operaciones que la persona agrego y que el siguiente
+      // sync/recarga borro del estado (MISSING_CAPABILITY al generar el plan).
+      //
+      // DE DONDE SALE CADA COLUMNA. El estado NO guarda un objeto por capacidad: guarda
+      // listas de claves. Pero la clave es `ct::LABEL` (capabilityKey, app.js), asi que
+      // el CT sale del prefijo y la operacion del sufijo, con el MISMO criterio que
+      // capabilityFromKey. No hay columna inventada: lo que el estado edita por clave
+      // (capacityModes, operationRules) se mapea tal cual, y el lector lo vuelve a leer
+      // con mapCapabilities.
+      //
+      // POR QUE activa=false Y NO DELETE. removeCapability mueve la clave a
+      // hiddenCapabilities, y mapCapabilities traduce activa=false a esa misma lista.
+      // Asi la operacion retirada sigue existiendo (no se pierde su matriz ni sus
+      // reglas) y el borrado no depende de una intencion que nadie registro.
+      clave: "key",
+      mapear: function (state) {
+        const catalogo = new Map();
+        (Array.isArray(state.operationCatalog) ? state.operationCatalog : [])
+          .concat(Array.isArray(state.customCapabilities) ? state.customCapabilities : [])
+          .forEach(function (item) {
+            if (item && item.key) catalogo.set(texto(item.key), item);
+          });
+        const custom = new Set((Array.isArray(state.customCapabilities) ? state.customCapabilities : [])
+          .map(function (item) { return texto(item && item.key); })
+          .filter(Boolean));
+        const reglas = state.operationRules && typeof state.operationRules === "object" ? state.operationRules : {};
+        const modos = state.capacityModes && typeof state.capacityModes === "object" ? state.capacityModes : {};
+        // Map y no arreglo: la misma clave dos veces en un POST da 23505 y se perderia el
+        // guardado ENTERO. Y si estuviera en las dos listas, gana `oculta` (activa=false),
+        // que es lo que hace isCapabilityConfigured (app.js) con una clave en ambas.
+        const filas = new Map();
+
+        function meter(key, activa) {
+          const k = texto(key);
+          if (!k) return;
+          // Sin `::` no se puede saber a que CT pertenece: esa clave se deja fuera antes
+          // que escribir una fila con el CT de otra capacidad (el plan asignaria mal).
+          // No se borra: el borrado solo sale de registrarBorrado (RULE-SUP-061).
+          const corte = k.indexOf("::");
+          if (corte <= 0) return;
+          const ct = k.slice(0, corte).trim();
+          const item = catalogo.get(k) || {};
+          const regla = reglas[k] || reglas[ct] || {};
+          filas.set(k, {
+            key: k,
+            ct: ct,
+            operacion: texto(item.label) || k.slice(corte + 2).replace(/_/g, " "),
+            activa: Boolean(activa),
+            capacidad: String(modos[k] || modos[ct] || "FINITA").toUpperCase(),
+            solapamiento: numero(regla.overlap, 1),
+            eficiencia_pct: Math.round(numero(regla.efficiency, 100)),
+            palabras_clave: texto(regla.keywords),
+            requiere_herramental: booleano(regla.requiresTool, false),
+            requiere_kit: booleano(regla.requiresKit, false),
+            custom: custom.has(k),
+          });
+        }
+
+        (Array.isArray(state.configuredCapabilities) ? state.configuredCapabilities : [])
+          .forEach(function (key) { meter(key, true); });
+        (Array.isArray(state.hiddenCapabilities) ? state.hiddenCapabilities : [])
+          .forEach(function (key) { meter(key, false); });
+        return [...filas.values()];
       },
     },
     {
@@ -4249,31 +4330,14 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     if (opts.ambito === "matrix") {
       informe.avisos.push(
         // MEDIDO 2026-09-30: esto eran ~470 caracteres y el toast tiene max-width: 360px con
-        // font-size: 11px: salia cortado por abajo y sin final. Es el MISMO fallo que el de los
-        // avisos del ERP, y lo cometi dos veces porque no habia un candado que lo midiera. Hay
-        // un test que mide el largo de los avisos del escritor.
+        // font-size: 11px: salia cortado por abajo y sin final. Hay un test que mide el largo
+        // de los avisos del escritor.
         //
-        // EL CORTO DICE QUE SE GUARDARON DOS Y QUE NO SE GUARDAN OTRAS DOS. El por que de
-        // cada una esta arriba, en los comments de los catalogos.
-        //
-        // MEDIDO 2026-10-01, CORRECCION DE UN MOTIVO QUE ESTABA MAL. Este texto decia que
-        // "a capabilities le faltan dos columnas a la pagina (ct y operacion, y el lector no
-        // las trae por capacidad, asi que escribirla las mandaria vacias en 76 filas)". Es
-        // FALSO: mapCapabilities (supabase-reader.js) SI lee las dos columnas de la tabla.
-        // El motivo real es otro y es mas grave: PP_buildState_ (02-storage.js:480-493), que
-        // es el CONTRATO del estado, no guarda el CT por capacidad. Solo lo mete en una lista
-        // plana `state.cts` (sin decir a que clave pertenece) y guarda OPERACION como `label`
-        // DENTRO de customCapabilities, y solo cuando custom es true. O sea que la
-        // associacion clave -> ct se DESTRUYE al leer: despues de un viaje de ida y vuelta no
-        // hay forma de saber que CT le tocaba a cada capacidad, ni aunque el lector trajera la
-        // columna. Escribirla exigiria 76 filas a las que se les pondria un CT equivocado, que
-        // es peor que no escribirla: el plan asignaria maquinas por una capacidad ajena.
-        // Para cerrarlo habria que cambiar el CONTRATO del estado (guardar ct y operacion por
-        // clave) y todos los que lo consumen, no solo el escritor.
-        //
-        // Y operation_catalog es el listado de operaciones DE NETSUITE: si la pagina lo
+        // MEDIDO 2026-12-02: capabilities YA se guarda (ver el catalogo de arriba), asi que
+        // el aviso deja de decir que no. Lo unico que sigue sin escribirse desde la pagina es
+        // operation_catalog, que es el listado de operaciones DE NETSUITE: si la pagina lo
         // escribiera, pisaria el ERP con lo local.
-        "Matriz: se guardaron operators y matrix. NO capabilities ni operation_catalog (de NetSuite)."
+        "Matriz: se guardaron operators, capabilities y matrix. operation_catalog no (es de NetSuite)."
       );
     }
     return cerrar(informe, t0);
@@ -7269,8 +7333,9 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    * escrituras, en el mismo orden que saveAppSheet de la web principal (app.js:14446):
    * primero el plan (writer.guardar sube la revision en app_state y detecta
    * CONFLICT_REVISION) y, solo si entro, los catalogos de la matriz (writer.guardarCatalogos
-   * con ambito matrix: sube operators y matrix, y NO capabilities/operation_catalog, que
-   * son de NetSuite -- el mismo recorte de la pestana de Matriz). Si el plan falla por
+   * con ambito matrix: sube operators, capabilities y matrix; operation_catalog NO, que es
+   * de NetSuite -- el mismo recorte de la pestana de Matriz desde el 2026-12-02, RULE-SUP-081).
+   * Si el plan falla por
    * conflicto NO se escriben catalogos: una matriz encima de un plan que no entro seria
    * guardar lo que no ocurrio.
    *
