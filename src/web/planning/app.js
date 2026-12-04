@@ -9644,16 +9644,19 @@ function renderSubcontractReport() {
   els.subcontractPrintContext.textContent = formatReportDateTime(new Date());
   els.subcontractReport.classList.toggle("report-show-all-table", selection.showAll);
   const statusActions = reportSourceAllowsOperationTracking();
-  const headers = ["OT", "Articulo", "Tipo de subcontrato", "Dias", "Fecha inicio", "Hora inicio", "Fecha fin", "Hora fin", "Comentarios"];
+  // DECISION DEL USUARIO 2026-12-03: la columna muestra PIEZAS, no dias de subcontrato.
+  // La cantidad sale de la ficha de la OT (cantidad total, la misma que usa el reporte de
+  // Liberacion y el caso de la OT cerrada de RULE-REP-028), no de los dias configurados.
+  const headers = ["OT", "Articulo", "Tipo de subcontrato", "Piezas", "Fecha inicio", "Hora inicio", "Fecha fin", "Hora fin", "Comentarios"];
   if (statusActions) headers.push("Estado");
   const body = selection.rows.map((row) => {
     const missingType = !row.type;
-    const missingDays = !(row.days > 0);
+    const missingPieces = !(row.pieces > 0);
     return `<tr>
       <td>${escapeHtml(row.ot)}</td>
       <td>${escapeHtml(row.article)}</td>
       <td class="${missingType ? "report-warning" : ""}">${escapeHtml(row.type || "FALTA CONFIGURAR")}</td>
-      <td class="${missingDays ? "report-warning" : ""}">${missingDays ? "FALTA CONFIGURAR" : escapeHtml(row.days)}</td>
+      <td class="${missingPieces ? "report-warning" : ""}">${missingPieces ? "SIN CANTIDAD" : escapeHtml(formatMaterialQuantity(row.pieces))}</td>
       <td>${escapeHtml(formatReportDate(row.start))}</td>
       <td>${escapeHtml(formatReportTime(row.start))}</td>
       <td>${escapeHtml(formatReportDate(row.end))}</td>
@@ -9696,6 +9699,15 @@ function subcontractRowsForReportWeek(weekDate = state.reportWeekStart) {
   return [...grouped.values()].map((group) => {
     const configuration = reportSnapshot ? {} : (state.otConfigurations[group.ot] || {});
     const workOrder = workOrderForOt(group.ot);
+    // PIEZAS: la cantidad de la OT, no los dias de subcontrato (decision del usuario 2026-12-03).
+    // Se resuelve en la fuente del reporte —el snapshot, si se esta viendo uno— igual que
+    // `releaseReportRows`, y si la ficha ya no esta se usa el resumen de la OT cerrada, que es
+    // de donde salen el articulo y la cantidad cuando la OT se cerro. Sin ficha ni resumen no se
+    // inventa un 0 con forma de dato: la celda lo dice.
+    const fuente = sourceStateForReports();
+    const fichaFuente = workOrderForSource(fuente, group.ot) || workOrder;
+    const resumenCierre = closedSummaryForSource(fuente, group.ot);
+    const piezas = Number(fichaFuente?.quantity) || Number(closedSummaryFichaForOt(resumenCierre, group.ot).quantity) || 0;
     const reportOps = reportOperationsSource();
     const statusOperation = reportOps.find((op) => group.operationIds.includes(op.id));
     const completed = group.statuses.every(Boolean);
@@ -9704,6 +9716,7 @@ function subcontractRowsForReportWeek(weekDate = state.reportWeekStart) {
       article: workOrder?.item || state.operations.find((op) => op.ot === group.ot)?.parte || "",
       type: String(configuration.subcontractType || group.types[0] || "").trim().toUpperCase(),
       days: Math.max(0, Math.round(Number(configuration.subcontractDays || group.days[0] || 0))),
+      pieces: piezas,
       start: new Date(Math.min(...group.starts.map((date) => date.getTime()))),
       end: new Date(Math.max(...group.ends.map((date) => date.getTime()))),
       operations: uniq(group.operations),
