@@ -13602,13 +13602,6 @@ async function exportQueueXlsx() {
   if (!libres.length) return showToast("No hay OTs libres para exportar", 9000);
   if (boton) boton.disabled = true;
   try {
-    // El guardado tiene 900 ms de debounce y flushPlanSave SIEMPRE guarda (sube la revision).
-    // El sello se arma DESPUES para que nazca con la revision que quedo en la base.
-    const guardado = await flushPlanSave("plan");
-    if (!guardado && appSheetDisponible()) {
-      showToast("No se pudo confirmar el estado actual del plan; reintentá en unos segundos", 9000);
-      return;
-    }
     const jobsByOt = new Map(getPriorityJobs().map((job) => [job.ot, job]));
     const filas = libres.map((ot, indice) => {
       const job = jobsByOt.get(ot);
