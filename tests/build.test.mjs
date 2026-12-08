@@ -1683,6 +1683,9 @@ test("el cliente conserva y muestra operationCatalogWarning", async () => {
   const alertsStart = app.indexOf("function planAlertItems()");
   const alertsEnd = app.indexOf("function renderPriorityList()", alertsStart);
   const alertsSource = app.slice(alertsStart, alertsEnd);
+  const renderAlertsStart = app.indexOf("function renderPlanAlerts()");
+  const renderAlertsEnd = app.indexOf("function planAlertItems()", renderAlertsStart);
+  const renderAlertsSource = app.slice(renderAlertsStart, renderAlertsEnd);
   const state = {
     operations: [],
     materials: [],
@@ -1734,13 +1737,24 @@ test("el cliente conserva y muestra operationCatalogWarning", async () => {
   });
 
   // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): una OT que la cola conserva solo porque la base la
-  // tiene (sin ficha ni operaciones, o sea sin tarjeta) tiene que quedar NOMBRADA: si no, el plan
-  // guarda bien pero nadie sabe que hay una OT invisible que solo se puede devolver a backlog.
+  // tiene (sin ficha ni operaciones, o sea sin tarjeta) tiene que quedar NOMBRADA y con salida: el
+  // aviso es por OT y trae `retirar`, que habilita el retiro manual (tombstone + guardado). Si solo
+  // se nombrara, la persona veria el plan guardar y una OT invisible que nadie puede decidir.
   state.selectedOts = ["3583"];
-  const sinFicha = planAlertItems().find((alert) => alert.title === "OTs en el plan sin ficha");
+  const sinFicha = planAlertItems().find((alert) => alert.ot === "3583");
   assert.ok(sinFicha, "la OT de la cola sin job se nombra en pantalla");
-  assert.match(sinFicha.message, /3583/);
-  assert.match(sinFicha.message, /devuelva a backlog/);
+  assert.match(sinFicha.title, /3583/);
+  assert.equal(sinFicha.retirar, true, "el aviso ofrece el retiro manual de ESA OT");
+  assert.match(renderAlertsSource, /data-alert-retirar/, "el aviso llega al DOM con su accion");
+  assert.match(renderAlertsSource, /retirarOtDeColaSinFicha\(ot\)/, "el aviso llama a la accion, no escribe en el render");
+  const actionStart = app.indexOf("function retirarOtDeColaSinFicha(ot)");
+  const actionEnd = app.indexOf("async function performSelectJob(", actionStart);
+  const actionSource = app.slice(actionStart, actionEnd);
+  assert.match(actionSource, /Desbloquearla y retirarla del plan/,
+    "una OT bloqueada sin tarjeta se puede desbloquear desde el mismo aviso");
+  assert.match(actionSource, /state\.lockedOts\s*=\s*\(state\.lockedOts/,
+    "la accion quita el candado antes de retirar");
+  assert.match(actionSource, /selectJob\(ot,\s*false\)/, "la accion usa el retiro de siempre");
 });
 
 test("el backlog renderiza una ventana inicial de 30 trabajos con controles progresivos", async () => {

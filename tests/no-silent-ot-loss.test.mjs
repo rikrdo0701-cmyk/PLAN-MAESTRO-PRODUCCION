@@ -127,7 +127,15 @@ const AUTORIZADAS = new Set([
   //
   // Y el filtro conserva el resto: quita SOLO las OTs que no tienen ficha, que es lo unico
   // que bloquea el plan.
-  "src/web/planning/app.js :: siguen()",]);
+  "src/web/planning/app.js :: siguen()",
+  // RULE-OT-058 / MEDIDO 2026-12-08 (usuario, OT 3583). La 3583 esta en `selected_ots` pero no
+  // tiene ficha ni operaciones (cerrada en NetSuite, sin ensamble ni transacciones) y esta
+  // bloqueada; no tiene tarjeta, asi que no hay otro boton para retirarla ni para desbloquearla.
+  // Esta accion SOLO corre al tocar el aviso "OT ... en el plan sin ficha", pide confirmacion
+  // (y avisa del candado) y delega en `selectJob(ot, false)`: el retiro es HUMANO y deja el
+  // tombstone de `_locallyRemovedDraftOts` que RULE-OT-058 exige. No es un render ni un podador
+  // automatico: sin el toque de la persona, ninguna OT sale.
+  "src/web/planning/app.js :: retirarOtDeColaSinFicha()",]);
 
 async function jsFiles(sub) {
   const out = [];

@@ -12330,7 +12330,7 @@ function renderPlanAlerts() {
   const alerts = planAlertItems();
   els.planAlerts.hidden = alerts.length === 0;
   els.planAlerts.innerHTML = alerts.slice(0, 6).map((alert) => `
-    <button class="plan-alert plan-alert--${escapeHtml(alert.level)}" type="button" data-alert-ot="${escapeHtml(alert.ot || "")}">
+    <button class="plan-alert plan-alert--${escapeHtml(alert.level)}" type="button" data-alert-ot="${escapeHtml(alert.ot || "")}" data-alert-retirar="${alert.retirar ? "1" : ""}">
       <strong>${escapeHtml(alert.title)}</strong>
       <span>${escapeHtml(alert.message)}</span>
     </button>
@@ -12338,6 +12338,15 @@ function renderPlanAlerts() {
   els.planAlerts.querySelectorAll("[data-alert-ot]").forEach((button) => {
     button.addEventListener("click", () => {
       const ot = button.dataset.alertOt;
+      if (!ot) return;
+      if (button.dataset.alertRetirar === "1") {
+        // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): una OT que esta lectura no puede sostener
+        // (cerrada en NetSuite y fuera de la ventana del espejo) no tiene tarjeta ni detalle: este
+        // aviso es su unica salida. El retiro lo hace una accion, no el render: un render no
+        // escribe en la cola (tests/no-silent-ot-loss.test.mjs).
+        Promise.resolve(retirarOtDeColaSinFicha(ot)).finally(() => { renderPlanAlerts(); });
+        return;
+      }
       const job = getPriorityJobs().find((item) => item.ot === ot);
       if (!job) return;
       openSelectedJobDetail(ot);
@@ -12434,18 +12443,21 @@ function planAlertItems() {
   // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): LA OT QUE SOLO SOSTIENE LA LECTURA SE DICE.
   // Una OT de `selected_ots` sin ficha ni operaciones en esta lectura ya no se poda (sigue en el
   // plan) pero no tiene tarjeta ni se puede programar. Sin este aviso, la persona ve un plan que
-  // guarda bien y una OT invisible que nadie puede decidir: aqui queda nombrada y se puede
-  // devolver a backlog con el boton de siempre, que deja el tombstone y autoriza el guardado.
+  // guarda bien y una OT invisible que nadie puede decidir. El aviso es POR OT y se puede tocar:
+  // `retirar` habilita el retiro manual de ESA OT (tombstone + guardado, RULE-OT-058), que es la
+  // salida legitima cuando NetSuite ya la cerro y el espejo no la va a traer (cerradas fuera de la
+  // ventana de 90 dias, RULE-SUP-050). Sin `retirar`, tocar el aviso solo abre el detalle.
   const jobsEnCola = new Set(getPriorityJobs().map((job) => String(job.ot || "").trim().toUpperCase()));
   const sinRespaldo = (state.selectedOts || [])
     .filter((ot) => !jobsEnCola.has(String(ot || "").trim().toUpperCase()));
-  if (sinRespaldo.length) {
+  for (const ot of sinRespaldo) {
     alerts.push({
       level: "warning",
-      title: "OTs en el plan sin ficha",
-      message: "Siguen en Planeado pero esta lectura no trae su ficha ni sus operaciones: "
-        + sinRespaldo.slice(0, 6).join(", ") + (sinRespaldo.length > 6 ? ", ..." : "")
-        + ". Se conservan hasta que NetSuite las mande o alguien las devuelva a backlog.",
+      ot: String(ot),
+      retirar: true,
+      title: `OT ${ot} en el plan sin ficha`,
+      message: "Sigue en Planeado pero esta lectura no trae su ficha ni sus operaciones. "
+        + "Si ya se cerro en NetSuite, tocala para retirarla del plan.",
     });
   }
   for (const alert of state.netSuiteChangeAlerts || []) {
@@ -13069,6 +13081,33 @@ function selectJob(ot, selected) {
   })();
   individualPlanningActions.set(key, action);
   return action;
+}
+
+/**
+ * RULE-OT-058 / MEDIDO 2026-12-08 (usuario, OT 3583): RETIRAR UNA OT DE LA COLA QUE NO TIENE TARJETA.
+ *
+ * La OT 3583 esta en `selected_ots` pero esta lectura no trae su ficha ni sus operaciones (cerrada
+ * en NetSuite, sin ensamble ni transacciones, fuera de la ventana de 90 dias del espejo). Sin
+ * tarjeta no hay boton de retirar ni de desbloquear: su unica salida es el aviso "OT ... en el plan
+ * sin ficha", que llama aqui. El retiro es HUMANO: se confirma y, si la OT esta bloqueada, la misma
+ * confirmacion lo dice y la desbloquea (no hay otra pantalla donde hacerlo). Despues entra el
+ * retiro de siempre (`selectJob(ot, false)`), que deja el tombstone de `_locallyRemovedDraftOts` y
+ * autoriza el guardado.
+ */
+function retirarOtDeColaSinFicha(ot) {
+  const clave = materialOtKey(ot);
+  if (!clave) return false;
+  const candados = Array.isArray(state.lockedOts) ? state.lockedOts : [];
+  const bloqueada = candados.some((item) => materialOtKey(item) === clave);
+  const mensaje = bloqueada
+    ? `La OT ${ot} esta bloqueada. Desbloquearla y retirarla del plan? Se ira a backlog en el siguiente guardado.`
+    : `Retirar la OT ${ot} del plan? Se ira a backlog en el siguiente guardado.`;
+  if (!window.confirm(mensaje)) return false;
+  if (bloqueada) {
+    state.lockedOts = (state.lockedOts || []).filter((item) => materialOtKey(item) !== clave);
+    if (typeof invalidatePriorityJobsCache === "function") invalidatePriorityJobsCache();
+  }
+  return selectJob(ot, false);
 }
 
 async function performSelectJob(ot, selected, outcome = {}) {
