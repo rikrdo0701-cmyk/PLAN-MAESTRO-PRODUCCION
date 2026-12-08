@@ -128,6 +128,10 @@ const AUTORIZADAS = new Set([
   // Y el filtro conserva el resto: quita SOLO las OTs que no tienen ficha, que es lo unico
   // que bloquea el plan.
   "src/web/planning/app.js :: siguen()",
+  // MEDIDO 2026-12-08 (usuario, OT 3583): `siguen()` DEJA EL TOMBSTONE (`rememberDraftRemovedOts(noExisten)`)
+  // PARA QUE EL GUARDADO NO FRENE EL RETIRO. Sin eso, un ciclo de generar-plan → guardar → freno →
+  // recarga se repetia para siempre. El retiro es de una persona (pulso "Generar plan" sabiendo que la
+  // OT no tiene ficha) y el aviso del toast lo dice, asi que no es silencioso.
   // RULE-OT-058 / MEDIDO 2026-12-08 (usuario, OT 3583). La 3583 esta en `selected_ots` pero no
   // tiene ficha ni operaciones (cerrada en NetSuite, sin ensamble ni transacciones) y esta
   // bloqueada; no tiene tarjeta, asi que no hay otro boton para retirarla ni para desbloquearla.

@@ -101,13 +101,20 @@ define(['N/query'], (query) => {
   // planificar. `ORDER BY t.enddate DESC NULLS LAST, t.tranid` para que, si hay que
   // recortar, se pierdan las viejas y no las recientes.
   //
+  // MEDIDO 2026-12-08 (usuario, OT 3583): EL TOPE DE 300 YA ESTABA RECORTANDO LA VENTANA.
+  // `work_orders` tenia exactamente 300 cerradas y la mas vieja incluida vencia el 2026-11-03,
+  // mientras la 3583 vencio el 2026-10-02 (dentro de los 90 dias). La fila no llegaba al
+  // espejo, `confirmWorkOrderClosures` contestaba found:false y la app no podia probar el
+  // cierre: la OT quedaba en `selected_ots`, sin ficha, frenando "Generar plan" para siempre.
+  // 1000 cubre la ventana completa sin acercarse al limite de filas de SuiteQL (5000).
+  //
   // NO SE PUEDO VERIFICAR DESDE EL REPO: la aritmetica `SYSDATE - 90` y el `NULLS LAST` /
   // `FETCH NEXT` de SuiteQL no se pueden correr desde aca. Por eso la consulta de cerradas
   // va en su propio `try/catch` y su fallo degrada la accion a "solo abiertas" CON AVISO,
   // en vez de tumbar la accion entera: si `workorders_` fallara completo, la ingesta
   // vaciaria `work_orders` entera (RULE-SUP-048).
   const DIAS_OT_CERRADAS = 90;
-  const MAX_OT_CERRADAS = 300;
+  const MAX_OT_CERRADAS = 1000;
   // `revision_bom` ES LA REVISION QUE IMPRIME LA HOJA DE INSPECCION (celda REV). Sale de
   // `billofmaterialsrevision`, o sea del BOM/enrutamiento de la OT en NetSuite, que siempre
   // viene como "<nombre del BOM> REV <letra>": la OT 2752 trae "CCA 519 C REV C" y la hoja

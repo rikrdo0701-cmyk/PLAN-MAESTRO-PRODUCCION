@@ -125,7 +125,7 @@ test("la accion workorders consulta abiertas Y cerradas, en ese orden", () => {
   assert.equal(salida.ok, true);
   assert.equal(salida.totalRows, 2);
   assert.deepEqual(salida.rows.map((f) => f.ot), ["2624", "3302"]);
-  assert.deepEqual(salida.cerradas, { incluidas: 1, dias: 90, tope: 300 });
+  assert.deepEqual(salida.cerradas, { incluidas: 1, dias: 90, tope: 1000 });
 });
 
 test("el estatus crudo de la cerrada llega intacto: es el dato que faltaba", () => {
@@ -156,9 +156,11 @@ test("el SQL de cerradas: tres palabras de estatus, planta 1, ventana de 90 y to
   // RULE-OT-051 vuelve a faltar justo en las que NetSuite cerro sin fecha).
   assert.match(sql, /\(t\.enddate IS NULL OR t\.enddate >= SYSDATE - 90\)/);
   // Orden y tope: si hay que recortar, se pierden las viejas; el tope es PROPIO para que
-  // un trimestre lleno de cerradas no se coma el lugar de las abiertas.
+  // un trimestre lleno de cerradas no se coma el lugar de las abiertas. 1000 y no 300:
+  // MEDIDO 2026-12-08, con 300 la ventana de 90 dias quedaba recortada y la OT 3583 (vencida
+  // 2026-10-02) no llegaba al espejo, o sea que la confirmacion de cierre no tenia la fila.
   assert.match(sql, /ORDER BY t\.enddate DESC NULLS LAST, t\.tranid/);
-  assert.match(sql, /FETCH NEXT 300 ROWS ONLY/);
+  assert.match(sql, /FETCH NEXT 1000 ROWS ONLY/);
 });
 
 test("el SQL de abiertas no cambio: sigue siendo el de antes, sin ventana ni tope", () => {
@@ -195,7 +197,7 @@ test("si la consulta de ABIERTAS falla, la accion se cae (degradar ahi seria vac
   assert.throws(() => r.post({ accion: "workorders" }), /Failed to parse SQL/);
 });
 
-test("sin cerrada no hay aviso, y las diez columnas del espejo no se multiplican", () => {
+test("sin cerrada no hay aviso, y las once columnas del espejo no se multiplican", () => {
   const r = restlet(porPosicion([cruda("2624", ABIERTA)], [], [
     { wo_internal_id: 92624, cant_ensamblada: 10 },
   ]));
@@ -203,7 +205,7 @@ test("sin cerrada no hay aviso, y las diez columnas del espejo no se multiplican
   assert.equal("aviso" in salida, false, " el aviso es solo para el fallo, no para el cero");
   assert.deepEqual(salida.headers, [
     "wo_internal_id", "ot", "articulo", "descripcion", "cantidad", "estatus", "cliente", "fecha_vencimiento",
-    "cant_ensamblada", "cant_pendiente",
+    "cant_ensamblada", "cant_pendiente", "revision_bom",
   ]);
   assert.deepEqual(Object.keys(salida.rows[0]).sort(), salida.headers.slice().sort());
 });
@@ -312,17 +314,31 @@ test("accion 'todas': los siete sub-resultados, y el de workorders con la ventan
 });
 
 test("las dos copias del espejo declaran la MISMA ventana", () => {
-  // El archivo desplegado y el diseno propuesto comparten el numero. Si uno cambia y el otro
-  // no, el proximo que despliegue el otro entra con otra ventana sin que nadie lo note.
+  // La VENTANA (90 dias) es el parametro de negocio y tiene que ser una sola: si un archivo
+  // cambia y el otro no, el proximo que despliegue el otro entra con otra ventana sin que nadie
+  // lo note.
   const enUnificado = fuente.match(/const DIAS_OT_CERRADAS = (\d+);/);
   const enSync = fuenteSync.match(/const DIAS_OT_CERRADAS = (\d+);/);
   assert.ok(enUnificado, " el 2246 tiene que declarar DIAS_OT_CERRADAS");
   assert.ok(enSync, " el diseno propuesto declara DIAS_OT_CERRADAS");
   assert.equal(enUnificado[1], enSync[1]);
+  // EL TOPE NO SE ATA ENTRE LOS DOS ARCHIVOS, Y ESTA ES LA RAZON (medido 2026-12-08, OT 3583).
+  // El tope del 2246 desplegado es un tope de FILAS, y 300 ya estaba recortando la ventana: con
+  // `work_orders` en exactamente 300 cerradas, la mas vieja incluida vencia el 2026-11-03 y la
+  // OT 3583 (vencida el 2026-10-02, dentro de los 90 dias) se quedaba fuera del espejo. La
+  // confirmacion de cierre contestaba found:false y la OT frenaba "Generar plan" para siempre.
+  // El tope ahora tiene que alcanzar para los 90 dias, y 1000 lo hace con margen.
+  // El archivo del diseno propuesto NO puede subir igual: ahi cada fila cerrada paga un
+  // `record.load` (10 unidades de gobierno) en `leerEnsamblada_`, y 1000 filas revientan la
+  // ejecucion. Por eso su `maxScanCerradas` sigue en 300: la ventana es comun, el tope responde
+  // a otro costo.
   const topeUnificado = fuente.match(/const MAX_OT_CERRADAS = (\d+);/);
   const topeSync = fuenteSync.match(/maxScanCerradas: (\d+)/);
   assert.ok(topeUnificado && topeSync);
-  assert.equal(topeUnificado[1], topeSync[1]);
+  assert.ok(Number(topeUnificado[1]) >= 1000,
+    "el tope del 2246 tiene que cubrir los 90 dias completos (la OT 3583 quedo fuera con 300)");
+  assert.equal(Number(topeSync[1]), 300,
+    "el diseno propuesto mantiene 300: cada fila cerrada cuesta un record.load");
 });
 
 test("el 2246 es el unico que emite work_orders, y ahora tambien la cantidad ensamblada", () => {

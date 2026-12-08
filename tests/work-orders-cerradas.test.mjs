@@ -84,6 +84,17 @@ function puente({ workOrders = [] } = {}) {
         const clave = String(ot).trim();
         return workOrders.filter((w) => String(w.ot).trim() === clave);
       },
+      // MEDIDO 2026-12-08 (OT 3583): `confirmWorkOrderClosures` y `fetchNetSuiteWorkOrdersLite`
+      // leen `work_orders` con `readTableEntero` porque la tabla puede pasar de 1000 filas. En
+      // estas pruebas la tabla es chica, asi que pagina una sola vez y sirve lo mismo.
+      readTableEntero: async (tabla, opciones) => {
+        leidas.push(tabla);
+        if (tabla !== "work_orders") return [];
+        const ot = opciones && opciones.filters && opciones.filters.ot;
+        if (!ot) return workOrders;
+        const clave = String(ot).trim();
+        return workOrders.filter((w) => String(w.ot).trim() === clave);
+      },
     }),
   };
   contexto.globalThis = contexto;

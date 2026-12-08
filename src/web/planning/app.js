@@ -6602,10 +6602,22 @@ async function scheduleCurrentPlanImpl() {
     // estar en work_orders, y era la unica de esas. Se quita de verdad porque mientras siga
     // ahi el plan no se puede generar nunca, y no hay otra accion que lo desbloquee. El aviso
     // lo dice, para que la persona sepa que se toco su plan.
+    //
+    // RULE-OT-058 / MEDIDO 2026-12-08 (usuario, OT 3583): EL RETIRO TIENE QUE LLEGAR A LA BASE.
+    // Este bloque quitaba la OT de `state.selectedOts` y encolaba el guardado, pero no la
+    // registraba como retirada de ESTA pagina. `guardarPlanEnSupabase` compara la cola nueva
+    // contra `__colaLeidaEnSupabase` y solo autoriza el encogimiento por un tombstone
+    // (`_locallyRemovedDraftOts`) o por cierre confirmado en el espejo; aqui no habia ninguno de
+    // los dos, asi que el guardado se frenaba con "iba a quitar de Planeado 1 OT sin que nadie
+    // las retirara". Al recargar, `normalizeState` la conservaba (esta en la cola leida, RULE-OT-058)
+    // y el ciclo se repetia: generar el plan nunca terminaba de sacarla. El retiro ya es de una
+    // persona (pulso Generar plan y el aviso le dice que la OT no esta en NetSuite); lo unico que
+    // faltaba era dejar la constancia que el guardado reconoce.
     if (noExisten.length) {
       const siguen = (state.selectedOts || []).filter(function (ot) { return noExisten.indexOf(normalizeStatus(ot)) < 0; });
       if (siguen.length !== (state.selectedOts || []).length) {
         state.selectedOts = siguen;
+        if (typeof rememberDraftRemovedOts === "function") rememberDraftRemovedOts(noExisten);
         queueAppSheetSave("plan");
       }
     }

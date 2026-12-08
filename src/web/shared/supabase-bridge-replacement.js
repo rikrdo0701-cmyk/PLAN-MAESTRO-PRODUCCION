@@ -106,7 +106,12 @@
    */
   async function fetchNetSuiteWorkOrdersLite() {
     const r = getReader();
-    const rows = await r.readTable("work_orders", { order: "ot.asc" });
+    // RULE-SUP-050 / MEDIDO 2026-12-08 (OT 3583): la ingesta ya puede traer hasta 1000 cerradas
+    // de 90 dias ademas de las abiertas, o sea mas de las 1000 que PostgREST entrega sin paginar.
+    // Con `readTable` el corte era silencioso y se perdian las ultimas del orden (las OTs
+    // recientes, que son las que la confirmacion de cierre necesita). `work_orders` esta en
+    // ORDEN_PAGINADO; aqui se pagina igual y con el mismo orden.
+    const rows = await r.readTableEntero("work_orders", { order: "ot.asc" });
     const workOrders = r.soloWorkOrdersAbiertas(rows);
     // MEDIDO 2026-10-30: los precios de venta de TODAS las OTs por articulo (abiertas y
     // cerradas). `soloWorkOrdersAbiertas` deja fuera las cerradas porque se planan, pero sus
@@ -269,7 +274,7 @@
     const otList = Array.isArray(ots) ? ots : [];
     if (!otList.length) return { results: {}, asked: 0 };
 
-    const workOrders = await r.readTable("work_orders", { order: "ot.asc" });
+    const workOrders = await r.readTableEntero("work_orders", { order: "ot.asc" });
     const woByOt = {};
     (workOrders || []).forEach((wo) => {
       const key = String(wo.ot || "").trim();

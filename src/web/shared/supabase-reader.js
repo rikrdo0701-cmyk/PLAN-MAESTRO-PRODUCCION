@@ -1715,6 +1715,12 @@
     // PostgREST (1000) corta las ultimas, que son justo las mas recientes. Las OTs 4487/4488
     // completadas no llegaban al estado y la pagina mostraba su operacion como PENDIENTE.
     operation_plan_statuses: "ot.asc,secuencia.asc",
+    // MEDIDO 2026-12-08 (usuario, OT 3583): `work_orders` tiene 451 filas hoy, pero la ingesta
+    // pasa a traer las cerradas de 90 dias completas (MAX_OT_CERRADAS 300 -> 1000) y con las
+    // abiertas se va a pasar de 1000. Sin paginar, PostgREST corta en silencio y las que se
+    // pierden son las ultimas del orden: justo las OTs recientes, que son las que hay que
+    // confirmar como cerradas. `ot` es unica en la tabla, asi que el orden es estable.
+    work_orders: "ot.asc",
     inventory: "item.asc",
     items: "codigo.asc",
   };

@@ -149,16 +149,55 @@ test("una tabla de mas de 50000 filas no entra en ciclo sin fin: el tope corta e
   assert.equal(filas.length, 50 * MAX_ROWS);
 });
 
-test("`ORDEN_PAGINADO` declara `operations`, que es la tabla que rebasa `db-max-rows`", async () => {
+test("`ORDEN_PAGINADO` declara las tablas que rebasan `db-max-rows`", async () => {
   const { reader } = lectorConDbMaxRows({});
   // La lista es manual a proposito: cuando otra tabla crezca de 1000 hay que AGREGARLA aqui, y una
   // prueba que la leyera sola no dejaria ver el olvido.
   // MEDIDO 2026-10-31: inventory e items tambien rebasan db-max-rows (1975 y 2536 filas).
+  // MEDIDO 2026-12-08 (OT 3583): work_orders pasa de 1000 al traer las cerradas de 90 dias
+  // completas (MAX_OT_CERRADAS 300 -> 1000) mas las abiertas.
   // Orden alfabetico porque la prueba usa .sort().
-  assert.deepEqual(Object.keys(reader.ORDEN_PAGINADO).sort(), ["inventory", "items", "operations"]);
+  assert.deepEqual(Object.keys(reader.ORDEN_PAGINADO).sort(), ["inventory", "items", "operation_plan_statuses", "operations", "work_orders"]);
   assert.match(reader.ORDEN_PAGINADO.operations, /^ot\.asc/);
+  assert.match(reader.ORDEN_PAGINADO.operation_plan_statuses, /^ot\.asc/);
   assert.match(reader.ORDEN_PAGINADO.inventory, /^item\.asc/);
   assert.match(reader.ORDEN_PAGINADO.items, /^codigo\.asc/);
+  assert.match(reader.ORDEN_PAGINADO.work_orders, /^ot\.asc/);
+});
+
+test("la confirmacion de cierre lee `work_orders` paginada: no se le escapa una cerrada de la segunda pagina", async () => {
+  // MEDIDO 2026-12-08 (OT 3583): con el tope de cerradas en 1000, `work_orders` pasa de las 1000
+  // filas que PostgREST entrega sin paginar. La fila que la confirmacion necesita puede quedar en
+  // la segunda pagina, y el corte es silencioso: la OT se leia como `found:false` y su cierre no
+  // se podia probar. Aqui la cerrada esta DE ULTIMA a proposito.
+  const filas = Array.from({ length: 1200 }, (_, i) => ({
+    ot: String(1000 + i),
+    estatus: "Orden de trabajo : En curso",
+  }));
+  filas.push({ ot: "9999", estatus: "Orden de trabajo : Cerrada" });
+  const { bridge, peticiones } = lectorConDbMaxRows({ work_orders: filas });
+
+  const respuesta = await bridge.confirmWorkOrderClosures(["9999"]);
+
+  assert.equal(respuesta.results["9999"].found, true);
+  assert.equal(respuesta.results["9999"].closed, true);
+  const lecturas = peticiones.filter((p) => p.tabla === "work_orders");
+  assert.ok(lecturas.length > 1, "1201 filas no caben en una pagina de 1000");
+  assert.ok(lecturas.every((p) => p.limite === 1000 && p.orden === "ot.asc"));
+});
+
+test("el catalogo activo de OTs tambien lee `work_orders` paginada", async () => {
+  const filas = Array.from({ length: 1200 }, (_, i) => ({
+    ot: String(1000 + i),
+    estatus: "Orden de trabajo : En curso",
+  }));
+  filas.push({ ot: "9999", estatus: "Orden de trabajo : Cerrada" });
+  const { bridge } = lectorConDbMaxRows({ work_orders: filas });
+
+  const payload = await bridge.syncNetSuiteWorkOrders();
+
+  assert.equal(payload.workOrders.length, 1200, "las 1200 abiertas, sin la cerrada y sin el corte de 1000");
+  assert.equal(payload.workOrders.some((wo) => wo.ot === "9999"), false);
 });
 
 test("el sync del plan (syncNetSuitePlanningData) pagina `operations`: 2275 filas enteras, sin recorte", async () => {

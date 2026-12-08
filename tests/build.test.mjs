@@ -343,6 +343,10 @@ assert.match(dryRunSource, /totalMs/);
   assert.match(scheduleSource, /missingAptOts/);
   assert.match(scheduleSource, /ensurePlanningDataLoaded\(true, \{ force: true, ots: replannableOts \}\)/);
   assert.match(scheduleSource, /No se genero el plan: falta sincronizar operaciones de OT/);
+  // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): el retiro automatico de una OT sin ficha tiene que
+  // dejar el tombstone que autoriza el guardado. Sin el, `guardarPlanEnSupabase` frenaba el
+  // encogimiento de la cola, la OT volvia al recargar y "Generar plan" no terminaba nunca.
+  assert.match(scheduleSource, /rememberDraftRemovedOts\(noExisten\)/);
   assert.match(planningApp, /const NETSUITE_WORKORDER_FRESH_MS = 15 \* 60 \* 1000/);
   assert.match(scheduleSource, /Verificando OTs en NetSuite\.\.\./);
   assert.match(scheduleSource, /ensureNetSuiteWorkOrdersFresh\(\{ maxAgeMs: NETSUITE_WORKORDER_FRESH_MS, context: "schedule" \}\)[\s\S]*if \(!scheduleFreshness\.ok\) return;[\s\S]*removeClosedWorkOrdersFromDraft[\s\S]*PlannerCore\.schedulePlan/);

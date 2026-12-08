@@ -2700,6 +2700,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // PostgREST (1000) corta las ultimas, que son justo las mas recientes. Las OTs 4487/4488
     // completadas no llegaban al estado y la pagina mostraba su operacion como PENDIENTE.
     operation_plan_statuses: "ot.asc,secuencia.asc",
+    // MEDIDO 2026-12-08 (usuario, OT 3583): `work_orders` tiene 451 filas hoy, pero la ingesta
+    // pasa a traer las cerradas de 90 dias completas (MAX_OT_CERRADAS 300 -> 1000) y con las
+    // abiertas se va a pasar de 1000. Sin paginar, PostgREST corta en silencio y las que se
+    // pierden son las ultimas del orden: justo las OTs recientes, que son las que hay que
+    // confirmar como cerradas. `ot` es unica en la tabla, asi que el orden es estable.
+    work_orders: "ot.asc",
     inventory: "item.asc",
     items: "codigo.asc",
   };
@@ -6208,7 +6214,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    */
   async function fetchNetSuiteWorkOrdersLite() {
     const r = getReader();
-    const rows = await r.readTable("work_orders", { order: "ot.asc" });
+    // RULE-SUP-050 / MEDIDO 2026-12-08 (OT 3583): la ingesta ya puede traer hasta 1000 cerradas
+    // de 90 dias ademas de las abiertas, o sea mas de las 1000 que PostgREST entrega sin paginar.
+    // Con `readTable` el corte era silencioso y se perdian las ultimas del orden (las OTs
+    // recientes, que son las que la confirmacion de cierre necesita). `work_orders` esta en
+    // ORDEN_PAGINADO; aqui se pagina igual y con el mismo orden.
+    const rows = await r.readTableEntero("work_orders", { order: "ot.asc" });
     const workOrders = r.soloWorkOrdersAbiertas(rows);
     // MEDIDO 2026-10-30: los precios de venta de TODAS las OTs por articulo (abiertas y
     // cerradas). `soloWorkOrdersAbiertas` deja fuera las cerradas porque se planan, pero sus
@@ -6371,7 +6382,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     const otList = Array.isArray(ots) ? ots : [];
     if (!otList.length) return { results: {}, asked: 0 };
 
-    const workOrders = await r.readTable("work_orders", { order: "ot.asc" });
+    const workOrders = await r.readTableEntero("work_orders", { order: "ot.asc" });
     const woByOt = {};
     (workOrders || []).forEach((wo) => {
       const key = String(wo.ot || "").trim();
