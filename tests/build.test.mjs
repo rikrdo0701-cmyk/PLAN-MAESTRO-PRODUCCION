@@ -1732,6 +1732,15 @@ test("el cliente conserva y muestra operationCatalogWarning", async () => {
     title: "Catalogo de operaciones NetSuite",
     message: "Catalogo NetSuite no disponible",
   });
+
+  // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): una OT que la cola conserva solo porque la base la
+  // tiene (sin ficha ni operaciones, o sea sin tarjeta) tiene que quedar NOMBRADA: si no, el plan
+  // guarda bien pero nadie sabe que hay una OT invisible que solo se puede devolver a backlog.
+  state.selectedOts = ["3583"];
+  const sinFicha = planAlertItems().find((alert) => alert.title === "OTs en el plan sin ficha");
+  assert.ok(sinFicha, "la OT de la cola sin job se nombra en pantalla");
+  assert.match(sinFicha.message, /3583/);
+  assert.match(sinFicha.message, /devuelva a backlog/);
 });
 
 test("el backlog renderiza una ventana inicial de 30 trabajos con controles progresivos", async () => {

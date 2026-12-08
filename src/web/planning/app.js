@@ -1887,10 +1887,30 @@ function normalizeState() {
   // desaparecia. Ahora una OT por confirmar no se poda por falta de datos; solo se poda si su
   // estatus dice cerrada, que es lo unico que sí es evidencia.
   const porConfirmar = new Set(Object.keys(state.unconfirmedWorkOrders || {}).map(materialOtKey).filter(Boolean));
+  // RULE-OT-058 / MEDIDO 2026-12-08 (usuario, OT 3583): LA COLA LEIDA TAMBIEN ES PRUEBA.
+  //
+  // Una OT que esta en `selected_ots` la puso alguien: la base no se escribe sola. Pero si su ficha
+  // no vino en esta lectura (`soloWorkOrdersAbiertas` deja fuera las cerradas y una OT abierta
+  // puede faltar del espejo, RULE-SUP-053) y tampoco trae operaciones, `visibleOts` no la tiene y
+  // esta poda la sacaba de `state.selectedOts` en CADA carga. El guardado siguiente comparaba esa
+  // lista corta contra `__colaLeidaEnSupabase`, que si la trae, y se frenaba para siempre: recargar
+  // volvia a podarla y el aviso volvia a salir, sin que la persona pudiera retirarla porque no
+  // habia tarjeta que tocar. Medido con la OT 3583 el 2026-12-08: 0 filas en `work_orders` y 0 en
+  // `operations`, 1 fila en `selected_ots` (posicion 120 de 131) y `selected_ots` escrita por
+  // ultima vez el 2026-12-08T20:56Z.
+  //
+  // Tratarla como "por confirmar" es la misma semantica de RULE-OT-049: la ausencia de datos no es
+  // evidencia de cierre ni de retiro. Los tombstones de ESTA pagina mandan (un retiro manual la
+  // saca), y una ficha cerrada o un cierre confirmado la sacan como siempre.
+  const colaLeidaKeys = new Set((Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : [])
+    .map(materialOtKey).filter(Boolean));
+  const retiradasAqui = new Set((state._locallyRemovedDraftOts || []).map(materialOtKey).filter(Boolean));
   const sigueViva = (ot) => {
+    const clave = materialOtKey(ot);
     if (visibleOts.has(ot) && movableOts.has(ot)) return true;
-    if (!porConfirmar.has(materialOtKey(ot))) return false;
-    return !isClosedJobStatus(jobStatusParaTarjeta(ot));
+    if (porConfirmar.has(clave)) return !isClosedJobStatus(jobStatusParaTarjeta(ot));
+    if (colaLeidaKeys.has(clave) && !retiradasAqui.has(clave) && !isConfirmedClosedWorkOrder(ot)) return true;
+    return false;
   };
   const configuredSelectedOts = Array.isArray(state.selectedOts)
     ? state.selectedOts.filter((ot) => visibleOts.has(ot) && movableOts.has(ot))
@@ -2778,6 +2798,7 @@ function planAlertItems() {
   const signature = JSON.stringify({
     operationsLength: operations.length,
     operationsRef: operations === state.operations ? "state" : "filtered",
+    workOrdersLength: (state.workOrders || []).length,
     selectedOts: state.selectedOts || [],
     lockedOts: state.lockedOts || [],
     lastSchedule: state.lastSchedule?.scheduledOts || [],
@@ -2853,6 +2874,23 @@ function planAlertItems() {
       message: "Iba a quitar " + state.__colaBloqueada.length + " OT(s) sin retiro: "
         + state.__colaBloqueada.slice(0, 6).join(", ")
         + (state.__colaBloqueada.length > 6 ? ", ..." : "") + ". Recarga la pagina.",
+    });
+  }
+  // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): LA OT QUE SOLO SOSTIENE LA LECTURA SE DICE.
+  // Una OT de `selected_ots` sin ficha ni operaciones en esta lectura ya no se poda (sigue en el
+  // plan) pero no tiene tarjeta ni se puede programar. Sin este aviso, la persona ve un plan que
+  // guarda bien y una OT invisible que nadie puede decidir: aqui queda nombrada y se puede
+  // devolver a backlog con el boton de siempre, que deja el tombstone y autoriza el guardado.
+  const jobsEnCola = new Set(getPriorityJobs().map((job) => String(job.ot || "").trim().toUpperCase()));
+  const sinRespaldo = (state.selectedOts || [])
+    .filter((ot) => !jobsEnCola.has(String(ot || "").trim().toUpperCase()));
+  if (sinRespaldo.length) {
+    alerts.push({
+      level: "warning",
+      title: "OTs en el plan sin ficha",
+      message: "Siguen en Planeado pero esta lectura no trae su ficha ni sus operaciones: "
+        + sinRespaldo.slice(0, 6).join(", ") + (sinRespaldo.length > 6 ? ", ..." : "")
+        + ". Se conservan hasta que NetSuite las mande o alguien las devuelva a backlog.",
     });
   }
   for (const alert of state.netSuiteChangeAlerts || []) {

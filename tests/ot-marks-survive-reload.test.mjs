@@ -283,7 +283,9 @@ test("el bloque REAL de normalizeState: con la marca la OT sobrevive, sin la mar
 
   const f = new Function("selectedOts", "workOrders", "operations", "unconfirmedWorkOrders",
     "materialOtKey", "isClosedJobStatus", "isMovablePlanningStatus", "jobStatusForOt", "uniq",
-    `const state = { selectedOts, workOrders, operations, unconfirmedWorkOrders };
+    "colaLeida", "retiradas", "isConfirmedClosedWorkOrder",
+    `const state = { selectedOts, workOrders, operations, unconfirmedWorkOrders,
+       __colaLeidaEnSupabase: colaLeida || [], _locallyRemovedDraftOts: retiradas || [] };
      const jobStatusParaTarjeta = (ot) => {
        const ficha = state.workOrders.find((item) => materialOtKey(item?.ot) === materialOtKey(ot));
        const s = String(ficha?.status || "").trim();
@@ -292,21 +294,42 @@ test("el bloque REAL de normalizeState: con la marca la OT sobrevive, sin la mar
      ${codigo}
      return state.selectedOts;`);
   const deps = [materialOtKey, isClosedJobStatus, isMovablePlanningStatus, () => "EN PROCESO", uniq];
+  const cerradaPorFicha = (ot) => ["3070"].includes(String(ot || "").trim());
 
   // 3001 esta en la cola pero NO vino en el payload: no tiene ficha ni operaciones.
   const ops = [{ ot: "3000", tipoInsercion: "PROCESO" }];
-  const sinMarca = f(["3000", "3001"], [{ ot: "3000" }], ops, {}, ...deps);
+  const sinMarca = f(["3000", "3001"], [{ ot: "3000" }], ops, {}, ...deps, [], [], cerradaPorFicha);
   assert.deepEqual(sinMarca, ["3000"],
     "sin la marca, una OT sin datos se cae de la cola (el comportamiento previo al fix)");
 
-  const conMarca = f(["3000", "3001"], [{ ot: "3000" }], ops, { "3001": { misses: 1 } }, ...deps);
+  const conMarca = f(["3000", "3001"], [{ ot: "3000" }], ops, { "3001": { misses: 1 } }, ...deps, [], [], cerradaPorFicha);
   assert.deepEqual(conMarca, ["3000", "3001"], "con la marca, se conserva");
 
   // El caso de la recarga: la marca se leyo de la hoja con su forma completa.
   const desdeHoja = JSON.parse(JSON.stringify({ "3001": { ot: "3001", firstSeenAt: "2026-09-26T20:00:00.000Z", lastSeenAt: "2026-09-26T20:00:00.000Z", misses: 3 } }));
-  const trasRecarga = f(["3000", "3001"], [{ ot: "3000" }], ops, desdeHoja, ...deps);
+  const trasRecarga = f(["3000", "3001"], [{ ot: "3000" }], ops, desdeHoja, ...deps, [], [], cerradaPorFicha);
   assert.deepEqual(trasRecarga, ["3000", "3001"],
     "una marca que sobrevive en la hoja sigue sosteniendo a la OT en la recarga");
+
+  // RULE-OT-058 / MEDIDO 2026-12-08 (OT 3583): la cola LEIDA de Supabase es la otra prueba de que
+  // alguien puso la OT ahi. Sin marca, sin ficha y sin operaciones, pero con fila en `selected_ots`,
+  // la OT NO se poda: si se podara, el guardado siguiente chocaria contra la guarda para siempre
+  // (la base la tiene y la pagina no) y recargar volveria a repetir el aviso.
+  const desdeLaBase = f(["3000", "3001"], [{ ot: "3000" }], ops, {}, ...deps, ["3000", "3001"], [], cerradaPorFicha);
+  assert.deepEqual(desdeLaBase, ["3000", "3001"],
+    "una OT que la base tiene en la cola se conserva aunque esta lectura no traiga sus datos");
+
+  // El retiro de ESTA pagina manda: el tombstone la saca aunque la base todavia la tenga (el
+  // guardado es el que va a quitarla, y para eso esta autorizado).
+  const retirada = f(["3000", "3001"], [{ ot: "3000" }], ops, {}, ...deps, ["3000", "3001"], ["3001"], cerradaPorFicha);
+  assert.deepEqual(retirada, ["3000"],
+    "un retiro manual de esta sesion no se deshace por la cola leida");
+
+  // Y el cierre sigue siendo evidencia: una ficha cerrada sale, porque el guardado pedira al
+  // espejo la confirmacion (RULE-OT-058, extension 2026-12-04).
+  const cerrada = f(["3000", "3070"], [{ ot: "3000" }], ops, {}, ...deps, ["3000", "3070"], [], cerradaPorFicha);
+  assert.deepEqual(cerrada, ["3000"],
+    "una ficha cerrada no se sostiene con la cola leida");
 });
 
 // ---------------------------------------------------------------------------------------------
