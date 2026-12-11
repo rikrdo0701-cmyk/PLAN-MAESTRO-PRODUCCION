@@ -33293,9 +33293,10 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     const materials = await r.readTable("materials", {
       order: "ot.asc",
     });
-    const workOrders = await r.readTable("work_orders", {
-      order: "ot.asc",
-    });
+    // `work_orders` corre la misma suerte desde el 2026-12-08 (cerradas de 90 dias, tope
+    // 1000): MEDIDO 2026-12-11, 1009 filas. Sin paginar, las OTs fuera de la primera
+    // pagina llegan al batch sin ficha (sin articulo ni descripcion).
+    const workOrders = await r.readTableEntero("work_orders", { order: r.ORDEN_PAGINADO.work_orders });
 
     const opsByOt = {};
     (operations || []).forEach((op) => {
@@ -33499,12 +33500,21 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    * Error(result?.error)` y un fallo tiene que ser legible.
    *
    * LA LISTA COMPLETA Y EL FILTRO EN MEMORIA. Se piden todas las `work_orders` y se
-   * filtra por estatus aca, no con un filtro en la URL. MEDIDO 2026-10-01: la pagina ya
-   * trae cientos de filas de `work_orders` por `fetchNetSuiteWorkOrdersLite`, asi que la
-   * tabla entera cabe comodo; y un `estatus=not.in.(...)` en el query es una regla de
-   * estados metida en una URL, donde no se puede leer ni probar sin abrir la red. Con el
-   * filtro aca, "que es una OT abierta" queda escrito en una linea y el mismo filtro
-   * puede probarse con filas sueltas.
+   * filtra por estatus aca, no con un filtro en la URL: un `estatus=not.in.(...)` en el
+   * query es una regla de estados metida en una URL, donde no se puede leer ni probar sin
+   * abrir la red. Con el filtro aca, "que es una OT abierta" queda escrito en una linea y
+   * el mismo filtro puede probarse con filas sueltas.
+   *
+   * MEDIDO 2026-12-11 (usuario): este lector se quedo con `readTable`, que NO pagina, y
+   * por eso la lista terminaba en el folio 4724 mientras habia OTs hasta el 4731. La
+   * tabla ya tenia 1009 filas (451 antes del 2026-12-08 + las cerradas de 90 dias que
+   * ahora trae el espejo, MAX_OT_CERRADAS 300 -> 1000), asi que PostgREST aplicaba
+   * `db-max-rows` y devolvia HTTP 200 con las primeras 1000 por `ot.asc`: la fila #1000
+   * era justo 4724 y 4725..4731 caian fuera. No era un dato que faltara en la tabla: las
+   * 4725..4731 estaban escritas con su estatus. El corte es el mismo que el 2026-12-08 se
+   * corrigio en `fetchNetSuiteWorkOrdersLite` y en `confirmWorkOrderClosures`; este
+   * camino se quedo atras. Por eso pagina con `readTableEntero` y el orden de
+   * `ORDEN_PAGINADO`, que es la decision del lector de que tablas rebasan el limite.
    *
    * POR QUE NO SE USA EL CACHE DE `bundleCache`. El de `inspection-app.js` es por OT y
    * de 5 minutos; esta lista no tiene ninguno y se relee en cada `loadList`, que solo
@@ -33514,7 +33524,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
    */
   async function getInspectionWorkOrders() {
     const r = getReader();
-    const rows = await r.readTable("work_orders", { order: "ot.asc" });
+    const rows = await r.readTableEntero("work_orders", { order: r.ORDEN_PAGINADO.work_orders });
     const data = r.mapWorkOrders(rows || [])
       .filter((wo) => !r.workOrderCerrada(wo.status))
       .map((wo) => ({

@@ -558,7 +558,10 @@ test("la lista de OTs sale de `work_orders` y excluye las cerradas", async () =>
   const result = await api.getInspectionWorkOrders();
 
   assert.equal(result.ok, true);
-  assert.deepEqual(result.data.map((wo) => wo.wo), ["OT-1", "OT-4"]);
+  // `Array.from` del lado del test y no `result.data.map`: `readTableEntero` arma el arreglo
+  // dentro del contexto `vm` del lector, y un arreglo de otro realm tiene otro prototipo, que
+  // `deepEqual` estricto rechaza aunque el contenido sea identico.
+  assert.deepEqual(Array.from(result.data, (wo) => wo.wo), ["OT-1", "OT-4"]);
   assert.ok(leidos.includes("work_orders"), "la lista no se leyo de work_orders");
   assert.equal(result.data[0].article, "A-100");
   assert.equal(result.data[0].quantity, 5);

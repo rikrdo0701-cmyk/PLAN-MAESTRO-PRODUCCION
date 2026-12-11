@@ -200,6 +200,37 @@ test("el catalogo activo de OTs tambien lee `work_orders` paginada", async () =>
   assert.equal(payload.workOrders.some((wo) => wo.ot === "9999"), false);
 });
 
+test("la lista de la hoja de inspeccion pagina `work_orders`: el folio mas nuevo no se queda fuera", async () => {
+  // MEDIDO 2026-12-11 (usuario): la lista terminaba en el folio 4724 y ya habia OTs hasta el
+  // 4731. `work_orders` tenia 1009 filas y `getInspectionWorkOrders` leia con `readTable`, sin
+  // paginar: PostgREST devolvia las primeras 1000 por `ot.asc`, la fila #1000 era 4724 y las
+  // 4725..4731 caian fuera. El corte es HTTP 200 sin aviso, asi que la pagina no podia saberlo.
+  const filas = Array.from({ length: 1000 }, (_, i) => ({
+    ot: String(1000 + i),
+    estatus: "Orden de trabajo : Liberada",
+  }));
+  for (let ot = 4725; ot <= 4731; ot += 1) {
+    filas.push({ ot: String(ot), estatus: "Orden de trabajo : Liberada" });
+  }
+  // Dos folios de 3 digitos, como en la tabla real (746 y 881): al ordenar `ot` como texto
+  // caen DESPUES de los de 4 digitos. Tienen que salir por su estatus, no perderse.
+  filas.push({ ot: "746", estatus: "Orden de trabajo : Cerrada" });
+  filas.push({ ot: "881", estatus: "Orden de trabajo : Cerrada" });
+  const { bridge, peticiones } = lectorConDbMaxRows({ work_orders: filas });
+
+  const r = await bridge.getInspectionWorkOrders();
+
+  assert.equal(r.ok, true);
+  const ots = r.data.map((wo) => wo.wo);
+  assert.equal(ots.length, 1007, "las 1000 abiertas + las 7 nuevas; las dos cerradas quedan fuera");
+  assert.ok(ots.includes("4731"), "el folio mas nuevo tiene que llegar a la lista");
+  assert.ok(ots.includes("4725"));
+  assert.equal(ots.includes("746"), false, "se excluye por estatus, no porque la lectura la corte");
+  const lecturas = peticiones.filter((p) => p.tabla === "work_orders");
+  assert.equal(lecturas.length, 2, "1009 filas no caben en una pagina de 1000");
+  assert.ok(lecturas.every((p) => p.limite === 1000 && p.orden === "ot.asc"));
+});
+
 test("el sync del plan (syncNetSuitePlanningData) pagina `operations`: 2275 filas enteras, sin recorte", async () => {
   // MEDIDO 2026-10-08 en produccion: el boot del plan leia por este camino (no por readCatalogs)
   // y la lectura sin `limit` dejaba la tabla en 1000 filas -> 112 OTs (3668..3863) en 0.0h/0ops
@@ -222,7 +253,7 @@ test("el sync del plan (syncNetSuitePlanningData) pagina `operations`: 2275 fila
 });
 
 test("el batch de VARIAS OTs pagina `operations`; la OT unica se lee filtrada", async () => {
-  const { bridge, peticiones } = lectorConDbMaxRows({ operations: operaciones(2275) });
+  const { reader, bridge, peticiones } = lectorConDbMaxRows({ operations: operaciones(2275) });
 
   // Varias OTs: sin filtro, la lectura completa tiene que paginar o se recorta en 1000.
   const varias = await bridge.getPlanningWorkOrderDataBatch(["1500", "2400"]);
@@ -234,9 +265,12 @@ test("el batch de VARIAS OTs pagina `operations`; la OT unica se lee filtrada", 
   assert.equal(lecturas.length, 3);
   assert.ok(lecturas.every((p) => p.limite === 1000));
   assert.ok(lecturas.every((p) => p.filtro === null), "sin filtro: es la tabla completa la que se pagina");
-  // materiales y work_orders se leen una vez cada una (tablas chicas), no paginadas.
+  // materiales se lee una vez (tabla chica); `work_orders` ya rebasa `db-max-rows` desde el
+  // 2026-12-08 y se pagina como `operations` (MEDIDO 2026-12-11: 1009 filas).
   assert.equal(peticiones.filter((p) => p.tabla === "materials").length, 1);
-  assert.equal(peticiones.filter((p) => p.tabla === "work_orders").length, 1);
+  const lecturasDeWorkOrders = peticiones.filter((p) => p.tabla === "work_orders");
+  assert.equal(lecturasDeWorkOrders.length, 1);
+  assert.ok(lecturasDeWorkOrders.every((p) => p.limite === 1000 && p.orden === reader.ORDEN_PAGINADO.work_orders));
 
   // Una sola OT: sigue la lectura filtrada, una sola peticion, no pagina (las filas de una OT caben).
   peticiones.length = 0;
