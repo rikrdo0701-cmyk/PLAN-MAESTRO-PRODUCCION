@@ -3829,3 +3829,31 @@ test("RULE-REP-026: Exportar elige entre Borrador y los planes guardados, siempr
   const cancelado = helpersWith(snapshots, ["snap-1"], async () => null);
   assert.equal(await cancelado.choosePdfSource(), null);
 });
+
+test("todo id con eventos enganchados existe en la plantilla", async () => {
+  // Un `id` ausente no lanza: `getElementById` devuelve null, el primer addEventListener de
+  // bindEvents revienta y la pagina queda sin NINGUN boton, sin error visible. Este test vigila
+  // exactamente esa clase de fallo, antes de mover el HTML del Plan semanal.
+  //
+  // No se revisa toda la lista de bindElements a proposito: `balanceBtn` y `bottleneckOperators`
+  // estan ahi y no existen en la plantilla desde antes (uno no se usa, el otro solo con guarda),
+  // y scheduleBtn / loadNsExerciseBtn / saveAppSheetBtn son alias que se resuelven unas lineas
+  // despues (app.js:1240-1242). Lo que puede tumbar bindEvents es enganchar un evento a un id
+  // que no existe en el HTML; eso es lo que se compara.
+  const app = await readFile(new URL("../src/web/planning/app.js", import.meta.url), "utf8");
+  const template = await readFile(new URL("../src/web/planning/index.template.html", import.meta.url), "utf8");
+  const ALIAS = { scheduleBtn: "generatePlanBtn", loadNsExerciseBtn: "syncBtn", saveAppSheetBtn: "saveBtn" };
+  const bound = new Set(
+    Array.from(app.matchAll(/els\.([A-Za-z0-9_]+)\.addEventListener\(/g), (match) => match[1])
+      .map((name) => ALIAS[name] || name),
+  );
+  assert.ok(bound.size > 40, `se esperaban decenas de ids con eventos enganchados, se leyeron ${bound.size}`);
+  const templateIds = new Set(Array.from(template.matchAll(/\bid="([^"]+)"/g), (match) => match[1]));
+  const missing = [...bound].filter((id) => !templateIds.has(id));
+  assert.deepEqual(
+    missing,
+    [],
+    `bindEvents engancha eventos a ids que no existen en index.template.html: ${missing.join(", ")}. ` +
+      "Sin el id, getElementById devuelve null y bindEvents deja la pagina sin eventos.",
+  );
+});
