@@ -29,6 +29,10 @@
             <svg viewBox="0 0 24 24"><path d="M5 3v3M19 3v3M4 8h16M4 5h16v15H4zM8 12h3M8 16h5"/></svg>
             <span>Plan semanal</span>
           </a>
+          <a href="#maquina" class="nav-item" data-section="maquina">
+            <svg viewBox="0 0 24 24"><path d="M3 11h8l4 4h6v5H3zM6 11V6h5v5M6 20v-5"/></svg>
+            <span>Máquina</span>
+          </a>
           <a href="#matriz" class="nav-item" data-section="matriz">
             <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
             <span>Capacidades</span>
@@ -199,6 +203,29 @@
             </div>
             <div id="selectedJobPanel" class="selected-job-panel"></div>
           </aside>
+        </section>
+
+        <section class="bottom-panel config-panel config-view machine-view" id="maquina" aria-labelledby="machineViewTitle">
+          <div class="config-view-heading">
+            <div><h2 id="machineViewTitle">Máquina</h2><span>Piezas pendientes por trabajo y dobladora</span></div>
+            <div class="machine-toolbar">
+              <label class="compact-control"><span>Plan</span><select id="machinePlanSelect"></select></label>
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                <input id="machineSearchInput" type="search" placeholder="Buscar OT, articulo o herramental" aria-label="Buscar OT, articulo o herramental" />
+              </div>
+              <button id="machineExportBtn" class="button small" type="button" title="Descargar la vista en Excel (.xlsx)">Exportar</button>
+            </div>
+          </div>
+          <div class="machine-legend" aria-hidden="true">
+            <span class="machine-legend-item"><i class="machine-legend-dot pieces"></i>Piezas pendientes</span>
+            <span class="machine-legend-item"><i class="machine-legend-dot tool"></i>Montaje / cambio de herramental</span>
+            <span class="machine-legend-item"><i class="machine-legend-dot down"></i>Maquina en paro</span>
+          </div>
+          <div class="operator-load-wrap machine-table-wrap">
+            <table id="machinePlanTable" class="machine-table"></table>
+          </div>
+          <p class="status-note">Solo lectura: la correccion se hace desde el orden del plan o el detalle de la OT.</p>
         </section>
 
         <section class="panel operator-load-screen" id="cargas" aria-labelledby="operatorLoadTitle">

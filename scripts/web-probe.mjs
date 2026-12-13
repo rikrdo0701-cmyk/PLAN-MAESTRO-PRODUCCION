@@ -1461,6 +1461,44 @@ async function runProbe() {
       record("ok", "cuadre plan/reporte", `${detalle.totalFilas} filas en el reporte, ${shared.length} OTs en comun con la cola, ${detalle.totalOperaciones} operaciones programadas`);
     });
 
+    await step(page, "vista maquina (piezas pendientes por dobladora)", async () => {
+      await page.click('a.nav-item[data-section="maquina"]');
+      await page.waitForTimeout(500);
+      const vista = await page.evaluate(() => {
+        const seccion = document.querySelector("#maquina");
+        const tabla = document.querySelector("#machinePlanTable");
+        const filas = [...(tabla?.querySelectorAll("tbody tr") || [])].filter((tr) => !tr.querySelector(".machine-empty"));
+        return {
+          visible: seccion ? getComputedStyle(seccion).display !== "none" : false,
+          titulo: document.querySelector("#workspaceTitle")?.textContent || "",
+          columnas: [...(tabla?.querySelectorAll("thead .machine-col-machine") || [])].map((th) => th.textContent.trim()),
+          filas: filas.length,
+          filaEjemplo: filas[0] ? [...filas[0].children].map((td) => td.textContent.trim().replace(/\s+/g, " ")) : [],
+          piezas: [...(tabla?.querySelectorAll(".machine-cell--pieces") || [])].map((td) => td.textContent.trim()).slice(0, 12),
+          cambios: [...(tabla?.querySelectorAll(".machine-cell--tool") || [])].map((td) => td.textContent.trim()).slice(0, 6),
+          paros: tabla?.querySelectorAll(".machine-cell--down").length || 0,
+          vacio: (tabla?.querySelector(".machine-empty")?.textContent || "").trim(),
+        };
+      });
+      summary.maquina = vista;
+      check("la vista Maquina se abre con su tabla", vista.visible && vista.titulo === "Máquina", `visible=${vista.visible}, titulo "${vista.titulo}"`);
+      check("las columnas son las maquinas del catalogo", vista.columnas.length > 0, vista.columnas.join(", ") || "sin columnas");
+      check("la vista Maquina trae trabajos de doblado", vista.filas > 0, `${vista.filas} filas, piezas ${JSON.stringify(vista.piezas)}, cambios ${JSON.stringify(vista.cambios)}, paros ${vista.paros}${vista.vacio ? `, vacio "${vista.vacio}"` : ""}`);
+      // El cambio de herramental se lee origen -> destino y no lleva piezas. Se comprueba sobre
+      // lo que hay en pantalla, no sobre el codigo.
+      const cambioConFlecha = vista.cambios.every((texto) => texto.includes("\u2192") || /^Montaje /.test(texto));
+      check("los cambios de herramental se leen origen -> destino", vista.cambios.length === 0 || cambioConFlecha, JSON.stringify(vista.cambios));
+      const download = await Promise.all([
+        page.waitForEvent("download", { timeout: 15000 }).catch(() => null),
+        page.click("#machineExportBtn"),
+      ]).then(([item]) => item);
+      const archivo = download ? download.suggestedFilename() : "";
+      check("la vista Maquina exporta a Excel", Boolean(download) && /^maquina.*\.xlsx$/.test(archivo), archivo || "sin descarga");
+      record("ok", "vista maquina", `${vista.filas} filas, ${vista.columnas.length} maquinas (${vista.columnas.join(", ")}), ${vista.cambios.length} cambios, ${vista.paros} celdas en paro, export "${archivo}"`);
+      await page.click('a.nav-item[data-section="plan-semanal"]');
+      await page.waitForTimeout(300);
+    });
+
     await step(page, "exportacion del plan a Excel", async () => {
       // El boton vive en la vista de plan, asi que se vuelve antes de pulsarlo.
       await page.click("a[data-section='plan-semanal'], .nav-item[data-section='plan-semanal']").catch(() => {});

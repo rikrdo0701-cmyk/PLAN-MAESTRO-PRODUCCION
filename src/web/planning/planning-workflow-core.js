@@ -201,6 +201,79 @@
     return ["5459", "5527"].includes(String(operation.ct || "").trim());
   }
 
+  // --- Vista Maquina: piezas pendientes por trabajo y dobladora (solo lectura) -------------
+  // Una fila por operacion de doblado o por cambio de herramental, con las piezas pendientes de
+  // su OT. El universo lo decide `isMachineGanttOperation` (+ filtro de completadas que inyecta
+  // app.js); aqui solo se arma la fila, se agrupa el mismo trabajo/herramental/maquina y se ordena
+  // por fecha y hora. Sin DOM y sin estado global: se prueba con node --test.
+  function machineClock(value) {
+    const text = String(value || "").trim();
+    const match = text.match(/^(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?/);
+    if (!match) return "";
+    const hour = String(Number(match[1])).padStart(2, "0");
+    const minute = String(Number(match[2])).padStart(2, "0");
+    const second = String(Number(match[3] || 0)).padStart(2, "0");
+    return `${hour}:${minute}:${second}`;
+  }
+
+  function machinePieces(op, piecesForOt) {
+    for (const raw of [op.cantPendiente, op.cantTotal, op.cantidad, op.cant]) {
+      if (raw === null || raw === undefined || String(raw).trim() === "") continue;
+      const value = Number(raw);
+      if (Number.isFinite(value) && value >= 0) return value;
+    }
+    return Math.max(0, Number((typeof piecesForOt === "function" ? piecesForOt(op.ot) : 0) || 0));
+  }
+
+  function machineToolChangeText(op) {
+    const to = String(op.toolChangeToHerramental || op.herramental || "").trim();
+    const from = String(op.toolChangeFromHerramental || "").trim();
+    if (from && to) return `${from} \u2192 ${to}`;
+    if (from) return `${from} \u2192 ?`;
+    if (to) return `Montaje ${to}`;
+    return "Cambio de herramental";
+  }
+
+  function machineRowMoment(row) {
+    return `${row.fecha || ""}T${machineClock(row.hora) || "00:00:00"}`;
+  }
+
+  function compareMachineRows(left, right) {
+    return String(machineRowMoment(left)).localeCompare(String(machineRowMoment(right)))
+      || String(left.ot || "").localeCompare(String(right.ot || ""), "es", { numeric: true })
+      || String(left.herramental || "").localeCompare(String(right.herramental || ""), "es", { numeric: true });
+  }
+
+  function machinePlanRows(operations, options = {}) {
+    const isCompleted = typeof options.isCompleted === "function" ? options.isCompleted : () => false;
+    const piecesForOt = typeof options.piecesForOt === "function" ? options.piecesForOt : () => 0;
+    const rows = new Map();
+    for (const op of Array.isArray(operations) ? operations : []) {
+      if (!isMachineGanttOperation(op)) continue;
+      if (isCompleted(op)) continue;
+      const maquina = String(op.maquina || op.machine || "").trim();
+      if (!maquina) continue;
+      const ot = String(op.ot || "").trim();
+      const cambio = normalize(op.tipoInsercion) === "CAMBIO_HERRAMENTAL";
+      const herramental = String((cambio ? op.toolChangeToHerramental : op.herramental) || op.herramental || "").trim();
+      const row = {
+        ot,
+        fecha: String(op.fechaInicio || "").trim(),
+        hora: machineClock(op.horaInicio),
+        parte: String(op.parte || "").trim(),
+        herramental,
+        maquina,
+        piezas: cambio ? 0 : machinePieces(op, piecesForOt),
+        cambio,
+        cambioTexto: cambio ? machineToolChangeText(op) : "",
+      };
+      const key = `${ot}|${normalize(herramental)}|${normalize(maquina)}|${cambio ? "C" : "O"}`;
+      const previous = rows.get(key);
+      if (!previous || compareMachineRows(row, previous) < 0) rows.set(key, row);
+    }
+    return [...rows.values()].sort(compareMachineRows);
+  }
+
   function isOtEligibleForDraft(state, ot) {
     const key = normalize(ot);
     return (state?.selectedOts || []).some((item) => normalize(item) === key);
@@ -1877,7 +1950,7 @@ expandedOts: without(state?.expandedOts),
   return { withTimeout, hasPlanningData, planningOtSyncedAt, planningOtsWithData, planningDataAvailability, markPlanningOtSynced,
     workOrderSyncAgeMs, needsWorkOrderSyncBeforeSchedule,
     prepareDraftForReschedule, filterOperationsByPlanStatus,
-    normalizeGanttView, isActiveGanttView, isMachineGanttOperation, isOtEligibleForDraft, canRemoveSelectedOt, hasCompletedPlanOperations: (state, ot) => otHasCompletedOperation_(state, normalize(ot)), ganttOperationTiming,
+    normalizeGanttView, isActiveGanttView, isMachineGanttOperation, machinePlanRows, isOtEligibleForDraft, canRemoveSelectedOt, hasCompletedPlanOperations: (state, ot) => otHasCompletedOperation_(state, normalize(ot)), ganttOperationTiming,
     ganttPlanWindow, ganttDayIndex, ganttCumulativeWorkBefore, ganttTotalWidth,
     isOtLockedInState, otHasCompletedOperations, pendingOperationsForOt, operationsRouteSignature,
     classifySmartSyncChange, finalizeSmartSyncSummary, smartSyncSummaryMessage,

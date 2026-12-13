@@ -153,6 +153,7 @@ const RESOURCE_CATEGORIES = ["TD", "ACABADOS", "FUERA_DE_PLAN"];
 const JOB_BAR_COLORS = ["#147d78", "#416f8f", "#a06d16", "#9d4b45", "#6c7842", "#7f536b"];
 const WORKSPACE_TITLES = {
   "plan-semanal": "Planeacion de Produccion",
+  maquina: "Máquina",
   matriz: "Matriz de habilidades",
   calendario: "Calendario de capacidad",
   herramentales: "Catalogos",
@@ -632,6 +633,11 @@ function writePlanVersionCounter(weekStart, version) {
 let reportSnapshot = null;
 let loadSnapshot = null;
 let planSourceLoadVersion = 0;
+// Vista Maquina: fuente y version propias. No reusa reportSnapshot/loadSnapshot porque cargar
+// un plan publicado ahi mueve state.planStart y repinta Reportes, Cargas y Cuello de botella.
+let machineSnapshot = null;
+let machineSnapshotId = "draft";
+let machineSourceLoadVersion = 0;
 let loadMode = "pending";
 let inspectionRouteCatalogRows = [];
 let inspectionRouteCatalogReady = false;
@@ -1124,6 +1130,10 @@ function bindElements() {
     "loadWeekNextBtn",
     "loadPlanSelect",
     "loadModeSelect",
+    "machinePlanSelect",
+    "machineSearchInput",
+    "machineExportBtn",
+    "machinePlanTable",
     "bottleneckOperators",
     "bottleneckOperations",
     "bottleneckPlanSelect",
@@ -1500,6 +1510,11 @@ function bindEvents() {
     renderLoads();
   });
   els.bottleneckPlanSelect.addEventListener("change", () => loadSelectedBottleneckPlan(els.bottleneckPlanSelect.value));
+  // Vista Maquina: solo lee y pinta. Nunca checkpointState/saveAndRender: mirar un plan
+  // publicado no puede ensuciar el borrador ni mover la fecha del plan.
+  els.machinePlanSelect.addEventListener("change", () => loadSelectedMachinePlan(els.machinePlanSelect.value));
+  els.machineSearchInput.addEventListener("input", () => renderMachineView());
+  els.machineExportBtn.addEventListener("click", exportMachineXlsx);
   els.bottleneckModeSelect.addEventListener("change", () => {
     loadMode = els.bottleneckModeSelect.value;
     renderSaturation();
@@ -1643,6 +1658,7 @@ function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
     renderGantt();
   }
   if (view === "loads") renderLoads();
+  if (section === "maquina") renderMachineView();
   if (view === "saturation") renderSaturation();
   if (view === "reports") renderReports();
   if (section === "herramentales") {
@@ -2602,6 +2618,7 @@ function render(options = {}) {
   if (all || parts.queue) renderPriorityQueue();
   if (all || parts.gantt) renderGantt();
   if (all || parts.loads) renderLoads();
+  if (all || parts.machine) renderMachineView();
   if (all || parts.saturation) renderSaturation();
   if (all || parts.matrix) renderMatrix();
   if (all || parts.catalogs) renderConfiguration();
@@ -5698,6 +5715,191 @@ async function loadSelectedBottleneckPlan(snapshotId) {
   await loadSelectedPlanSnapshot(snapshotId);
 }
 
+// --- Vista Maquina (solo lectura) ---------------------------------------------------------
+// Piezas pendientes por trabajo y dobladora. No escribe: ni checkpointState, ni saveState, ni
+// state.planStart. Su fuente es el borrador o el ultimo plan publicado que elija el selector, en
+// un espacio propio para no mover Reportes/Cargas.
+
+function machineViewOperations() {
+  if (machineSnapshotId !== "draft" && machineSnapshot) return machineSnapshot.operations || [];
+  return currentDraftScheduledOperations();
+}
+
+function machineViewRows(operations) {
+  const origin = machineSnapshotId === "draft" ? "draft" : machineSnapshotId;
+  const statuses = statusesForPlanOrigin(origin);
+  const rows = window.PlanningWorkflowCore.machinePlanRows(operations, {
+    isCompleted: (op) => isPlanCompletedOperation(op, statuses),
+    piecesForOt: (ot) => pendingPiecesForWorkOrder(workOrderForOt(ot)),
+  });
+  // La maquina que trae el plan puede faltar en el catalogo (o estar apartada). Primero se
+  // completan maquina y parte desde la OT para que la fila no salga vacia; las columnas que no
+  // existen en el catalogo se agregan al final en `machineColumns`.
+  return rows.map((row) => {
+    const workOrder = workOrderForOt(row.ot);
+    return {
+      ...row,
+      parte: row.parte || String(workOrder?.item || "").trim(),
+    };
+  });
+}
+
+function machineColumns(rows) {
+  const machines = (Array.isArray(state.machines) ? state.machines : [])
+    .filter((machine) => machine && machine.id && machine.excluded !== true && machine.active !== false)
+    .map((machine) => String(machine.id).trim())
+    .filter(Boolean)
+    .sort((left, right) => left.localeCompare(right, "es", { numeric: true }));
+  for (const row of rows) {
+    if (row.maquina && !machines.includes(row.maquina)) machines.push(row.maquina);
+  }
+  return machines;
+}
+
+function machineIsoDate(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function machineDisplayDate(value) {
+  const date = machineIsoDate(value);
+  return date ? formatShortDate(date) : String(value || "");
+}
+
+// Rojo cuando el dia es laborable para la planta y esa maquina no tiene ventana. Se le pasa una
+// copia del estado con cache nueva: `PlannerCore.effectiveWindows` guarda en `state.__windowCache`
+// y nadie lo invalida al editar el calendario.
+function machineDownOnDate(machine, isoDate) {
+  if (!machine || !isoDate) return false;
+  if (!window.PlannerCore?.effectiveWindows) return false;
+  const date = machineIsoDate(isoDate);
+  if (!date) return false;
+  const readState = { ...state, __windowCache: new Map() };
+  const plantWindows = window.PlannerCore.effectiveWindows(readState, date, "", "");
+  if (!plantWindows.length) return false;
+  return window.PlannerCore.effectiveWindows(readState, date, "", machine).length === 0;
+}
+
+function machineSearchQuery() {
+  return String(els.machineSearchInput?.value || "").trim().toLowerCase();
+}
+
+function machineFilteredRows(rows) {
+  const query = machineSearchQuery();
+  if (!query) return rows;
+  return rows.filter((row) => [row.ot, row.parte, row.herramental].some((value) => String(value || "").toLowerCase().includes(query)));
+}
+
+function syncMachinePlanSelect() {
+  const select = els.machinePlanSelect;
+  if (!select) return;
+  const { allowedSnapshots, options } = planSourceOptionsMarkup();
+  const loadingOption = planSnapshotsLoading ? `<option value="" disabled>Cargando planes...</option>` : "";
+  select.innerHTML = `<option value="draft">Borrador</option>${loadingOption}${options}`;
+  // El selector tiene su propio id seleccionado (F55): `syncPlanSourceSelect` marcaria segun
+  // reportSnapshot y devolveria la vista a Borrador aunque aqui se este viendo un plan publicado.
+  const selectedId = machineSnapshotId !== "draft" && allowedSnapshots.some((item) => item.snapshotId === machineSnapshotId)
+    ? machineSnapshotId
+    : "draft";
+  select.value = selectedId;
+}
+
+async function loadSelectedMachinePlan(snapshotId) {
+  const id = String(snapshotId || "draft").trim() || "draft";
+  machineSnapshotId = id;
+  const requestVersion = ++machineSourceLoadVersion;
+  if (id === "draft") {
+    machineSnapshot = null;
+    setPlanSourceControlsDisabled(false);
+    renderMachineView();
+    return;
+  }
+  setPlanSourceControlsDisabled(true);
+  try {
+    const snapshot = await fetchPlanSnapshot(id);
+    if (requestVersion !== machineSourceLoadVersion) return;
+    machineSnapshot = {
+      ...snapshot,
+      snapshotId: id,
+      operations: (snapshot.operations || []).map((op, index) => normalizeOperation({
+        ...op,
+        id: op.id || `snapshot-${id}-${index + 1}`,
+      }, index)),
+    };
+  } catch (error) {
+    if (requestVersion !== machineSourceLoadVersion) return;
+    machineSnapshot = null;
+    machineSnapshotId = "draft";
+    showToast(`No se pudo abrir el plan guardado: ${error.message}`);
+  } finally {
+    if (requestVersion === machineSourceLoadVersion) setPlanSourceControlsDisabled(false);
+  }
+  renderMachineView();
+}
+
+function renderMachineView() {
+  if (!els.machinePlanTable) return;
+  const workspace = document.querySelector(".workspace");
+  if (workspace && workspace.dataset.section !== "maquina") return;
+  syncMachinePlanSelect();
+  const rows = machineViewRows(machineViewOperations());
+  const visibleRows = machineFilteredRows(rows);
+  const columns = machineColumns(rows);
+  if (!columns.length) {
+    els.machinePlanTable.innerHTML = `<tbody><tr><td class="machine-empty">No hay maquinas activas en el catalogo. Agrega una en Catalogos para ver las piezas pendientes por maquina.</td></tr></tbody>`;
+    return;
+  }
+  const header = `<thead><tr>
+    <th class="machine-col-date">Fecha</th>
+    <th class="machine-col-ot">OT</th>
+    <th class="machine-col-part">Parte</th>
+    <th class="machine-col-tool">Herramental</th>
+    ${columns.map((machine) => `<th class="machine-col-machine">${escapeHtml(machine)}</th>`).join("")}
+  </tr></thead>`;
+  const body = visibleRows.map((row) => {
+    const cells = columns.map((machine) => {
+      if (machineDownOnDate(machine, row.fecha)) {
+        return `<td class="machine-cell machine-cell--down" aria-label="Maquina en paro"></td>`;
+      }
+      if (machine !== row.maquina) return `<td class="machine-cell"></td>`;
+      if (row.cambio) {
+        return `<td class="machine-cell machine-cell--tool" title="${escapeHtml(row.cambioTexto)}">${escapeHtml(row.cambioTexto)}</td>`;
+      }
+      return `<td class="machine-cell machine-cell--pieces">${escapeHtml(row.piezas)}</td>`;
+    }).join("");
+    return `<tr class="${row.cambio ? "machine-row--change" : ""}">
+      <td class="machine-col-date"><span>${escapeHtml(machineDisplayDate(row.fecha))}</span><small>${escapeHtml(row.hora ? row.hora.slice(0, 5) : "")}</small></td>
+      <td class="machine-col-ot">${escapeHtml(row.ot)}</td>
+      <td class="machine-col-part">${escapeHtml(row.parte || "SIN ARTICULO")}</td>
+      <td class="machine-col-tool">${escapeHtml(row.herramental || "SIN HERRAMENTAL")}</td>
+      ${cells}
+    </tr>`;
+  }).join("");
+  els.machinePlanTable.innerHTML = `${header}<tbody>${body || `<tr><td class="machine-empty" colspan="${4 + columns.length}">${rows.length ? "Ningun trabajo coincide con la busqueda." : "No hay operaciones de doblado programadas en el plan."}</td></tr>`}</tbody>`;
+}
+
+function exportMachineXlsx() {
+  const rows = machineViewRows(machineViewOperations());
+  const visibleRows = machineFilteredRows(rows);
+  const columns = machineColumns(rows);
+  const headers = ["Fecha", "Hora", "OT", "Parte", "Herramental", ...columns];
+  const data = visibleRows.map((row) => [
+    row.fecha,
+    row.hora,
+    row.ot,
+    row.parte,
+    row.herramental,
+    ...columns.map((machine) => {
+      if (machineDownOnDate(machine, row.fecha)) return "";
+      if (machine !== row.maquina) return "";
+      return row.cambio ? row.cambioTexto : row.piezas;
+    }),
+  ]);
+  const bytes = buildXlsxBytes(headers, data, "Maquina");
+  downloadBlob(bytes, "maquina.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
+
 function renderSaturation() {
   if (document.querySelector(".workspace")?.dataset.view !== "saturation") return;
   const perfMark = planningPerfMark("saturation-render");
@@ -8578,7 +8780,7 @@ function setPlanSourceSelectsValue(value) {
 }
 
 function setPlanSourceControlsDisabled(disabled) {
-  [els.planSnapshotSelect, els.loadPlanSelect, els.bottleneckPlanSelect]
+  [els.planSnapshotSelect, els.loadPlanSelect, els.bottleneckPlanSelect, els.machinePlanSelect]
     .filter(Boolean)
     .forEach((select) => { select.disabled = disabled; });
   document.querySelectorAll("[data-report-source-select]").forEach((select) => { select.disabled = disabled; });
@@ -8602,6 +8804,9 @@ function renderPlanSnapshotSelect() {
   });
   syncPlanSourceSelect(els.loadPlanSelect, allowedSnapshots, options);
   syncPlanSourceSelect(els.bottleneckPlanSelect, allowedSnapshots, options);
+  // La vista Maquina tiene selector propio y puede tener otro plan elegido: se refresca su lista
+  // respetando `machineSnapshotId`, sin forzarlo a Borrador (F48/F55).
+  if (els.machinePlanSelect) syncMachinePlanSelect();
   if (els.exportSnapshotSelect) {
     syncPlanSourceSelect(els.exportSnapshotSelect, allowedSnapshots, options);
   }

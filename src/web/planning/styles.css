@@ -223,6 +223,7 @@ html, body {
 .workspace[data-view="reports"] .reports-panel { display: block; }
 .workspace[data-view="config"][data-section="matriz"] .matrix-view,
 .workspace[data-view="config"][data-section="herramentales"] .catalogs-view,
+.workspace[data-view="config"][data-section="maquina"] .machine-view,
 .workspace[data-view="config"][data-section="calendario"] .calendar-view { display: block; }
 .workspace[data-view="reports"] > :not(.topbar):not(.reports-panel):not(.toast):not(.planning-dialog),
 .workspace[data-view="loads"] > :not(.topbar):not(#cargas):not(.toast):not(.planning-dialog),
@@ -1626,6 +1627,39 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .config-view-heading h2 { font-size: 14px; }
 .config-view-heading span { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
 .config-view-body { padding: 12px; }
+
+/* Vista Maquina: piezas pendientes por trabajo y dobladora (solo lectura). */
+.machine-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.machine-toolbar .search-field { width: min(300px, 40vw); }
+.machine-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.machine-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.machine-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.machine-legend-dot.pieces { background: var(--green); }
+.machine-legend-dot.tool { background: var(--amber); }
+.machine-legend-dot.down { background: var(--red); }
+.machine-table-wrap { margin: 12px auto; width: min(1200px, calc(100% - 28px)); max-height: 620px; }
+.machine-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.machine-table th,
+.machine-table td { padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 9px; letter-spacing: .03em; text-transform: uppercase; }
+.machine-table .machine-col-date { position: sticky; left: 0; z-index: 2; width: 74px; background: var(--surface); }
+.machine-table .machine-col-ot { position: sticky; left: 74px; z-index: 2; width: 76px; background: var(--surface); }
+.machine-table .machine-col-part { position: sticky; left: 150px; z-index: 2; width: 152px; max-width: 152px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
+.machine-table .machine-col-tool { position: sticky; left: 302px; z-index: 2; width: 132px; max-width: 132px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
+.machine-table thead .machine-col-date,
+.machine-table thead .machine-col-ot,
+.machine-table thead .machine-col-part,
+.machine-table thead .machine-col-tool { z-index: 4; background: var(--surface-subtle); }
+.machine-table .machine-col-machine { min-width: 68px; text-align: center; }
+.machine-table .machine-col-date span { display: block; }
+.machine-table .machine-col-date small { color: var(--muted); font-size: 8px; }
+.machine-cell { text-align: center; }
+.machine-cell--pieces { background: #e8f3ec; color: var(--green); font-weight: 700; }
+.machine-cell--tool { background: #fbf1e1; color: var(--amber); font-weight: 700; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.machine-cell--down { background: var(--red); border-color: #a93030; }
+.machine-row--change .machine-col-ot { box-shadow: inset 3px 0 0 var(--amber); }
+.machine-empty { padding: 22px; color: var(--muted); text-align: center; white-space: normal; }
+
 
 .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--surface-subtle); }
 .tabs button { min-height: 40px; padding: 0 14px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; font-size: 11px; font-weight: 650; }

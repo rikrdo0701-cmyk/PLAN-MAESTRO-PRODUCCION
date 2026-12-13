@@ -233,6 +233,7 @@ html, body {
 .workspace[data-view="reports"] .reports-panel { display: block; }
 .workspace[data-view="config"][data-section="matriz"] .matrix-view,
 .workspace[data-view="config"][data-section="herramentales"] .catalogs-view,
+.workspace[data-view="config"][data-section="maquina"] .machine-view,
 .workspace[data-view="config"][data-section="calendario"] .calendar-view { display: block; }
 .workspace[data-view="reports"] > :not(.topbar):not(.reports-panel):not(.toast):not(.planning-dialog),
 .workspace[data-view="loads"] > :not(.topbar):not(#cargas):not(.toast):not(.planning-dialog),
@@ -1637,6 +1638,39 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .config-view-heading span { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
 .config-view-body { padding: 12px; }
 
+/* Vista Maquina: piezas pendientes por trabajo y dobladora (solo lectura). */
+.machine-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.machine-toolbar .search-field { width: min(300px, 40vw); }
+.machine-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.machine-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.machine-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.machine-legend-dot.pieces { background: var(--green); }
+.machine-legend-dot.tool { background: var(--amber); }
+.machine-legend-dot.down { background: var(--red); }
+.machine-table-wrap { margin: 12px auto; width: min(1200px, calc(100% - 28px)); max-height: 620px; }
+.machine-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.machine-table th,
+.machine-table td { padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 9px; letter-spacing: .03em; text-transform: uppercase; }
+.machine-table .machine-col-date { position: sticky; left: 0; z-index: 2; width: 74px; background: var(--surface); }
+.machine-table .machine-col-ot { position: sticky; left: 74px; z-index: 2; width: 76px; background: var(--surface); }
+.machine-table .machine-col-part { position: sticky; left: 150px; z-index: 2; width: 152px; max-width: 152px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
+.machine-table .machine-col-tool { position: sticky; left: 302px; z-index: 2; width: 132px; max-width: 132px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
+.machine-table thead .machine-col-date,
+.machine-table thead .machine-col-ot,
+.machine-table thead .machine-col-part,
+.machine-table thead .machine-col-tool { z-index: 4; background: var(--surface-subtle); }
+.machine-table .machine-col-machine { min-width: 68px; text-align: center; }
+.machine-table .machine-col-date span { display: block; }
+.machine-table .machine-col-date small { color: var(--muted); font-size: 8px; }
+.machine-cell { text-align: center; }
+.machine-cell--pieces { background: #e8f3ec; color: var(--green); font-weight: 700; }
+.machine-cell--tool { background: #fbf1e1; color: var(--amber); font-weight: 700; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.machine-cell--down { background: var(--red); border-color: #a93030; }
+.machine-row--change .machine-col-ot { box-shadow: inset 3px 0 0 var(--amber); }
+.machine-empty { padding: 22px; color: var(--muted); text-align: center; white-space: normal; }
+
+
 .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--surface-subtle); }
 .tabs button { min-height: 40px; padding: 0 14px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; font-size: 11px; font-weight: 650; }
 .tabs .tab-active { background: #fff; color: var(--teal); box-shadow: inset 0 2px 0 var(--teal); }
@@ -2405,6 +2439,10 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
             <svg viewBox="0 0 24 24"><path d="M5 3v3M19 3v3M4 8h16M4 5h16v15H4zM8 12h3M8 16h5"/></svg>
             <span>Plan semanal</span>
           </a>
+          <a href="#maquina" class="nav-item" data-section="maquina">
+            <svg viewBox="0 0 24 24"><path d="M3 11h8l4 4h6v5H3zM6 11V6h5v5M6 20v-5"/></svg>
+            <span>Máquina</span>
+          </a>
           <a href="#matriz" class="nav-item" data-section="matriz">
             <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
             <span>Capacidades</span>
@@ -2575,6 +2613,29 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
             </div>
             <div id="selectedJobPanel" class="selected-job-panel"></div>
           </aside>
+        </section>
+
+        <section class="bottom-panel config-panel config-view machine-view" id="maquina" aria-labelledby="machineViewTitle">
+          <div class="config-view-heading">
+            <div><h2 id="machineViewTitle">Máquina</h2><span>Piezas pendientes por trabajo y dobladora</span></div>
+            <div class="machine-toolbar">
+              <label class="compact-control"><span>Plan</span><select id="machinePlanSelect"></select></label>
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                <input id="machineSearchInput" type="search" placeholder="Buscar OT, articulo o herramental" aria-label="Buscar OT, articulo o herramental" />
+              </div>
+              <button id="machineExportBtn" class="button small" type="button" title="Descargar la vista en Excel (.xlsx)">Exportar</button>
+            </div>
+          </div>
+          <div class="machine-legend" aria-hidden="true">
+            <span class="machine-legend-item"><i class="machine-legend-dot pieces"></i>Piezas pendientes</span>
+            <span class="machine-legend-item"><i class="machine-legend-dot tool"></i>Montaje / cambio de herramental</span>
+            <span class="machine-legend-item"><i class="machine-legend-dot down"></i>Maquina en paro</span>
+          </div>
+          <div class="operator-load-wrap machine-table-wrap">
+            <table id="machinePlanTable" class="machine-table"></table>
+          </div>
+          <p class="status-note">Solo lectura: la correccion se hace desde el orden del plan o el detalle de la OT.</p>
         </section>
 
         <section class="panel operator-load-screen" id="cargas" aria-labelledby="operatorLoadTitle">
@@ -7201,6 +7262,79 @@ function operationToolKey(op, state) {
     return ["5459", "5527"].includes(String(operation.ct || "").trim());
   }
 
+  // --- Vista Maquina: piezas pendientes por trabajo y dobladora (solo lectura) -------------
+  // Una fila por operacion de doblado o por cambio de herramental, con las piezas pendientes de
+  // su OT. El universo lo decide `isMachineGanttOperation` (+ filtro de completadas que inyecta
+  // app.js); aqui solo se arma la fila, se agrupa el mismo trabajo/herramental/maquina y se ordena
+  // por fecha y hora. Sin DOM y sin estado global: se prueba con node --test.
+  function machineClock(value) {
+    const text = String(value || "").trim();
+    const match = text.match(/^(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?/);
+    if (!match) return "";
+    const hour = String(Number(match[1])).padStart(2, "0");
+    const minute = String(Number(match[2])).padStart(2, "0");
+    const second = String(Number(match[3] || 0)).padStart(2, "0");
+    return `${hour}:${minute}:${second}`;
+  }
+
+  function machinePieces(op, piecesForOt) {
+    for (const raw of [op.cantPendiente, op.cantTotal, op.cantidad, op.cant]) {
+      if (raw === null || raw === undefined || String(raw).trim() === "") continue;
+      const value = Number(raw);
+      if (Number.isFinite(value) && value >= 0) return value;
+    }
+    return Math.max(0, Number((typeof piecesForOt === "function" ? piecesForOt(op.ot) : 0) || 0));
+  }
+
+  function machineToolChangeText(op) {
+    const to = String(op.toolChangeToHerramental || op.herramental || "").trim();
+    const from = String(op.toolChangeFromHerramental || "").trim();
+    if (from && to) return `${from} \u2192 ${to}`;
+    if (from) return `${from} \u2192 ?`;
+    if (to) return `Montaje ${to}`;
+    return "Cambio de herramental";
+  }
+
+  function machineRowMoment(row) {
+    return `${row.fecha || ""}T${machineClock(row.hora) || "00:00:00"}`;
+  }
+
+  function compareMachineRows(left, right) {
+    return String(machineRowMoment(left)).localeCompare(String(machineRowMoment(right)))
+      || String(left.ot || "").localeCompare(String(right.ot || ""), "es", { numeric: true })
+      || String(left.herramental || "").localeCompare(String(right.herramental || ""), "es", { numeric: true });
+  }
+
+  function machinePlanRows(operations, options = {}) {
+    const isCompleted = typeof options.isCompleted === "function" ? options.isCompleted : () => false;
+    const piecesForOt = typeof options.piecesForOt === "function" ? options.piecesForOt : () => 0;
+    const rows = new Map();
+    for (const op of Array.isArray(operations) ? operations : []) {
+      if (!isMachineGanttOperation(op)) continue;
+      if (isCompleted(op)) continue;
+      const maquina = String(op.maquina || op.machine || "").trim();
+      if (!maquina) continue;
+      const ot = String(op.ot || "").trim();
+      const cambio = normalize(op.tipoInsercion) === "CAMBIO_HERRAMENTAL";
+      const herramental = String((cambio ? op.toolChangeToHerramental : op.herramental) || op.herramental || "").trim();
+      const row = {
+        ot,
+        fecha: String(op.fechaInicio || "").trim(),
+        hora: machineClock(op.horaInicio),
+        parte: String(op.parte || "").trim(),
+        herramental,
+        maquina,
+        piezas: cambio ? 0 : machinePieces(op, piecesForOt),
+        cambio,
+        cambioTexto: cambio ? machineToolChangeText(op) : "",
+      };
+      const key = `${ot}|${normalize(herramental)}|${normalize(maquina)}|${cambio ? "C" : "O"}`;
+      const previous = rows.get(key);
+      if (!previous || compareMachineRows(row, previous) < 0) rows.set(key, row);
+    }
+    return [...rows.values()].sort(compareMachineRows);
+  }
+
   function isOtEligibleForDraft(state, ot) {
     const key = normalize(ot);
     return (state?.selectedOts || []).some((item) => normalize(item) === key);
@@ -8877,7 +9011,7 @@ expandedOts: without(state?.expandedOts),
   return { withTimeout, hasPlanningData, planningOtSyncedAt, planningOtsWithData, planningDataAvailability, markPlanningOtSynced,
     workOrderSyncAgeMs, needsWorkOrderSyncBeforeSchedule,
     prepareDraftForReschedule, filterOperationsByPlanStatus,
-    normalizeGanttView, isActiveGanttView, isMachineGanttOperation, isOtEligibleForDraft, canRemoveSelectedOt, hasCompletedPlanOperations: (state, ot) => otHasCompletedOperation_(state, normalize(ot)), ganttOperationTiming,
+    normalizeGanttView, isActiveGanttView, isMachineGanttOperation, machinePlanRows, isOtEligibleForDraft, canRemoveSelectedOt, hasCompletedPlanOperations: (state, ot) => otHasCompletedOperation_(state, normalize(ot)), ganttOperationTiming,
     ganttPlanWindow, ganttDayIndex, ganttCumulativeWorkBefore, ganttTotalWidth,
     isOtLockedInState, otHasCompletedOperations, pendingOperationsForOt, operationsRouteSignature,
     classifySmartSyncChange, finalizeSmartSyncSummary, smartSyncSummaryMessage,
@@ -9686,6 +9820,7 @@ const RESOURCE_CATEGORIES = ["TD", "ACABADOS", "FUERA_DE_PLAN"];
 const JOB_BAR_COLORS = ["#147d78", "#416f8f", "#a06d16", "#9d4b45", "#6c7842", "#7f536b"];
 const WORKSPACE_TITLES = {
   "plan-semanal": "Planeacion de Produccion",
+  maquina: "Máquina",
   matriz: "Matriz de habilidades",
   calendario: "Calendario de capacidad",
   herramentales: "Catalogos",
@@ -9968,6 +10103,11 @@ function writePlanVersionCounter(weekStart, version) {
 let reportSnapshot = null;
 let loadSnapshot = null;
 let planSourceLoadVersion = 0;
+// Vista Maquina: fuente y version propias. No reusa reportSnapshot/loadSnapshot porque cargar
+// un plan publicado ahi mueve state.planStart y repinta Reportes, Cargas y Cuello de botella.
+let machineSnapshot = null;
+let machineSnapshotId = "draft";
+let machineSourceLoadVersion = 0;
 let loadMode = "pending";
 let inspectionRouteCatalogRows = [];
 let inspectionRouteCatalogReady = false;
@@ -10654,6 +10794,10 @@ function bindElements() {
     "loadWeekNextBtn",
     "loadPlanSelect",
     "loadModeSelect",
+    "machinePlanSelect",
+    "machineSearchInput",
+    "machineExportBtn",
+    "machinePlanTable",
     "bottleneckOperators",
     "bottleneckOperations",
     "bottleneckPlanSelect",
@@ -11030,6 +11174,11 @@ function bindEvents() {
     renderLoads();
   });
   els.bottleneckPlanSelect.addEventListener("change", () => loadSelectedBottleneckPlan(els.bottleneckPlanSelect.value));
+  // Vista Maquina: solo lee y pinta. Nunca checkpointState/saveAndRender: mirar un plan
+  // publicado no puede ensuciar el borrador ni mover la fecha del plan.
+  els.machinePlanSelect.addEventListener("change", () => loadSelectedMachinePlan(els.machinePlanSelect.value));
+  els.machineSearchInput.addEventListener("input", () => renderMachineView());
+  els.machineExportBtn.addEventListener("click", exportMachineXlsx);
   els.bottleneckModeSelect.addEventListener("change", () => {
     loadMode = els.bottleneckModeSelect.value;
     renderSaturation();
@@ -11173,6 +11322,7 @@ function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
     renderGantt();
   }
   if (view === "loads") renderLoads();
+  if (section === "maquina") renderMachineView();
   if (view === "saturation") renderSaturation();
   if (view === "reports") renderReports();
   if (section === "herramentales") {
@@ -12132,6 +12282,7 @@ function render(options = {}) {
   if (all || parts.queue) renderPriorityQueue();
   if (all || parts.gantt) renderGantt();
   if (all || parts.loads) renderLoads();
+  if (all || parts.machine) renderMachineView();
   if (all || parts.saturation) renderSaturation();
   if (all || parts.matrix) renderMatrix();
   if (all || parts.catalogs) renderConfiguration();
@@ -15228,6 +15379,191 @@ async function loadSelectedBottleneckPlan(snapshotId) {
   await loadSelectedPlanSnapshot(snapshotId);
 }
 
+// --- Vista Maquina (solo lectura) ---------------------------------------------------------
+// Piezas pendientes por trabajo y dobladora. No escribe: ni checkpointState, ni saveState, ni
+// state.planStart. Su fuente es el borrador o el ultimo plan publicado que elija el selector, en
+// un espacio propio para no mover Reportes/Cargas.
+
+function machineViewOperations() {
+  if (machineSnapshotId !== "draft" && machineSnapshot) return machineSnapshot.operations || [];
+  return currentDraftScheduledOperations();
+}
+
+function machineViewRows(operations) {
+  const origin = machineSnapshotId === "draft" ? "draft" : machineSnapshotId;
+  const statuses = statusesForPlanOrigin(origin);
+  const rows = window.PlanningWorkflowCore.machinePlanRows(operations, {
+    isCompleted: (op) => isPlanCompletedOperation(op, statuses),
+    piecesForOt: (ot) => pendingPiecesForWorkOrder(workOrderForOt(ot)),
+  });
+  // La maquina que trae el plan puede faltar en el catalogo (o estar apartada). Primero se
+  // completan maquina y parte desde la OT para que la fila no salga vacia; las columnas que no
+  // existen en el catalogo se agregan al final en `machineColumns`.
+  return rows.map((row) => {
+    const workOrder = workOrderForOt(row.ot);
+    return {
+      ...row,
+      parte: row.parte || String(workOrder?.item || "").trim(),
+    };
+  });
+}
+
+function machineColumns(rows) {
+  const machines = (Array.isArray(state.machines) ? state.machines : [])
+    .filter((machine) => machine && machine.id && machine.excluded !== true && machine.active !== false)
+    .map((machine) => String(machine.id).trim())
+    .filter(Boolean)
+    .sort((left, right) => left.localeCompare(right, "es", { numeric: true }));
+  for (const row of rows) {
+    if (row.maquina && !machines.includes(row.maquina)) machines.push(row.maquina);
+  }
+  return machines;
+}
+
+function machineIsoDate(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function machineDisplayDate(value) {
+  const date = machineIsoDate(value);
+  return date ? formatShortDate(date) : String(value || "");
+}
+
+// Rojo cuando el dia es laborable para la planta y esa maquina no tiene ventana. Se le pasa una
+// copia del estado con cache nueva: `PlannerCore.effectiveWindows` guarda en `state.__windowCache`
+// y nadie lo invalida al editar el calendario.
+function machineDownOnDate(machine, isoDate) {
+  if (!machine || !isoDate) return false;
+  if (!window.PlannerCore?.effectiveWindows) return false;
+  const date = machineIsoDate(isoDate);
+  if (!date) return false;
+  const readState = { ...state, __windowCache: new Map() };
+  const plantWindows = window.PlannerCore.effectiveWindows(readState, date, "", "");
+  if (!plantWindows.length) return false;
+  return window.PlannerCore.effectiveWindows(readState, date, "", machine).length === 0;
+}
+
+function machineSearchQuery() {
+  return String(els.machineSearchInput?.value || "").trim().toLowerCase();
+}
+
+function machineFilteredRows(rows) {
+  const query = machineSearchQuery();
+  if (!query) return rows;
+  return rows.filter((row) => [row.ot, row.parte, row.herramental].some((value) => String(value || "").toLowerCase().includes(query)));
+}
+
+function syncMachinePlanSelect() {
+  const select = els.machinePlanSelect;
+  if (!select) return;
+  const { allowedSnapshots, options } = planSourceOptionsMarkup();
+  const loadingOption = planSnapshotsLoading ? `<option value="" disabled>Cargando planes...</option>` : "";
+  select.innerHTML = `<option value="draft">Borrador</option>${loadingOption}${options}`;
+  // El selector tiene su propio id seleccionado (F55): `syncPlanSourceSelect` marcaria segun
+  // reportSnapshot y devolveria la vista a Borrador aunque aqui se este viendo un plan publicado.
+  const selectedId = machineSnapshotId !== "draft" && allowedSnapshots.some((item) => item.snapshotId === machineSnapshotId)
+    ? machineSnapshotId
+    : "draft";
+  select.value = selectedId;
+}
+
+async function loadSelectedMachinePlan(snapshotId) {
+  const id = String(snapshotId || "draft").trim() || "draft";
+  machineSnapshotId = id;
+  const requestVersion = ++machineSourceLoadVersion;
+  if (id === "draft") {
+    machineSnapshot = null;
+    setPlanSourceControlsDisabled(false);
+    renderMachineView();
+    return;
+  }
+  setPlanSourceControlsDisabled(true);
+  try {
+    const snapshot = await fetchPlanSnapshot(id);
+    if (requestVersion !== machineSourceLoadVersion) return;
+    machineSnapshot = {
+      ...snapshot,
+      snapshotId: id,
+      operations: (snapshot.operations || []).map((op, index) => normalizeOperation({
+        ...op,
+        id: op.id || `snapshot-${id}-${index + 1}`,
+      }, index)),
+    };
+  } catch (error) {
+    if (requestVersion !== machineSourceLoadVersion) return;
+    machineSnapshot = null;
+    machineSnapshotId = "draft";
+    showToast(`No se pudo abrir el plan guardado: ${error.message}`);
+  } finally {
+    if (requestVersion === machineSourceLoadVersion) setPlanSourceControlsDisabled(false);
+  }
+  renderMachineView();
+}
+
+function renderMachineView() {
+  if (!els.machinePlanTable) return;
+  const workspace = document.querySelector(".workspace");
+  if (workspace && workspace.dataset.section !== "maquina") return;
+  syncMachinePlanSelect();
+  const rows = machineViewRows(machineViewOperations());
+  const visibleRows = machineFilteredRows(rows);
+  const columns = machineColumns(rows);
+  if (!columns.length) {
+    els.machinePlanTable.innerHTML = `<tbody><tr><td class="machine-empty">No hay maquinas activas en el catalogo. Agrega una en Catalogos para ver las piezas pendientes por maquina.</td></tr></tbody>`;
+    return;
+  }
+  const header = `<thead><tr>
+    <th class="machine-col-date">Fecha</th>
+    <th class="machine-col-ot">OT</th>
+    <th class="machine-col-part">Parte</th>
+    <th class="machine-col-tool">Herramental</th>
+    ${columns.map((machine) => `<th class="machine-col-machine">${escapeHtml(machine)}</th>`).join("")}
+  </tr></thead>`;
+  const body = visibleRows.map((row) => {
+    const cells = columns.map((machine) => {
+      if (machineDownOnDate(machine, row.fecha)) {
+        return `<td class="machine-cell machine-cell--down" aria-label="Maquina en paro"></td>`;
+      }
+      if (machine !== row.maquina) return `<td class="machine-cell"></td>`;
+      if (row.cambio) {
+        return `<td class="machine-cell machine-cell--tool" title="${escapeHtml(row.cambioTexto)}">${escapeHtml(row.cambioTexto)}</td>`;
+      }
+      return `<td class="machine-cell machine-cell--pieces">${escapeHtml(row.piezas)}</td>`;
+    }).join("");
+    return `<tr class="${row.cambio ? "machine-row--change" : ""}">
+      <td class="machine-col-date"><span>${escapeHtml(machineDisplayDate(row.fecha))}</span><small>${escapeHtml(row.hora ? row.hora.slice(0, 5) : "")}</small></td>
+      <td class="machine-col-ot">${escapeHtml(row.ot)}</td>
+      <td class="machine-col-part">${escapeHtml(row.parte || "SIN ARTICULO")}</td>
+      <td class="machine-col-tool">${escapeHtml(row.herramental || "SIN HERRAMENTAL")}</td>
+      ${cells}
+    </tr>`;
+  }).join("");
+  els.machinePlanTable.innerHTML = `${header}<tbody>${body || `<tr><td class="machine-empty" colspan="${4 + columns.length}">${rows.length ? "Ningun trabajo coincide con la busqueda." : "No hay operaciones de doblado programadas en el plan."}</td></tr>`}</tbody>`;
+}
+
+function exportMachineXlsx() {
+  const rows = machineViewRows(machineViewOperations());
+  const visibleRows = machineFilteredRows(rows);
+  const columns = machineColumns(rows);
+  const headers = ["Fecha", "Hora", "OT", "Parte", "Herramental", ...columns];
+  const data = visibleRows.map((row) => [
+    row.fecha,
+    row.hora,
+    row.ot,
+    row.parte,
+    row.herramental,
+    ...columns.map((machine) => {
+      if (machineDownOnDate(machine, row.fecha)) return "";
+      if (machine !== row.maquina) return "";
+      return row.cambio ? row.cambioTexto : row.piezas;
+    }),
+  ]);
+  const bytes = buildXlsxBytes(headers, data, "Maquina");
+  downloadBlob(bytes, "maquina.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
+
 function renderSaturation() {
   if (document.querySelector(".workspace")?.dataset.view !== "saturation") return;
   const perfMark = planningPerfMark("saturation-render");
@@ -18108,7 +18444,7 @@ function setPlanSourceSelectsValue(value) {
 }
 
 function setPlanSourceControlsDisabled(disabled) {
-  [els.planSnapshotSelect, els.loadPlanSelect, els.bottleneckPlanSelect]
+  [els.planSnapshotSelect, els.loadPlanSelect, els.bottleneckPlanSelect, els.machinePlanSelect]
     .filter(Boolean)
     .forEach((select) => { select.disabled = disabled; });
   document.querySelectorAll("[data-report-source-select]").forEach((select) => { select.disabled = disabled; });
@@ -18132,6 +18468,9 @@ function renderPlanSnapshotSelect() {
   });
   syncPlanSourceSelect(els.loadPlanSelect, allowedSnapshots, options);
   syncPlanSourceSelect(els.bottleneckPlanSelect, allowedSnapshots, options);
+  // La vista Maquina tiene selector propio y puede tener otro plan elegido: se refresca su lista
+  // respetando `machineSnapshotId`, sin forzarlo a Borrador (F48/F55).
+  if (els.machinePlanSelect) syncMachinePlanSelect();
   if (els.exportSnapshotSelect) {
     syncPlanSourceSelect(els.exportSnapshotSelect, allowedSnapshots, options);
   }
