@@ -187,9 +187,10 @@
       "rule_id": "RULE-MAQ-002",
       "name": "Programa semanal = Gantt por máquina",
       "status": "implementada",
-      "rule": "El Programa semanal es una vista de borrador por máquina (p. ej. Dobladora 209).",
+      "rule": "El Programa semanal es una vista de borrador por máquina (p. ej. Dobladora 209). RETIRADA el 2026-12-12: el panel Gantt salio del Plan semanal (RULE-UI-018); el programa por maquina se lee en la vista Maquina (RULE-MAQ-006), que no es un Gantt y es solo lectura.",
       "source": "legacy/IndexPlanning.html",
-      "domain": "Máquinas"
+      "domain": "Máquinas",
+      "updated_at": "2026-12-12"
     },
     {
       "rule_id": "RULE-MAQ-003",
@@ -3194,6 +3195,33 @@
       "rule": "MEDIDO 2026-12-11 (usuario: 'la hoja de inspeccion se quedo en el folio 4724 de OT y ya tengo OT hasta el folio 4731, esto en la lista desplegable para seleccionar OT'). `work_orders` tenia 1009 filas y la lista terminaba en 4724. NO faltaba el dato: leidas las filas #981-#1009 con el MISMO orden que pide el selector (`ot.asc`), las 4725..4731 estaban escritas con estatus 'Orden de trabajo : Liberada'. La fila #1000 era 4724; 4725..4731 eran las #1001..#1007 y las #1008-#1009 eran 746 y 881, que ordenan al final porque `ot` es TEXTO y los folios de 3 digitos van despues de los de 4.\n\nLA CAUSA es la de siempre: `getInspectionWorkOrders` (src/web/shared/supabase-bridge-replacement.js) leia `work_orders` con `readTable`, que NO manda `limit`; PostgREST aplica `db-max-rows` = 1000 y contesta HTTP 200 con la tabla cortada, sin error ni aviso (RULE-PLAN-015 y RULE-PLAN-016). El cambio del 2026-12-08 que subio `MAX_OT_CERRADAS` de 300 a 1000 (RULE-OT-058) pago los otros dos lectores (`fetchNetSuiteWorkOrdersLite` y `confirmWorkOrderClosures`) y dejo atras este camino: con 451 filas cabia; con 1009 no.\n\nFIX: `readTableEntero` con `ORDEN_PAGINADO.work_orders` en `getInspectionWorkOrders` y tambien en la lectura sin filtro de `getPlanningWorkOrderDataBatch` (misma tabla, mismo corte: las OTs fuera de la primera pagina llegaban al plan sin ficha, sin articulo ni descripcion). El `ot` unico y los `filters` siguen por `readTable` porque sus filas caben de sobra.\n\nPRUEBA: tests/operations-paginadas.test.mjs levanta el LECTOR y el PUENTE reales en un vm contra un `fetch` falso que reproduce `db-max-rows`; el caso nuevo arma 1009 filas con la #1000 = 4724, 4725..4731 despues y dos cerradas de 3 digitos, y exige las 1007 abiertas (las 7 nuevas incluidas), dos viajes de 1000 y `limit=1000` + `order=ot.asc`. El caso del batch ahora exige que `work_orders` viaje paginada. En tests/inspection-history-supabase.test.mjs el `deepEqual` pasa a `Array.from(...)`: `readTableEntero` arma el arreglo dentro del realm del vm y el deepEqual estricto rechaza el prototipo de otro realm.\n\nLO QUE SIGUE ABIERTO Y NO ES DE ESTE CAMBIO: la revision del arbol tenia 33 pruebas rojas ANTES de este arreglo (ddl-*, build, guardado-sin-puente, inspection-core, weekly-summary, planning-workflow-core, supabase-reader-mapeo, plan-generate e2e) y el mismo conjunto sigue rojo despues; `npm run check` no puede pasar mientras eso siga asi porque su `runTestSuite` exige la suite verde.",
       "source": "usuario 2026-12-11; medido de solo lectura contra Supabase con la sesion del navegador (work_orders 1009 filas; filas #981-#1009 = 4704..4724, 4725..4731, 746, 881); src/web/shared/supabase-bridge-replacement.js (getInspectionWorkOrders, getPlanningWorkOrderDataBatch); src/web/shared/supabase-reader.js (readTableEntero, ORDEN_PAGINADO.work_orders); tests/operations-paginadas.test.mjs (+1 caso, y el batch exige work_orders paginada); tests/inspection-history-supabase.test.mjs (Array.from por realms); commit dd3b8cd (2026-12-08) arreglo los otros dos lectores; RULE-PLAN-015, RULE-PLAN-016, RULE-OT-058.",
       "updated_at": "2026-12-11"
+    },
+    {
+      "rule_id": "RULE-UI-017",
+      "name": "La reprogramacion de una OT es SOLO regenerando el plan: el Gantt ya no es editor",
+      "status": "implementada",
+      "rule": "Decision del usuario 2026-12-09: el arrastre de barras (startDrag) era el unico camino para mover una operacion de fecha y se retira con el panel Gantt. Corregir una OT mal programada es volver a 'Generar plan' (con candados y precedencia); el detalle de la OT sigue mostrando y permitiendo completar operaciones. El usuario acepto explicitamente la perdida del drag como editor.",
+      "source": "decision del usuario 2026-12-09; src/web/planning/app.js; src/web/planning/index.template.html; tests/build.test.mjs",
+      "domain": "UI",
+      "updated_at": "2026-12-12"
+    },
+    {
+      "rule_id": "RULE-UI-018",
+      "name": "El Plan semanal va sin panel Gantt y el horizonte del plan vive en Catalogos",
+      "status": "implementada",
+      "rule": "El panel #gantt salio del HTML con sus ids, sus bloques de bindEvents y el atajo Escape; Backlog y Planeado / Por planear ocupan el ancho en dos columnas. state.horizonDays se edita SOLO en Catalogos (#horizonDaysInput, 15 dias por defecto, rango 1..45) y aplica al siguiente 'Generar plan' con aviso, no en caliente; el inicio del plan se sigue eligiendo al generar (askGeneratingPlanWeek). El codigo del Gantt queda sin panel ni invocacion (se borra despues): RULE-UI-004/009/010 describen codigo conservado que ya no tiene vista visible.",
+      "source": "decision del usuario 2026-12-09/12-12; src/web/planning/app.js (renderGantt, showWorkspaceView, renderHorizonConfiguration); index.template.html; styles.css; tests/build.test.mjs",
+      "domain": "UI",
+      "updated_at": "2026-12-12"
+    },
+    {
+      "rule_id": "RULE-MAQ-006",
+      "name": "Vista Maquina: piezas pendientes por trabajo y dobladora",
+      "status": "implementada",
+      "rule": "Seccion propia #maquina, en el menu entre Plan semanal y Capacidades, solo lectura. Una fila por operacion de doblado (ct 5459/5527 por isMachineGanttOperation) o por cambio de herramental generado por el motor; una OT con dos herramentales da dos filas con las MISMAS piezas y una OT sin doblado no aparece. Las completadas quedan fuera (isPlanCompletedOperation con los estados del origen elegido). La celda de la maquina que trabaja lleva las piezas pendientes de la OT (pendingPiecesForWorkOrder); el cambio de herramental se escribe origen -> destino en ambar y 'Montaje <herramental>' cuando es el primero, sin duracion. Columnas = maquinas activas del catalogo en su orden; celda roja y vacia cuando la maquina no tiene ventana ese dia (PlannerCore.effectiveWindows con copia del estado y cache nueva). El selector ofrece Borrador o el ultimo plan publicado con fuente propia (no mueve Reportes, Cargas ni la fecha del plan), con buscador y Exportar a .xlsx. No reprograma: la correccion es por el orden de las tarjetas o el detalle de la OT (RULE-UI-017).",
+      "source": "decision del usuario 2026-12-12; src/web/planning/planning-workflow-core.js (machinePlanRows); src/web/planning/app.js (machineViewRows/machineColumns/renderMachineView/exportMachineXlsx); index.template.html; styles.css; tests/maquina-view.test.mjs; sonda web paso 18",
+      "domain": "Maquinas",
+      "updated_at": "2026-12-12"
     }
   ]
 }

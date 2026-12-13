@@ -20,7 +20,7 @@ relevante por primera vez debe añadirse aquí.
 | **TIPO_INSERCION** | Tipo de inserción de una operación: `OPERATION`, `SUBCONTRATO`, `CAMBIO_HERRAMENTAL`. |
 | **TIPO_SUBCONTRATO** | Tipo de subcontrato (cromado, metokote, maka) referenciado en `SUBCONTRATOS` por `PARTE`. |
 | **ESTATUS_PLAN** | Estado de una operación en el plan: `PENDIENTE` (default) o `COMPLETADA_PLAN`. |
-| **selectedOts** | Lista de OTs seleccionadas del borrador; fuente única para Gantt, KPI, backlog, cargas y reportes. |
+| **selectedOts** | Lista de OTs seleccionadas del borrador; fuente única para la vista Máquina, KPI, backlog, cargas y reportes. |
 | **lockedOts** | OTs bloqueadas que no se reprograman; conservan fechas, recursos y carga al regenerar. |
 | **operationPlanStatuses** | Estados por operación (`ESTADOS_OPERACION_PLAN`). |
 | **FUERA_DE_HORIZONTE_PLANEACION** | Marcador que se agrega al `LOG` de una operación **solo al exportar el CSV** cuando su `FECHA_FIN` supera `planStart + horizonDays`; el plan no se recorta por horizonte y el marcador no se persiste. |
