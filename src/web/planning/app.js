@@ -1594,7 +1594,7 @@ function bindEvents() {
   document.addEventListener("mousemove", (event) => updateBacklogDrag(event.clientX, event.clientY));
   document.addEventListener("mouseup", () => finishBacklogDrag(true));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && els.gantt.classList.contains("gantt-fullscreen")) toggleGanttFullscreen(false);
+    if (event.key === "Escape" && els.gantt?.classList.contains("gantt-fullscreen")) toggleGanttFullscreen(false);
   });
 
   document.querySelectorAll(".tabs button").forEach((button) => {
@@ -2762,8 +2762,8 @@ function renderTop() {
   els.kpiAlerts.textContent = String(planAlertItems().length);
   const plantName = state.plant?.name ? `${state.plant.name} - ` : "";
   els.planWindow.textContent = `${plantName}${formatShortDate(window.start)} a ${formatShortDate(window.end)}`;
-  els.planStartInput.value = state.planStart ? String(state.planStart) : formatDate(window.start);
-  els.horizonSelect.value = String(state.horizonDays);
+  if (els.planStartInput) els.planStartInput.value = state.planStart ? String(state.planStart) : formatDate(window.start);
+  if (els.horizonSelect) els.horizonSelect.value = String(state.horizonDays);
   renderGanttDisplayControls();
   els.undoBtn.disabled = stateHistory.length === 0;
   renderGanttViewSelection();
@@ -5086,6 +5086,9 @@ function ganttGroupsSignature(groups) {
 }
 
 function renderGantt() {
+  // El panel del Gantt puede no existir (se retira del Plan semanal); sin el canvas
+  // no hay nada que pintar y no se arma ningun grupo.
+  if (!els.ganttCanvas) return;
   const groups = getGanttGroups();
   const window = getPlanWindow();
   const selectedOt = selectedJobOt();
@@ -5255,6 +5258,7 @@ function ganttTimeScaleHtml(zoomLevel, day) {
 }
 
 function changeGanttZoom(direction) {
+  if (!els.ganttCanvas) return;
   const current = GANTT_DAY_WIDTHS.indexOf(nearestGanttDayWidth(state.ganttDayWidth));
   const next = Math.max(0, Math.min(GANTT_DAY_WIDTHS.length - 1, current + direction));
   if (next === current) return;
@@ -5285,6 +5289,7 @@ function ganttSnapMinutes() {
 }
 
 function renderGanttDisplayControls() {
+  if (!els.ganttZoomOut || !els.ganttZoomIn || !els.ganttZoomValue) return;
   const index = GANTT_DAY_WIDTHS.indexOf(nearestGanttDayWidth(state.ganttDayWidth));
   els.ganttZoomOut.disabled = index <= 0;
   els.ganttZoomIn.disabled = index >= GANTT_DAY_WIDTHS.length - 1;
@@ -5294,6 +5299,7 @@ function renderGanttDisplayControls() {
 }
 
 function toggleGanttFullscreen(force) {
+  if (!els.gantt) return;
   const active = els.gantt.classList.contains("gantt-fullscreen");
   const next = typeof force === "boolean" ? force : !active;
   els.gantt.classList.toggle("gantt-fullscreen", next);
