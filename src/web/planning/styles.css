@@ -1638,10 +1638,10 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .machine-legend-dot.tool { background: var(--amber); }
 .machine-legend-dot.down { background: var(--red); }
 .machine-table-wrap { margin: 12px auto; width: min(1200px, calc(100% - 28px)); max-height: 620px; }
-.machine-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.machine-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .machine-table th,
 .machine-table td { padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 9px; letter-spacing: .03em; text-transform: uppercase; }
+.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 12px; letter-spacing: .03em; text-transform: uppercase; }
 .machine-table .machine-col-date { position: sticky; left: 0; z-index: 2; width: 74px; background: var(--surface); }
 .machine-table .machine-col-ot { position: sticky; left: 74px; z-index: 2; width: 76px; background: var(--surface); }
 .machine-table .machine-col-part { position: sticky; left: 150px; z-index: 2; width: 152px; max-width: 152px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
@@ -1652,7 +1652,7 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .machine-table thead .machine-col-tool { z-index: 4; background: var(--surface-subtle); }
 .machine-table .machine-col-machine { min-width: 68px; text-align: center; }
 .machine-table .machine-col-date span { display: block; }
-.machine-table .machine-col-date small { color: var(--muted); font-size: 8px; }
+.machine-table .machine-col-date small { color: var(--muted); font-size: 11px; }
 .machine-cell { text-align: center; }
 .machine-cell--pieces { background: #e8f3ec; color: var(--green); font-weight: 700; }
 .machine-cell--tool { background: #fbf1e1; color: var(--amber); font-weight: 700; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
