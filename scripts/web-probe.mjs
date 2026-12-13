@@ -1494,6 +1494,7 @@ async function runProbe() {
       ]).then(([item]) => item);
       const archivo = download ? download.suggestedFilename() : "";
       check("la vista Maquina exporta a Excel", Boolean(download) && /^maquina.*\.xlsx$/.test(archivo), archivo || "sin descarga");
+      await shot(page, "vista-maquina");
       record("ok", "vista maquina", `${vista.filas} filas, ${vista.columnas.length} maquinas (${vista.columnas.join(", ")}), ${vista.cambios.length} cambios, ${vista.paros} celdas en paro, export "${archivo}"`);
       await page.click('a.nav-item[data-section="plan-semanal"]');
       await page.waitForTimeout(300);
