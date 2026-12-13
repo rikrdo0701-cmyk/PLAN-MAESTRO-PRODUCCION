@@ -976,7 +976,7 @@ async function maybeRestoreSavedDraftOnBoot() {
     // operacion desaparecia de "Detalle de OT" y no habia forma de reabrirla desde el panel.
     //
     // LA REGLA (decision del usuario 2026-11-10):
-    //   - OT FIJA: sus filas completadas siguen en el plan, vengan del borrador o solo del espejo.
+    //   - OT BLOQUEADA: sus filas completadas siguen en el plan, vengan del borrador o solo del espejo.
     //     Se listan como "Completada" y no consumen tiempo.
     //   - OT DESBLOQUEADA: una operacion completada sale del plan; no se resucita desde el espejo.
     //   - PENDIENTE: siempre vuelve. Es la que el borrador pudo perder por secuencia/CT cambiados.
@@ -3109,12 +3109,12 @@ function renderPriorityQueue() {
   if (state.queueMoveOt && !state.selectedOts.includes(state.queueMoveOt)) state.queueMoveOt = "";
   const activeMoveOt = state.queueMoveOt || "";
   const visibleJobs = ordered.filter((job) => jobMatchesSearch(job, query));
-  const fixedCount = ordered.filter((job) => job.programmed || job.locked).length;
+  const fixedCount = ordered.filter((job) => job.locked).length;
   const pendingCount = ordered.filter((job) => !isJobScheduled(job.ot)).length;
   els.lockAllBtn.disabled = !ordered.some((job) => !job.programmed && !job.locked);
   els.unlockAllBtn.disabled = !ordered.some((job) => !job.programmed && job.locked);
   els.returnUnlockedToBacklogBtn.disabled = !ordered.some((job) => !job.programmed && window.PlanningWorkflowCore.canRemoveSelectedOt(state, job.ot).allowed);
-  els.selectedJobCount.textContent = `${ordered.length} en el plan${pendingCount ? ` / ${pendingCount} por programar` : ""}${fixedCount ? ` / ${fixedCount} fijas` : ""}`;
+  els.selectedJobCount.textContent = `${ordered.length} en el plan${pendingCount ? ` / ${pendingCount} por programar` : ""}${fixedCount ? ` / ${fixedCount} bloqueadas` : ""}`;
   renderQueueMoveStatus(activeMoveOt);
   if (!ordered.length) {
     els.priorityQueue.innerHTML = `<div class="queue-empty">Arrastra aqui los trabajos que deseas programar</div>`;
@@ -3157,8 +3157,8 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       if (lockButton) {
         lockButton.classList.toggle("locked", !job.programmed && job.locked);
         lockButton.disabled = Boolean(job.programmed);
-        lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-        lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+        lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+        lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
       }
       if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null);
     });
@@ -3183,7 +3183,7 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       ? `<img loading="lazy" src="${escapeHtml(fotoUrl)}" alt="Foto del articulo ${escapeHtml(article)}" data-queue-photo />`
       : "";
     const positionLabel = job.programmed
-      ? "Trabajo programado fijo"
+      ? "Trabajo programado"
       : (job.locked ? "Trabajo bloqueado" : "Trabajo planeado");
     return `
       <article class="queue-item ${jobRiskCardClass(job)}${pendingSchedule ? " pending-schedule" : ""}${job.ot === selectedJobOt() ? " focused" : ""}${job.programmed ? " pinned" : ""}${job.locked && !job.programmed ? " locked" : ""}" data-queue-ot="${escapeHtml(job.ot)}" data-queue-sig="${escapeHtml(queueItemSignature(job))}" tabindex="0" aria-label="${positionLabel}${pendingSchedule ? ", pendiente de programar" : ", programada"}, OT ${escapeHtml(job.ot)}, articulo ${escapeHtml(article)}, cantidad ${escapeHtml(quantityLabel)}">
@@ -3197,7 +3197,7 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
           <label class="queue-delivery"><span>Entrega</span><input class="job-due-date${dueDateOverridden ? " is-overridden" : ""}" data-queue-due-date="${escapeHtml(job.ot)}" type="date" value="${escapeHtml(job.dueDate)}" aria-label="Fecha de entrega OT ${escapeHtml(job.ot)}" title="NetSuite: ${escapeHtml(formatOtDateValue(workOrder?.dueDate))}"></label>
           <div class="queue-meta"><strong class="queue-qty">${escapeHtml(quantityLabel)}</strong><span>${formatHours(job.minutes)}</span></div>
         </div>
-        <button class="queue-lock${job.locked ? " locked" : ""}" type="button" data-lock-ot="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
+        <button class="queue-lock${job.locked ? " locked" : ""}" type="button" data-lock-ot="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
           <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
         </button>
         <div class="queue-move-actions">
@@ -4676,7 +4676,7 @@ function closePlanningDialog(result) {
 function toggleJobLock(ot) {
   const job = getPriorityJobs().find((item) => item.ot === ot);
   if (job?.programmed) {
-    showToast(`OT ${ot} permanece fija por estatus programado`);
+    showToast(`OT ${ot} permanece programada`);
     return;
   }
   if (!isJobSelected(ot)) {
@@ -4715,8 +4715,8 @@ function updateQueueLockCard(ot) {
     if (lockButton) {
       lockButton.classList.toggle("locked", !job.programmed && job.locked);
       lockButton.disabled = Boolean(job.programmed);
-      lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-      lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+      lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+      lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
     }
     el.classList.toggle("locked", !job.programmed && job.locked);
     const startMoveButton = el.querySelector("[data-start-queue-move]");
@@ -4732,13 +4732,13 @@ function updateJobLockDetail(ot) {
   if (lockButton) {
     lockButton.classList.toggle("locked", job.locked);
     lockButton.disabled = Boolean(job.programmed);
-    lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-    lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+    lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+    lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
   }
   const refreshButton = els.selectedJobPanel.querySelector("[data-detail-ot-refresh]");
   if (refreshButton) {
     refreshButton.disabled = Boolean(job.locked);
-    refreshButton.setAttribute("title", job.locked ? "OT bloqueada: no se actualizan tiempos porque esta fija" : "Actualizar OT desde NetSuite");
+    refreshButton.setAttribute("title", job.locked ? "OT bloqueada: no se actualizan tiempos porque esta bloqueada" : "Actualizar OT desde NetSuite");
   }
 }
 
@@ -4933,10 +4933,10 @@ function renderSelectedJobPanel() {
         <div class="detail-photo${detalleFoto ? " has-photo" : ""}">${detallePhotoMarkup}<span>Sin foto</span></div>
         <div class="job-detail-actions">
           <span class="pill ${priorityClass(job.prioridad)}">${escapeHtml(priorityLabel(job.prioridad))}</span>
-          <button class="icon-button detail-lock${job.locked ? " locked" : ""}" type="button" data-detail-lock="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
+          <button class="icon-button detail-lock${job.locked ? " locked" : ""}" type="button" data-detail-lock="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
             <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
           </button>
-          <button class="icon-button detail-ot-refresh" type="button" data-detail-ot-refresh="${escapeHtml(job.ot)}" aria-label="Actualizar OT ${escapeHtml(job.ot)} desde NetSuite" title="${job.locked ? "OT bloqueada: no se actualizan tiempos porque esta fija" : "Actualizar OT desde NetSuite"}"${job.locked ? " disabled" : ""}>
+          <button class="icon-button detail-ot-refresh" type="button" data-detail-ot-refresh="${escapeHtml(job.ot)}" aria-label="Actualizar OT ${escapeHtml(job.ot)} desde NetSuite" title="${job.locked ? "OT bloqueada: no se actualizan tiempos porque esta bloqueada" : "Actualizar OT desde NetSuite"}"${job.locked ? " disabled" : ""}>
             <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           </button>
         </div>
@@ -13018,7 +13018,7 @@ async function updateSelectedOtFromNetSuite(ot) {
   const key = materialOtKey(ot);
   if (!key) return { ok: false, error: "OT requerida" };
   if (isJobLocked(key)) {
-    showToast("OT bloqueada: no se actualizan tiempos porque esta fija", 6000);
+    showToast("OT bloqueada: no se actualizan tiempos porque esta bloqueada", 6000);
     return { ok: false, error: "OT bloqueada" };
   }
   const button = document.querySelector(`[data-detail-ot-refresh="${CSS.escape(ot)}"]`);

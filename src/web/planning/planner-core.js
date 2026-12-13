@@ -418,19 +418,25 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       seedCompletedToolStates(context, authorizedStatuses);
       seedMachineToolHistory(context, authorizedToolHistory, authorizedHistoricalOperations);
 
-      fixed = completed
-        .filter((op) => isSelected(op) && hasCompleteProgram(op))
+      const lockedFixed = activeSourceOperations.filter((op) =>
+        isSelected(op) && isLockedFixedOperation(state, op)
+      );
+      fixed = [
+        ...completed.filter((op) => isSelected(op) && hasCompleteProgram(op)),
+        ...lockedFixed,
+      ]
         .slice()
         .sort((a, b) => (operationEnd(a)?.getTime() || 0) - (operationEnd(b)?.getTime() || 0));
       movable = activeSourceOperations.filter((op) =>
         !isFixedOperation(state, op) &&
+        !isLockedFixedOperation(state, op) &&
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
         isSelected(op) &&
         isAssignableOperation(state, op)
       );
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
       for (const op of fixed) {
         assertPlanningBudget(performanceState, "fixed-operations", context);
@@ -441,7 +447,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       jobs = buildJobs(movable, fixed, state);
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
     } catch (error) {
       if (!isPlanningBudgetExceeded(error)) throw error;
@@ -2803,7 +2809,6 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     for (const candidate of context.scheduledByKey.values()) {
       if (candidate.id === op.id || normalizeKey(candidate.ot) !== otKey) continue;
       if (compareOperationSequence(candidate, op) <= 0) continue;
-      if (isPlanCompletedOperation(context.state, candidate)) continue;
       const start = operationStart(candidate);
       if (start && start < release) return false;
     }
@@ -3176,6 +3181,15 @@ function operationToolKey(op, state) {
 
   function isFixedOperation(state, op) {
     return isHistoricalOperation(op) || isPlanCompletedOperation(state, op);
+  }
+
+  function isLockedFixedOperation(state, op) {
+    if (!op || isPlanCompletedOperation(state, op)) return false;
+    if (normalizeKey(op.tipoInsercion) === "CAMBIO_HERRAMENTAL") return false;
+    if (op.generatedBy === GENERATED_BY) return false;
+    if (!hasCompleteProgram(op)) return false;
+    const lockedOts = new Set((state?.lockedOts || []).map(normalizeKey));
+    return lockedOts.has(normalizeKey(op.ot));
   }
 
   function hasCompleteProgram(item) {
@@ -3624,6 +3638,7 @@ function operationToolKey(op, state) {
     operationCompletionKey,
     isPlanCompletedOperation,
     isFixedOperation,
+    isLockedFixedOperation,
     toolAffinityTie,
     windowedTieBreak,
     operatorIdleCost,

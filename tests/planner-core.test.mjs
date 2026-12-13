@@ -598,7 +598,7 @@ test("startFromExecutionTime arranca desde la hora de ejecucion aunque planStart
   assert.deepEqual([operation.fechaInicio, operation.horaInicio], ["2026-08-13", "10:30"]);
 });
 
-test("OT bloqueada incompleta se reprograma y la nueva no se ancla al Gantt pasado", async () => {
+test("OT bloqueada con programa completo se fija y conserva su fecha aunque empiece antes del planStart (B)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100", "200"],
@@ -627,9 +627,10 @@ test("OT bloqueada incompleta se reprograma y la nueva no se ancla al Gantt pasa
 
   const fixed = result.operations.find((item) => item.id === "fixed-before-gantt");
   const newOp = result.operations.find((item) => item.id === "new-op");
-  assert.equal(fixed.fechaInicio, "2026-08-13");
+  assert.equal(fixed.fechaInicio, "2026-08-12");
+  assert.equal(fixed.horaInicio, "15:00");
   assert.equal(fixed.fechaFin, "2026-08-13");
-  assert.ok(new Date(`${fixed.fechaInicio}T${fixed.horaInicio}:00`) >= new Date("2026-08-13T07:00:00"));
+  assert.equal(fixed.horaFin, "08:00");
   assert.equal(newOp.fechaInicio, "2026-08-13");
   assert.ok(new Date(`${newOp.fechaInicio}T${newOp.horaInicio}:00`) >= new Date("2026-08-13T10:30:00"));
 });
@@ -1019,7 +1020,7 @@ test("RULE-OT-017/RULE-BAL-006: una operacion movible no bloqueada sin hueco (UN
   assert.equal(operation.horaFin, "");
 });
 
-test("RULE-OT-017: una OT bloqueada incompleta se reprograma (control de corte COMPLETADA)", async () => {
+test("B: una OT bloqueada con programa completo permanece fija al regenerar", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100"],
@@ -1046,7 +1047,96 @@ test("RULE-OT-017: una OT bloqueada incompleta se reprograma (control de corte C
 
   const operation = result.operations.find((item) => item.id === "locked-op");
   assert.equal(operation.operador, "OP 1");
-  assert.deepEqual([operation.fechaInicio, operation.horaInicio], ["2026-08-13", "07:00"]);
+  assert.deepEqual([operation.fechaInicio, operation.horaInicio], ["2026-08-12", "15:00"]);
+  assert.deepEqual([operation.fechaFin, operation.horaFin], ["2026-08-12", "16:00"]);
+});
+
+test("B: isLockedFixedOperation exige candado, programa completo, no completada y no cambio generado", async () => {
+  const core = loadPlannerCore();
+  const state = { lockedOts: [100] };
+  const base = {
+    ot: "100", secuencia: 1, estatus: "PLAN", planStatus: "PENDIENTE",
+    fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "08:00",
+  };
+  assert.equal(core.isLockedFixedOperation(state, base), true);
+  assert.equal(core.isLockedFixedOperation(state, { ...base, horaFin: "" }), false, "sin programa completo no fija");
+  assert.equal(core.isLockedFixedOperation(state, { ...base, planStatus: "COMPLETADA_PLAN" }), false, "la completada no es fijada por candado");
+  assert.equal(core.isLockedFixedOperation(state, { ...base, tipoInsercion: "CAMBIO_HERRAMENTAL" }), false, "el cambio de herramental no se fija");
+  assert.equal(core.isLockedFixedOperation(state, { ...base, generatedBy: "PLANNER_CORE_V2" }), false, "el generado por el planner no se fija");
+  assert.equal(core.isLockedFixedOperation(state, { ...base, ot: "200" }), false, "sin candado no fija");
+});
+
+test("B: una fijada cuyo fin ya paso no bloquea capacidad futura", async () => {
+  const core = loadPlannerCore();
+  const result = await core.schedulePlan({
+    selectedOts: ["100", "200"],
+    lockedOts: ["100"],
+    operations: [
+      { id: "past-locked", ot: "100", secuencia: 1, ct: "CORTE", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", tiempoProd: 60, fechaInicio: "2026-07-06", horaInicio: "07:00", fechaFin: "2026-07-06", horaFin: "08:00" },
+      { id: "future-movable", ot: "200", secuencia: 1, ct: "CORTE", descripcion: "CORTE", estatus: "PLAN", tiempoProd: 30 },
+    ],
+    workOrders: [{ ot: "100" }, { ot: "200" }],
+    matrix: { "CORTE::CORTE": ["OP 1"] },
+    configuredCapabilities: ["CORTE::CORTE"],
+    operators: ["OP 1"],
+    settings: { optimizationPasses: 1 },
+    workSchedule: {},
+  }, {
+    planStart: "2026-07-13",
+    horizonDays: 5,
+    executionTime: "2026-07-13T07:00:00",
+  });
+
+  const pastLocked = result.operations.find((op) => op.id === "past-locked");
+  const future = result.operations.find((op) => op.id === "future-movable");
+  assert.deepEqual([pastLocked.fechaInicio, pastLocked.horaInicio, pastLocked.fechaFin, pastLocked.horaFin], ["2026-07-06", "07:00", "2026-07-06", "08:00"], "la fijada en el pasado conserva su fecha");
+  assert.deepEqual([future.fechaInicio, future.horaInicio], ["2026-07-13", "07:00"], "la movible arranca en la ventana sin esperar a la fijada pasada");
+});
+
+test("B: la maquina de una fijada por candado queda ocupada para cualquier operador", async () => {
+  const core = loadPlannerCore();
+  const result = await core.schedulePlan({
+    selectedOts: ["100", "200"],
+    lockedOts: ["100"],
+    operations: [
+      { id: "locked-machine", ot: "100", secuencia: 1, ct: "5459", descripcion: "DOBLEZ DE TUBERIA", tipoInsercion: "OPERACION", estatus: "PLAN", planStatus: "PENDIENTE", operador: "DOBLADOR 1", maquina: "113", herramental: "H1", kitHerramental: "K1", tiempoProd: 120, fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "09:00" },
+      { id: "movable-machine", ot: "200", secuencia: 1, ct: "5459", descripcion: "DOBLEZ DE TUBERIA", tipoInsercion: "OPERACION", estatus: "PLAN", maquina: "113", herramental: "H1", kitHerramental: "K1", tiempoProd: 30 },
+    ],
+    workOrders: [{ ot: "100" }, { ot: "200" }],
+    matrix: { "5459::DOBLEZ_DE_TUBERIA": ["DOBLADOR 1", "DOBLADOR 2"], "TOOL_CHANGE::CAMBIO_DE_HERRAMENTAL": ["AJUSTADOR"] },
+    configuredCapabilities: ["5459::DOBLEZ_DE_TUBERIA", "TOOL_CHANGE::CAMBIO_DE_HERRAMENTAL"],
+    operators: ["DOBLADOR 1", "DOBLADOR 2", "AJUSTADOR"],
+    settings: { optimizationPasses: 1 },
+    workSchedule: {},
+  }, {
+    planStart: "2026-07-13",
+    horizonDays: 5,
+    executionTime: "2026-07-13T07:00:00",
+  });
+
+  const locked = result.operations.find((op) => op.id === "locked-machine");
+  const movable = result.operations.find((op) => op.id === "movable-machine");
+  assert.deepEqual([locked.fechaInicio, locked.horaInicio, locked.horaFin], ["2026-07-13", "07:00", "09:00"], "la fijada conserva su programa");
+  assert.deepEqual([movable.fechaInicio, movable.horaInicio], ["2026-07-13", "09:00"], "la movible espera a que la maquina se libere aunque otro operador este libre");
+});
+
+test("B: un cambio de herramental generado en una OT bloqueada no se fija y no reserva", async () => {
+  const core = loadPlannerCore();
+  const result = await core.schedulePlan({
+    selectedOts: ["200"],
+    lockedOts: ["200"],
+    operations: [
+      { id: "old-change-locked", ot: "200", secuencia: 0, ct: "TOOL_CHANGE", descripcion: "CAMBIO DE HERRAMENTAL", tipoInsercion: "CAMBIO_HERRAMENTAL", estatus: "PLAN", planStatus: "PENDIENTE", generatedBy: "PLANNER_CORE_V2", locked: true, operador: "AJUSTADOR", maquina: "M1", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "09:00", tiempoSetup: 120 },
+      { id: "selected", ot: "200", secuencia: 1, ct: "AJUSTE", descripcion: "AJUSTE", tipoInsercion: "OPERACION", estatus: "PLAN", operador: "AJUSTADOR", tiempoSetup: 0, tiempoProd: 20 },
+    ],
+    workOrders: [{ ot: "200" }],
+    matrix: { AJUSTE: ["AJUSTADOR"] }, operators: ["AJUSTADOR"],
+    settings: { optimizationPasses: 1 }, workSchedule: {},
+  }, { planStart: "2026-07-13", horizonDays: 5, executionTime: "2026-07-13T07:00:00" });
+
+  const selected = result.operations.find((item) => item.id === "selected");
+  assert.equal(result.operations.some((item) => item.id === "old-change-locked"), false, "el cambio generado se descarta, no se fija por el candado");
+  assert.deepEqual([selected.fechaInicio, selected.horaInicio], ["2026-07-13", "07:00"]);
 });
 
 test("RULE-OT-017: una operacion completada o historica se conserva intacta", async () => {
@@ -1655,7 +1745,7 @@ test("un cambio antiguo completado permanece y no reserva capacidad de operador"
   assert.equal(result.lastSchedule.operatorConflicts, 0);
 });
 
-test("una OT seleccionada y bloqueada incompleta se reprograma sin desbloquear", async () => {
+test("una OT bloqueada con programa completo permanece fija y la movible no se solapa (B)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100", "200"],
@@ -1673,13 +1763,13 @@ test("una OT seleccionada y bloqueada incompleta se reprograma sin desbloquear",
   const movable = result.operations.find((item) => item.id === "movable");
   assert.equal(locked.fechaInicio, "2026-07-13");
   assert.equal(locked.operador, "OP 1");
-  assert.ok(locked.fechaFin, "la incompletada reprogramada debe conservar fin");
+  assert.ok(locked.fechaFin, "la fijada conserva su fin");
   assert.ok(new Date(`${locked.fechaInicio}T${locked.horaInicio}:00`) >= new Date("2026-07-13T08:00:00"));
   const lockedStart = new Date(`${locked.fechaInicio}T${locked.horaInicio}:00`);
   const lockedEnd = new Date(`${locked.fechaFin}T${locked.horaFin}:00`);
   const movableStart = new Date(`${movable.fechaInicio}T${movable.horaInicio}:00`);
   const movableEnd = new Date(`${movable.fechaFin}T${movable.horaFin}:00`);
-  assert.ok(movableEnd <= lockedStart || movableStart >= lockedEnd, "la OT movible no debe solaparse con la reprogramada");
+  assert.ok(movableEnd <= lockedStart || movableStart >= lockedEnd, "la OT movible no debe solaparse con la fijada");
 });
 
 test("operaciones no finitas simultaneas no generan conflicto de operador", async () => {
@@ -3413,18 +3503,18 @@ test("selectTopKAssignment promueve la mejor afinidad del top-3 y respeta el fla
 function gapFillFixtureState() {
   return {
     selectedOts: ["100", "101", "200"],
-    lockedOts: [],
+    lockedOts: ["101", "200"],
     operations: [
       { id: "fix-100", ot: "100", secuencia: 1, ct: "CORTE_A", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", prioridad: 1, tiempoProd: 60 },
-      { id: "done-101-1", ot: "101", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "COMPLETADA_PLAN", operador: "OP 9", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "10:00", tiempoProd: 180 },
+      { id: "locked-101-1", ot: "101", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 9", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "10:00", tiempoProd: 180 },
       { id: "fix-101", ot: "101", secuencia: 2, ct: "CORTE_A", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", prioridad: 3, tiempoProd: 60 },
-      { id: "done-200-0", ot: "200", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "COMPLETADA_PLAN", operador: "OP 9", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "09:00", tiempoProd: 120 },
+      { id: "locked-200-0", ot: "200", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 8", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "09:00", tiempoProd: 120 },
       { id: "pend-200", ot: "200", secuencia: 2, ct: "CORTE", descripcion: "CORTE", estatus: "PLAN", tiempoProd: 60 },
     ],
     workOrders: [{ ot: "100" }, { ot: "101" }, { ot: "200" }],
     matrix: { CORTE_A: ["OP 1"], CORTE_B: ["OP 9"], CORTE: ["OP 1", "OP 2"] },
     configuredCapabilities: ["CORTE_A::CORTE", "CORTE_B::CORTE", "CORTE::CORTE"],
-    operators: ["OP 1", "OP 2", "OP 9"],
+    operators: ["OP 1", "OP 2", "OP 8", "OP 9"],
     settings: { optimizationPasses: 1, flowBalancedEnabled: false, strategyPool: ["balanced_goal"] },
     workSchedule: {},
   };
@@ -3483,16 +3573,16 @@ test("gap-fill detecta el hueco de operador y mueve la pendiente sin tocar las f
   assert.equal(filledMetrics.toolChanges, controlMetrics.toolChanges, "no se generan cambios de herramental nuevos");
 });
 
-test("gap-fill respeta la secuencia: la sucesora no entra en el hueco antes que su predecesora", async () => {
+test("gap-fill respeta la secuencia: la sucesora no entra en el hueco antes que su predecesora fijada por candado (B)", async () => {
   const core = loadPlannerCore();
   const state = {
     selectedOts: ["100", "101", "200"],
-    lockedOts: [],
+    lockedOts: ["101", "200"],
     operations: [
       { id: "fix-100", ot: "100", secuencia: 1, ct: "CORTE_A", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", prioridad: 1, tiempoProd: 90 },
-      { id: "done-101-1", ot: "101", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "COMPLETADA_PLAN", operador: "OP 9", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "10:00", tiempoProd: 180 },
+      { id: "locked-101-1", ot: "101", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 8", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "10:00", tiempoProd: 180 },
       { id: "fix-101", ot: "101", secuencia: 2, ct: "CORTE_A", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", prioridad: 3, tiempoProd: 60 },
-      { id: "done-200-1", ot: "200", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "COMPLETADA_PLAN", operador: "OP 2", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "08:30", tiempoProd: 90 },
+      { id: "locked-200-1", ot: "200", secuencia: 1, ct: "CORTE_B", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 9", fechaInicio: "2026-07-13", horaInicio: "07:00", fechaFin: "2026-07-13", horaFin: "08:30", tiempoProd: 90 },
       { id: "pend-200-2", ot: "200", secuencia: 2, ct: "CORTE", descripcion: "CORTE", estatus: "PLAN", tiempoProd: 60 },
     ],
     workOrders: [{ ot: "100" }, { ot: "101" }, { ot: "200" }],
@@ -3511,11 +3601,11 @@ test("gap-fill respeta la secuencia: la sucesora no entra en el hueco antes que 
     gapFill: { enabled: true, minGapMinutes: 60, maxCandidates: 10, budgetMs: 2000 },
   });
   const pend = filled.operations.find((op) => op.id === "pend-200-2");
-  const predecessor = filled.operations.find((op) => op.id === "done-200-1");
+  const predecessor = filled.operations.find((op) => op.id === "locked-200-1");
   assert.equal(pend.operador, "OP 1", "gap-fill aprovecha el hueco de OP 1 para la sucesora");
   const pendStart = new Date(`${pend.fechaInicio}T${pend.horaInicio}:00`);
   const predecessorEnd = new Date(`${predecessor.fechaFin}T${predecessor.horaFin}:00`);
-  assert.ok(pendStart >= predecessorEnd, "no programa antes del fin de la predecesora COMPLETADA");
+  assert.ok(pendStart >= predecessorEnd, "no programa antes del fin de la predecesora fijada por candado (B)");
   assert.equal(`${pend.fechaInicio} ${pend.horaInicio}`, "2026-07-13 08:30", "el arranque mas temprano del hueco sigue siendo el fin de la predecesora");
   assert.equal(filled.lastSchedule.operatorConflicts, 0);
   assert.ok(filled.lastSchedule.gapFill.fills >= 1);
