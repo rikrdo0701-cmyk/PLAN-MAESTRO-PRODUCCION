@@ -1342,7 +1342,7 @@ test("el detalle de OT incluye el boton Actualizar OT bloqueado cuando la OT est
   const renderEnd = app.indexOf("function renderGantt()", renderStart);
   const renderSelected = app.slice(renderStart, renderEnd);
   assert.match(renderSelected, /data-detail-ot-refresh/);
-  assert.match(renderSelected, /OT bloqueada: no se actualizan tiempos porque esta bloqueada/);
+  assert.match(renderSelected, /OT bloqueada: no se actualizan tiempos porque esta fija/);
   assert.match(renderSelected, /updateSelectedOtFromNetSuite\(job\.ot\)/);
   assert.match(app, /async function updateSelectedOtFromNetSuite\(ot\)/);
 });
