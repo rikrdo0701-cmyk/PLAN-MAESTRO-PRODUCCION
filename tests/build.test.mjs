@@ -576,7 +576,11 @@ const planWindowSource = pagesIndex.slice(pagesIndex.indexOf("function getPlanWi
   assert.match(pagesIndex, /livePrice \? null : configuration\.referenceSalePrice/);
   assert.doesNotMatch(pagesIndex, /configuration\.manualUnitPrice = price;/,
     "el sync no debe escribir el precio de venta en manualUnitPrice");
-  assert.match(pagesIndex, /const amount = amounts\.length \? Math\.max\(\.\.\.amounts\) : null/);
+  assert.match(pagesIndex, /const amount = derivedAmount != null && derivedAmount > 0 \? derivedAmount : null/);
+  // La OT cerrada recalcula con su cantidad; `amounts` esta retirado desde RULE-REP-031 y
+  // volver a nombrarlo dejo un ReferenceError en la rama de OT cerrada del reporte.
+  assert.match(pagesIndex, /row\.amount = amount != null \? Math\.max\(amount, closedAmount\) : closedAmount/,
+    "la OT cerrada valora la cantidad de la OT sin volver a nombrar `amounts`");
   assert.match(pagesIndex, /Number\.isFinite\(pendingPiecesValue\)/);
   assert.match(pagesIndex, /window\.PlanningWorkflowCore = api/);
   assert.doesNotMatch(pagesIndex, /const window = getPlanWindow\(\);[\s\S]{0,1800}window\.PlanningWorkflowCore\.isActiveGanttView/);
@@ -590,7 +594,9 @@ const planWindowSource = pagesIndex.slice(pagesIndex.indexOf("function getPlanWi
   assert.match(pagesIndex, /if \(window\.PlanningWorkflowCore\.isOtLockedInState\(state, ot\)\)[\s\S]{0,40}showToast\(removal\.reason\)/);
   assert.match(pagesIndex, /if \(!confirmarRetiroManualDeOT\(ot, job, completadas\)\) return false;/);
   assert.match(pagesIndex, /La OT \$\{ot\} tiene \$\{advertencias\.join\(" y "\)\}\. Aun asi, desea moverla a backlog\?/);
-  assert.match(pagesIndex, /if \(!selected && alreadySelected\) \{\s*Object\.assign\(state, window\.PlanningWorkflowCore\.removeOtFromDraft\(state, ot\)\);\s*if \(typeof rememberDraftRemovedOts === "function"\) rememberDraftRemovedOts\(\[ot\]\);\s*\}/);
+  // RULE-UI-016 (2026-12-04) metio la limpieza de `__pendingAddOts` entre el retiro del
+  // borrador y el tombstone; el orden importa (tombstone ultimo), la adyacencia no.
+  assert.match(pagesIndex, /if \(!selected && alreadySelected\) \{\s*Object\.assign\(state, window\.PlanningWorkflowCore\.removeOtFromDraft\(state, ot\)\);[\s\S]{0,600}?if \(typeof rememberDraftRemovedOts === "function"\) rememberDraftRemovedOts\(\[ot\]\);\s*\}/);
   assert.match(pagesIndex, /prepareDraftForReschedule/);
   assert.match(pagesIndex, /const engineSelectedOts = window\.PlanningWorkflowCore\.schedulingSelectedOts\(state, closedOts\);[\s\S]{0,1200}PlannerCore\.schedulePlan\(\{ \.\.\.state, selectedOts: engineSelectedOts \}, \{/);
   assert.match(pagesIndex, /const preservedQueueOrder = \[\.\.\.state\.selectedOts\];[\s\S]{0,200}state = \{ \.\.\.result, selectedOts: preservedQueueOrder \};/);
@@ -605,7 +611,8 @@ const planWindowSource = pagesIndex.slice(pagesIndex.indexOf("function getPlanWi
   assert.match(pagesIndex, /const detail = \[article, description, quantity \? `\$\{formatMaterialQuantity\(quantity\)\} pzas` : ""\]\.filter\(Boolean\)\.join\(" - "\);/);
   assert.match(pagesIndex, /name="tool_\$\{escapeHtml\(index\)\}_extra_machine_\$\{escapeHtml\(extraIndex\)\}"/);
   assert.match(pagesIndex, /data-job-tool-extra-machine/);
-  assert.doesNotMatch(pagesIndex, /Piezas pendientes/);
+  // La vista Maquina (RULE-MAQ-006) usa "Piezas pendientes" como titulo y leyenda; el
+  // panel Gantt que la usaba antes ya no existe (RULE-UI-018), no es una etiqueta prohibida.
   assert.doesNotMatch(pagesIndex, /Monto estimado/);
   assert.match(pagesIndex, /configuration\.subcontractType \|\| registeredSubcontract/);
   assert.match(pagesIndex, /configuration\.machine/);
@@ -1329,13 +1336,13 @@ test("el detalle de OT muestra carga de operaciones mientras espera una ruta val
   assert.match(renderSelected, /selectedJobDetailOperationLoads\.has\(materialOtKey\(job\.ot\)\)/);
 });
 
-test("el detalle de OT incluye el boton Actualizar OT bloqueado cuando la OT esta fija", async () => {
+test("el detalle de OT incluye el boton Actualizar OT bloqueado cuando la OT esta bloqueada", async () => {
   const app = await readFile(path.join(process.cwd(), "src", "web", "planning", "app.js"), "utf8");
   const renderStart = app.indexOf("function renderSelectedJobPanel()");
   const renderEnd = app.indexOf("function renderGantt()", renderStart);
   const renderSelected = app.slice(renderStart, renderEnd);
   assert.match(renderSelected, /data-detail-ot-refresh/);
-  assert.match(renderSelected, /OT bloqueada: no se actualizan tiempos porque esta fija/);
+  assert.match(renderSelected, /OT bloqueada: no se actualizan tiempos porque esta bloqueada/);
   assert.match(renderSelected, /updateSelectedOtFromNetSuite\(job\.ot\)/);
   assert.match(app, /async function updateSelectedOtFromNetSuite\(ot\)/);
 });

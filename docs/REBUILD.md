@@ -71,7 +71,17 @@ npm run build      # genera dist/ (Apps Script) y site/ (GitHub Pages)
 ```
 
 `npm run check` falla si: faltan archivos en `dist/`, hay error de sintaxis, falta la URL del
-backend o los marcadores del build, o `appsscript.json` cambia de `runtimeVersion`/`webapp`.
+backend o los marcadores del build, o `appsscript.json` cambia de `runtimeVersion`/`webapp`. También
+corre la suite completa y falla si alguna prueba queda roja.
+
+Cuenta real de la suite (medida 2026-12-13 en un clon LF, como el runner de Linux): **1768** pruebas.
+En Windows con `core.autocrlf=true` el working tree está en CRLF y algunas pruebas que cortan fuente
+por `\n` fallan solo ahí: para medir como CI hay que usar un checkout LF, no el working tree.
+
+El gate captura la salida TAP con `maxBuffer` de 64 MiB a propósito (run 49046393965): una prueba de
+build que falla imprime el `index.html` completo (~1.9 MB) y con el 1 MiB por defecto el hijo moría
+por `ENOBUFS`; el gate abortaba con "No se pudo leer el conteo de pruebas" en vez de nombrar la
+prueba rota. Si la salida se corta igual, los `not ok` cuentan como fallos.
 
 ## 4. Publicación del backend (Apps Script)
 

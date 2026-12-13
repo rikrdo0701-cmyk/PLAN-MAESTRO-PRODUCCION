@@ -131,12 +131,12 @@ function columnasDe(tabla) {
   return new Set(definicion.map((columna) => String(columna.columna).toLowerCase()));
 }
 
-// Las 11 columnas que agrega docs/schema-supabase-plan.sql y que HOY no existen. Van en una
+// Las 10 columnas que agrega docs/schema-supabase-plan.sql y que HOY no existen. Van en una
 // constante porque salen en dos tests: el que las exige declaradas y el que comprueba que de
 // verdad siguen sin existir.
 const PENDIENTES_DEL_PLAN = [
   "operations.num", "operations.parte", "operations.contenido", "operations.prioridad",
-  "operations.fecha_req", "operations.comentario", "operations.tiempo_fallback", "operations.kit_pending",
+  "operations.fecha_req", "operations.tiempo_fallback", "operations.kit_pending",
   "work_orders.due_date_override", "work_orders.precio_desde", "work_orders.precio_hasta",
 ];
 
@@ -189,7 +189,7 @@ if (!ESQUEMA) throw new Error("falta docs/esquema-supabase-medido.json: la red g
   );
 });
 
-test("las 11 columnas que de verdad faltan hoy siguen declaradas una por una", () => {
+test("las 10 columnas que de verdad faltan hoy siguen declaradas una por una", () => {
   // Si alguien las borra de MAPPING_GAPS creyendo que ya estan, el DDL sigue sin aplicar y
   // nadie se entera hasta que el dato falta en la pagina.
   const declaradas = new Set(
@@ -415,9 +415,12 @@ test("operations: herramental y kit si se mapean, y lo que no tiene columna no s
   // Lo que no tiene columna NO se rellena: un 0 en tiempoFallback afirmaria que el tiempo
   // alternativo es cero, y un '' en parte afirmaria que la operacion no es de ningun articulo.
   // Se dejan sin definir y la lista esta en MAPPING_GAPS.operations.
-  for (const campo of ["num", "parte", "contenido", "prioridad", "fechaReq", "comentario", "tiempoFallback", "kitPending", "log", "generatedBy"]) {
+  for (const campo of ["num", "parte", "contenido", "prioridad", "fechaReq", "tiempoFallback", "kitPending", "log", "generatedBy"]) {
     assert.equal(op[campo], undefined, `${campo} no tiene columna en la tabla: no se inventa`);
   }
+  // `comentario` YA tiene columna (verificada 2026-11-27) y mapOperations la lee: sin dato
+  // en la fila queda el texto vacio, no undefined.
+  assert.equal(op.comentario, "", "comentario se lee de la columna y sin valor queda vacio");
   // Y las fechas YA NO se dejan sin mapear: la regla simetrica existe (partir el ISO en UTC,
   // sin convertir de zona, y medianoche = hora vacia) y esta probada mas abajo. Esta fila no
   // trae ninguna columna de fecha, o sea que lo unico que se puede decir es que estan vacias:

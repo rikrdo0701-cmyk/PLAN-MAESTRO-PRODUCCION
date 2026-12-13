@@ -9786,6 +9786,9 @@ function weeklyJobSummary(weekDate = state.reportWeekStart, options = {}) {
       unitPrice = liveCandidates.length ? Math.max(...liveCandidates) : null;
     }
     const derivedAmount = unitPrice != null && pendingPieces > 0 ? unitPrice * pendingPieces : null;
+    // RULE-REP-031 (74fd9c4, 2026-11-13): el monto se deriva del precio CONGELADO por las
+    // piezas pendientes. No se mezcla el `amount` guardado en las operaciones: era un maximo
+    // historico que se quedaba pegado cuando el precio bajaba (lo que el commit retiro).
     const amount = derivedAmount != null && derivedAmount > 0 ? derivedAmount : null;
     const row = {
       ot,
@@ -9807,7 +9810,9 @@ function weeklyJobSummary(weekDate = state.reportWeekStart, options = {}) {
       row.pendingPieces = closedQuantity;
       if (unitPrice != null) {
         const closedAmount = unitPrice * closedQuantity;
-        row.amount = amounts.length ? Math.max(...amounts, closedAmount) : closedAmount;
+        // Maximo con el monto vivo por piezas pendientes (si lo hay): una OT cerrada nunca
+        // muestra menos que el trabajo ya valorado. `amount` es el derivado de esta fila.
+        row.amount = amount != null ? Math.max(amount, closedAmount) : closedAmount;
       }
     }
     if (start && start >= range.start && start < range.end) starts.push({ ...row, date: start });
@@ -16780,7 +16785,8 @@ async function guardarPlanEnSupabase(opciones = {}) {
   // detenido y un aviso a repetir el 3 de diciembre, que dejo 86 OTs fuera del plan y sus
   // operaciones retiradas. Sin lectura previa (arranque sin sesion) no hay contra que comparar y
   // la guarda no aplica: el comportamiento es el de siempre.
-  const coreDeCola = typeof window !== "undefined" ? window.PlanningWorkflowCore : PlanningWorkflowCore;
+  const coreDeCola = (typeof window !== "undefined" ? window.PlanningWorkflowCore : null)
+    || (typeof PlanningWorkflowCore !== "undefined" ? PlanningWorkflowCore : null);
   const colaLeida = Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : null;
   let colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
     ? coreDeCola.otsQueSePierdenSinPermiso(colaLeida, state.selectedOts, {

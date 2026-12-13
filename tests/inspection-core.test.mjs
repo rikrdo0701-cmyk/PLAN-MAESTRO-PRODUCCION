@@ -32,13 +32,17 @@ test("diagnostico de impresion replica pendientes, tramos y deficit del original
 
   assert.equal(diagnostic.status, "block");
   assert.equal(diagnostic.pending.length, 2);
-  assert.deepEqual(diagnostic.missingRoutes.map((item) => item.material), ["TUBO"]);
+  // 69f612b (2026-11-24): toda pendiente sin tramo cuenta, no solo la de requerimiento
+  // fraccionario; las dos filas llegan sin tramo.
+  assert.deepEqual(diagnostic.missingRoutes.map((item) => item.material), ["TUBO", "INSERTO"]);
   assert.equal(diagnostic.deficit.length, 2);
 });
 
 test("operaciones ocultas no cambian el semaforo y el deficit solo advierte", () => {
+  // El tramo va declarado: desde 69f612b (2026-11-24) "todas las pendientes sin tramo"
+  // bloquea la impresion; aqui se prueba el deficit, no la falta de tramo.
   const diagnostic = core.inspectionPrintDiagnostic([
-    { material: "TUBO", required: 2, available: 1, route: "", deficitNeto: 1 }
+    { material: "TUBO", required: 2, available: 1, route: "650 mm", deficitNeto: 1 }
   ], true);
 
   assert.equal(diagnostic.status, "warn");
@@ -49,7 +53,7 @@ test("operaciones ocultas no cambian el semaforo y el deficit solo advierte", ()
 
 test("usa deficit neto del backend y filtra costo cero o sin requerido", () => {
   const diagnostic = core.inspectionPrintDiagnostic([
-    { material: "TUBO", required: 2, available: 0, deficitNeto: 0, deficit: 0 },
+    { material: "TUBO", required: 2, available: 0, route: "650 mm", deficitNeto: 0, deficit: 0 },
     { material: "Costo 0 ajuste", required: 4, deficitNeto: 4 },
     { material: "SIN REQUERIR", required: 0, deficitNeto: 2 }
   ], true);

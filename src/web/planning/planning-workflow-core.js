@@ -173,7 +173,7 @@
     if (filter === "TODAS") return (rows || []).slice();
     const completed = filter === "COMPLETADAS";
     return (rows || []).filter((row) => {
-      const stored = (typeof draftViewStatuses === "function" ? draftViewStatuses() : {})[operationCompletionKey(row)];
+      const stored = (typeof draftViewStatuses === "function" ? draftViewStatuses() : {})[stableOperationCompletionKey(row)];
       const rowCompleted = stored?.status === "COMPLETADA_PLAN" || normalize(row?.planStatus) === "COMPLETADA_PLAN";
       return rowCompleted === completed;
     });

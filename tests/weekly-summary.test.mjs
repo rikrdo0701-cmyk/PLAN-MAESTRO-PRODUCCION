@@ -114,12 +114,14 @@ test("weeklyJobSummary deriva el monto desde unitPrice cuando la operacion no tr
   assert.equal(summary.finishes[0].amount, 875);
 });
 
-test("weeklyJobSummary prefiere pendingPieces de la operacion y cae a workOrder si no hay piezas en ops", () => {
+test("weeklyJobSummary usa la cantidad congelada al programar y cae a workOrder si no hay piezas en ops", () => {
   const workOrdersByOt = new Map([["4501", { pendingQuantity: 40 }]]);
   const weeklyJobSummary = createWeeklyJobSummary({ workOrdersByOt });
 
+  // RULE-REP-031 (2026-11-14): al programar se congela `cantPendiente` en la operacion y
+  // el reporte la usa tal cual; ya no se prefiere la pieza viva de la operacion.
   const withOpPieces = weeklyJobSummary("2026-07-20", {
-    operations: [{ ...baseOp, pendingPieces: 12, cantPendiente: 0 }],
+    operations: [{ ...baseOp, pendingPieces: 12, cantPendiente: 12 }],
   });
   assert.equal(withOpPieces.starts[0].pendingPieces, 12);
 
@@ -129,7 +131,10 @@ test("weeklyJobSummary prefiere pendingPieces de la operacion y cae a workOrder 
   assert.equal(withoutOpPieces.starts[0].pendingPieces, 40);
 });
 
-test("weeklyJobSummary respeta amount explicito de la operacion sin sobreescribirlo", () => {
+test("weeklyJobSummary deriva el monto del precio congelado y no del amount guardado en la operacion", () => {
+  // RULE-REP-031 (74fd9c4, 2026-11-13): el amount de la fila es precio x piezas pendientes.
+  // El `amount` que quedo guardado en la operacion era un maximo historico que no bajaba
+  // cuando el precio bajaba; ya no se usa para valorar la fila.
   const weeklyJobSummary = createWeeklyJobSummary({
     invoicePrices: { "4501": 12.5 },
   });
@@ -137,7 +142,8 @@ test("weeklyJobSummary respeta amount explicito de la operacion sin sobreescribi
     operations: [{ ...baseOp, cantPendiente: 70, amount: 999 }],
   });
 
-  assert.equal(summary.starts[0].amount, 999);
+  assert.equal(summary.starts[0].unitPrice, 12.5);
+  assert.equal(summary.starts[0].amount, 875, "70 pzas x $12.50");
 });
 
 test("weeklyJobSummary ignora unitPrice/amount en cero del snapshot y deriva desde invoice", () => {
@@ -166,7 +172,7 @@ test("weeklyJobSummary usa el mayor unitPrice entre ops, invoice y manual", () =
   assert.equal(summary.starts[0].amount, 875);
 });
 
-test("weeklyJobSummary amount usa el mayor entre amount de ops y unitPrice * piezas", () => {
+test("weeklyJobSummary amount siempre es unitPrice * piezas, sin max con amounts viejos de ops", () => {
   const weeklyJobSummary = createWeeklyJobSummary({
     invoicePrices: { "4501": 12.5 },
   });
@@ -175,10 +181,11 @@ test("weeklyJobSummary amount usa el mayor entre amount de ops y unitPrice * pie
   });
   assert.equal(tiny.starts[0].amount, 875);
 
+  // RULE-REP-031: un amount viejo mayor (999) NO se conserva; manda el precio congelado.
   const largerOpAmount = weeklyJobSummary("2026-07-20", {
     operations: [{ ...baseOp, cantPendiente: 70, amount: 999, unitPrice: 0.01 }],
   });
-  assert.equal(largerOpAmount.starts[0].amount, 999);
+  assert.equal(largerOpAmount.starts[0].amount, 875);
   assert.equal(largerOpAmount.starts[0].unitPrice, 12.5);
 });
 
@@ -227,19 +234,25 @@ test("weeklyJobSummary ignora manualUnitPrice residual (< $1 MXN) sin precio inv
   assert.equal(summary.starts[0].amount, null);
 });
 
-test("weeklyJobSummary usa piezas no ensambladas de la OT cerrada cuando las ops traen 0 pendientes", () => {
+test("weeklyJobSummary usa piezas no ensambladas de la OT cerrada cuando las ops no traen cantidad", () => {
   const weeklyJobSummary = createWeeklyJobSummary({
     invoicePrices: { "4501": 4592 },
     closedPieces: { "4501": 1 },
   });
-  const summary = weeklyJobSummary("2026-07-20", {
+  // RULE-REP-031: si la operacion YA guardo cantPendiente (aunque sea 0), esa manda y hay
+  // que respetarla. El respaldo a las piezas de la OT cerrada es para cuando no hay dato.
+  const congeladaEnCero = weeklyJobSummary("2026-07-20", {
     operations: [{ ...baseOp, pendingPieces: 0, cantPendiente: 0, unitPrice: 4592, amount: 0 }],
   });
+  assert.equal(congeladaEnCero.starts[0].pendingPieces, 0);
 
-  assert.equal(summary.starts[0].pendingPieces, 1);
-  assert.equal(summary.starts[0].unitPrice, 4592);
-  assert.equal(summary.starts[0].amount, 4592);
-  assert.equal(summary.finishes[0].amount, 4592);
+  const sinDatoCongelado = weeklyJobSummary("2026-07-20", {
+    operations: [{ ...baseOp, pendingPieces: 0, unitPrice: 4592, amount: 0 }],
+  });
+  assert.equal(sinDatoCongelado.starts[0].pendingPieces, 1);
+  assert.equal(sinDatoCongelado.starts[0].unitPrice, 4592);
+  assert.equal(sinDatoCongelado.starts[0].amount, 4592);
+  assert.equal(sinDatoCongelado.finishes[0].amount, 4592);
 });
 
 test("weeklyJobSummary prioriza piezas vivas de workOrder sobre las de la OT cerrada", () => {
@@ -423,9 +436,13 @@ test("weeklyJobSummary completa la cantidad desde la ficha cuando el resumen no 
   assert.equal(finish.amount, 120);
 });
 
-test("weeklyJobSummary SI rescata una OT cerrada sin articulo pero con piezas pendientes", () => {
-  // La regla nueva no se pasa de lista: si una OT cerrada tiene piezas pendientes, se
-  // rescata igual (RULE-REP-027), aunque el resumen no traiga el articulo.
+test("weeklyJobSummary NO rescata una OT cerrada sin articulo ni cantidad (resumen huerfano)", () => {
+  // DECISION DEL USUARIO 2026-12-12: un resumen compacto sin articulo Y sin cantidad de OT no
+  // se muestra, aunque traiga pendingQuantity. `closedWorkOrderOperation` lo descarta
+  // (6b400b1, MEDIDO 2026-11-01 con la OT 3300: entraba como fila fantasma PARTE vacio, 0 pzs)
+  // y `mergeClosedWorkOrderSummaries` lo poda en cada recarga. El rescate de RULE-REP-027
+  // (5af08db) sigue vigente para la OT cerrada que TIENE articulo o cantidad; el que no tiene
+  // ninguno de los dos no describe un ensamble real y se queda fuera.
   const weeklyJobSummary = createWeeklyJobSummary({
     configurations: { "": { manualUnitPrice: 10 } },
     invoicePrices: { "4701": 10 },
@@ -445,7 +462,29 @@ test("weeklyJobSummary SI rescata una OT cerrada sin articulo pero con piezas pe
     },
   });
   const summary = weeklyJobSummary("2026-07-20", { operations: [] });
-  const finish = summary.finishes.find((row) => row.ot === "4701");
-  assert.ok(finish, "se rescata con piezas pendientes");
+  assert.equal(
+    summary.finishes.find((row) => row.ot === "4701"),
+    undefined,
+    "sin articulo ni cantidad de OT no hay fila que representar",
+  );
+  // Contraste: el mismo resumen CON cantidad de OT si se rescata con sus piezas.
+  const conCantidad = createWeeklyJobSummary({
+    invoicePrices: { "4701": 10 },
+    closedSummaries: {
+      "4701": {
+        ot: "4701",
+        item: "",
+        quantity: 3,
+        builtQuantity: 0,
+        pendingQuantity: 3,
+        scheduledStart: "2026-07-22T08:00:00Z",
+        scheduledEnd: "2026-07-23T16:00:00Z",
+        weekStart: "2026-07-20",
+        finalStatus: "CERRADA",
+      },
+    },
+  })("2026-07-20", { operations: [] });
+  const finish = conCantidad.finishes.find((row) => row.ot === "4701");
+  assert.ok(finish, "con cantidad de OT si se rescata (RULE-REP-027)");
   assert.equal(finish.pendingPieces, 3);
 });

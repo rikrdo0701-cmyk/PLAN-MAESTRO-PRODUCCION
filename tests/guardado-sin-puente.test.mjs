@@ -59,6 +59,11 @@ const FUENTES = [
   bloque("async function saveAppSheet(", "function appSheetMarkDirtyScope("),
 ].join("\n");
 
+// RULE-SUP-069/072 (2026-12-04): guardarPlanEnSupabase ahora llama a
+// recordarFalloDeGuardado/olvidarFalloDeGuardado. El arnes corre su cuerpo real en un vm,
+// asi que tiene que traer tambien esas dos fuentes; antes solo traia sus dobles.
+const FUENTES_ESTADO_GUARDADO = bloque("function recordarFalloDeGuardado(", "async function guardarPlanEnSupabase(");
+
 /** Monta el contexto con el estado que describe el escenario. */
 function escenario({ disponible = false, enVuelo = false, sucias = [], planOk = true, catalogosOk = true } = {}) {
   const guardados = [];
@@ -251,7 +256,7 @@ test("un ok false dice QUE tabla fallo y con que error, no 'fallo desconocido'",
   const ctx = { String, Object, Array, Number };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cuerpo, ctx);
+  vm.runInContext(FUENTES_ESTADO_GUARDADO + "\n" + cuerpo, ctx);
 
   // El caso MEDIDO: el camino viejo, con work_orders en 23505 y el resto bien.
   const delCaminoViejo = {
@@ -386,7 +391,7 @@ test("un guardado OK no vuelca la cascada de avisos por tabla como toasts", asyn
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cuerpo, ctx);
+  vm.runInContext(FUENTES_ESTADO_GUARDADO + "\n" + cuerpo, ctx);
 
   await ctx.guardarPlanEnSupabase();
 
@@ -429,7 +434,7 @@ test("el retiro manual de la ultima OT pide vaciarSiEstaVacio; el vacio del arra
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cuerpo, ctx);
+  vm.runInContext(FUENTES_ESTADO_GUARDADO + "\n" + cuerpo, ctx);
 
   // 1. Retiro manual de la ULTIMA OT: cola vacia CON tombstones de retiro de esta
   //    pagina -> hay que vaciar, sin perder lo que pida el llamador.
@@ -495,7 +500,7 @@ test("el aviso del freno con el vacio probado no sale; sin probar, sigue saliend
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cuerpo, ctx);
+  vm.runInContext(FUENTES_ESTADO_GUARDADO + "\n" + cuerpo, ctx);
 
   // 1. VACIO PROBADO por lectura buena: el aviso del freno NO sale; el otro aviso
   //    de accion, que es verdad, pasa igual.
@@ -622,7 +627,7 @@ function montarCompuerta({ conModulo = true } = {}) {
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(
-    bloqueCompuerta() + "\n" + bloque("async function guardarPlanEnSupabase(", "async function guardarSyncDeOrdenesTrabajoEnSupabase"),
+    FUENTES_ESTADO_GUARDADO + "\n" + bloqueCompuerta() + "\n" + bloque("async function guardarPlanEnSupabase(", "async function guardarSyncDeOrdenesTrabajoEnSupabase"),
     ctx,
   );
   return { ctx, llamadas };
@@ -702,7 +707,7 @@ test("RULE-SUP-072: el retiro se borra solo cuando el guardado escribio el vacio
     };
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    vm.runInContext(cuerpo, ctx);
+    vm.runInContext(FUENTES_ESTADO_GUARDADO + "\n" + cuerpo, ctx);
     return ctx;
   };
 

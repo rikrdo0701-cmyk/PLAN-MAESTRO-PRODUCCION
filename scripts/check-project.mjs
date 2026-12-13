@@ -188,10 +188,20 @@ function runTestSuite() {
   let output = "";
   let failed = 0;
   try {
-    output = execFileSync(process.execPath, ["--test", "--test-reporter=tap", ...testFiles], { encoding: "utf8" });
+    // maxBuffer: una prueba que falla imprime el valor COMPLETO del input en el mensaje de
+    // assert (index.html pesa ~1.9 MB). Con el limite por defecto (1 MiB) el hijo moria por
+    // ENOBUFS, la salida se cortaba antes de `# fail`/`# tests` y el gate decia "No se pudo
+    // leer el conteo" en vez de nombrar el fallo. MEDIDO 2026-12-13 en el run 49046393965.
+    output = execFileSync(process.execPath, ["--test", "--test-reporter=tap", ...testFiles], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
   } catch (error) {
     output = String(error?.stdout || "") + String(error?.stderr || "");
     failed = readCount(output, /^#\s*fail\s+(\d+)$/m);
+    // Si la salida se corto igual (sin resumen), los `not ok` siguen siendo fallos: no se
+    // puede volver a taparlos con "no se pudo leer el conteo".
+    if (!failed) failed = (output.match(/^not ok \d+ - /gm) || []).length;
   }
   const total = readCount(output, /^#\s*tests\s+(\d+)$/m);
   const passed = readCount(output, /^#\s*pass\s+(\d+)$/m);
