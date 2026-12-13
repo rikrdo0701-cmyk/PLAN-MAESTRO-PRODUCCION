@@ -3499,19 +3499,25 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       seedCompletedToolStates(context, authorizedStatuses);
       seedMachineToolHistory(context, authorizedToolHistory, authorizedHistoricalOperations);
 
-      fixed = completed
-        .filter((op) => isSelected(op) && hasCompleteProgram(op))
+      const lockedFixed = activeSourceOperations.filter((op) =>
+        isSelected(op) && isLockedFixedOperation(state, op)
+      );
+      fixed = [
+        ...completed.filter((op) => isSelected(op) && hasCompleteProgram(op)),
+        ...lockedFixed,
+      ]
         .slice()
         .sort((a, b) => (operationEnd(a)?.getTime() || 0) - (operationEnd(b)?.getTime() || 0));
       movable = activeSourceOperations.filter((op) =>
         !isFixedOperation(state, op) &&
+        !isLockedFixedOperation(state, op) &&
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
         isSelected(op) &&
         isAssignableOperation(state, op)
       );
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
       for (const op of fixed) {
         assertPlanningBudget(performanceState, "fixed-operations", context);
@@ -3522,7 +3528,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       jobs = buildJobs(movable, fixed, state);
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
     } catch (error) {
       if (!isPlanningBudgetExceeded(error)) throw error;
@@ -3559,7 +3565,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
           assertPlanningBudget(performanceState, "job-scan", context);
           const op = job.operations[job.index];
           if (!op) continue;
-          const previous = latestPredecessor(job.last, fixedPredecessor(job, op));
+          const previous = latestPredecessor(job.last, fixedPredecessor(job, op, state));
           const cached = job.__planAssignment;
           let assignment = null;
           if (cached && cached.op === op && cached.unique && isCachedAssignmentValid(context, cached.assignment)) {
@@ -5233,8 +5239,10 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     };
   }
 
-  function fixedPredecessor(job, operation) {
+  function fixedPredecessor(job, operation, state) {
+    const resolvedState = state || job?.state || {};
     const candidates = (job.fixedOperations || [])
+      .filter((candidate) => !isPlanCompletedOperation(resolvedState, candidate))
       .filter((candidate) => compareOperationSequence(candidate, operation) < 0)
       .filter((candidate) => operationStart(candidate) && operationEnd(candidate));
     const predecessor = candidates.reduce((latest, candidate) => latestPredecessor(latest, {
@@ -5856,6 +5864,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     let previous = null;
     for (const candidate of context.scheduledByKey.values()) {
       if (candidate.id === op.id || normalizeKey(candidate.ot) !== otKey) continue;
+      if (isPlanCompletedOperation(context.state, candidate)) continue;
       if (compareOperationSequence(candidate, op) >= 0) continue;
       const start = operationStart(candidate);
       const end = operationEnd(candidate);
@@ -6257,6 +6266,15 @@ function operationToolKey(op, state) {
 
   function isFixedOperation(state, op) {
     return isHistoricalOperation(op) || isPlanCompletedOperation(state, op);
+  }
+
+  function isLockedFixedOperation(state, op) {
+    if (!op || isPlanCompletedOperation(state, op)) return false;
+    if (normalizeKey(op.tipoInsercion) === "CAMBIO_HERRAMENTAL") return false;
+    if (op.generatedBy === GENERATED_BY) return false;
+    if (!hasCompleteProgram(op)) return false;
+    const lockedOts = new Set((state?.lockedOts || []).map(normalizeKey));
+    return lockedOts.has(normalizeKey(op.ot));
   }
 
   function hasCompleteProgram(item) {
@@ -6705,6 +6723,7 @@ function operationToolKey(op, state) {
     operationCompletionKey,
     isPlanCompletedOperation,
     isFixedOperation,
+    isLockedFixedOperation,
     toolAffinityTie,
     windowedTieBreak,
     operatorIdleCost,
@@ -7234,7 +7253,7 @@ function operationToolKey(op, state) {
     if (filter === "TODAS") return (rows || []).slice();
     const completed = filter === "COMPLETADAS";
     return (rows || []).filter((row) => {
-      const stored = (typeof draftViewStatuses === "function" ? draftViewStatuses() : {})[operationCompletionKey(row)];
+      const stored = (typeof draftViewStatuses === "function" ? draftViewStatuses() : {})[stableOperationCompletionKey(row)];
       const rowCompleted = stored?.status === "COMPLETADA_PLAN" || normalize(row?.planStatus) === "COMPLETADA_PLAN";
       return rowCompleted === completed;
     });
@@ -10640,7 +10659,7 @@ async function maybeRestoreSavedDraftOnBoot() {
     // operacion desaparecia de "Detalle de OT" y no habia forma de reabrirla desde el panel.
     //
     // LA REGLA (decision del usuario 2026-11-10):
-    //   - OT FIJA: sus filas completadas siguen en el plan, vengan del borrador o solo del espejo.
+    //   - OT BLOQUEADA: sus filas completadas siguen en el plan, vengan del borrador o solo del espejo.
     //     Se listan como "Completada" y no consumen tiempo.
     //   - OT DESBLOQUEADA: una operacion completada sale del plan; no se resucita desde el espejo.
     //   - PENDIENTE: siempre vuelve. Es la que el borrador pudo perder por secuencia/CT cambiados.
@@ -12773,12 +12792,12 @@ function renderPriorityQueue() {
   if (state.queueMoveOt && !state.selectedOts.includes(state.queueMoveOt)) state.queueMoveOt = "";
   const activeMoveOt = state.queueMoveOt || "";
   const visibleJobs = ordered.filter((job) => jobMatchesSearch(job, query));
-  const fixedCount = ordered.filter((job) => job.programmed || job.locked).length;
+  const fixedCount = ordered.filter((job) => job.locked).length;
   const pendingCount = ordered.filter((job) => !isJobScheduled(job.ot)).length;
   els.lockAllBtn.disabled = !ordered.some((job) => !job.programmed && !job.locked);
   els.unlockAllBtn.disabled = !ordered.some((job) => !job.programmed && job.locked);
   els.returnUnlockedToBacklogBtn.disabled = !ordered.some((job) => !job.programmed && window.PlanningWorkflowCore.canRemoveSelectedOt(state, job.ot).allowed);
-  els.selectedJobCount.textContent = `${ordered.length} en el plan${pendingCount ? ` / ${pendingCount} por programar` : ""}${fixedCount ? ` / ${fixedCount} fijas` : ""}`;
+  els.selectedJobCount.textContent = `${ordered.length} en el plan${pendingCount ? ` / ${pendingCount} por programar` : ""}${fixedCount ? ` / ${fixedCount} bloqueadas` : ""}`;
   renderQueueMoveStatus(activeMoveOt);
   if (!ordered.length) {
     els.priorityQueue.innerHTML = `<div class="queue-empty">Arrastra aqui los trabajos que deseas programar</div>`;
@@ -12821,8 +12840,8 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       if (lockButton) {
         lockButton.classList.toggle("locked", !job.programmed && job.locked);
         lockButton.disabled = Boolean(job.programmed);
-        lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-        lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+        lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+        lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
       }
       if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null);
     });
@@ -12847,7 +12866,7 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       ? `<img loading="lazy" src="${escapeHtml(fotoUrl)}" alt="Foto del articulo ${escapeHtml(article)}" data-queue-photo />`
       : "";
     const positionLabel = job.programmed
-      ? "Trabajo programado fijo"
+      ? "Trabajo programado"
       : (job.locked ? "Trabajo bloqueado" : "Trabajo planeado");
     return `
       <article class="queue-item ${jobRiskCardClass(job)}${pendingSchedule ? " pending-schedule" : ""}${job.ot === selectedJobOt() ? " focused" : ""}${job.programmed ? " pinned" : ""}${job.locked && !job.programmed ? " locked" : ""}" data-queue-ot="${escapeHtml(job.ot)}" data-queue-sig="${escapeHtml(queueItemSignature(job))}" tabindex="0" aria-label="${positionLabel}${pendingSchedule ? ", pendiente de programar" : ", programada"}, OT ${escapeHtml(job.ot)}, articulo ${escapeHtml(article)}, cantidad ${escapeHtml(quantityLabel)}">
@@ -12861,7 +12880,7 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
           <label class="queue-delivery"><span>Entrega</span><input class="job-due-date${dueDateOverridden ? " is-overridden" : ""}" data-queue-due-date="${escapeHtml(job.ot)}" type="date" value="${escapeHtml(job.dueDate)}" aria-label="Fecha de entrega OT ${escapeHtml(job.ot)}" title="NetSuite: ${escapeHtml(formatOtDateValue(workOrder?.dueDate))}"></label>
           <div class="queue-meta"><strong class="queue-qty">${escapeHtml(quantityLabel)}</strong><span>${formatHours(job.minutes)}</span></div>
         </div>
-        <button class="queue-lock${job.locked ? " locked" : ""}" type="button" data-lock-ot="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
+        <button class="queue-lock${job.locked ? " locked" : ""}" type="button" data-lock-ot="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
           <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
         </button>
         <div class="queue-move-actions">
@@ -14340,7 +14359,7 @@ function closePlanningDialog(result) {
 function toggleJobLock(ot) {
   const job = getPriorityJobs().find((item) => item.ot === ot);
   if (job?.programmed) {
-    showToast(`OT ${ot} permanece fija por estatus programado`);
+    showToast(`OT ${ot} permanece programada`);
     return;
   }
   if (!isJobSelected(ot)) {
@@ -14379,8 +14398,8 @@ function updateQueueLockCard(ot) {
     if (lockButton) {
       lockButton.classList.toggle("locked", !job.programmed && job.locked);
       lockButton.disabled = Boolean(job.programmed);
-      lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-      lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+      lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+      lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
     }
     el.classList.toggle("locked", !job.programmed && job.locked);
     const startMoveButton = el.querySelector("[data-start-queue-move]");
@@ -14396,13 +14415,13 @@ function updateJobLockDetail(ot) {
   if (lockButton) {
     lockButton.classList.toggle("locked", job.locked);
     lockButton.disabled = Boolean(job.programmed);
-    lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
-    lockButton.setAttribute("title", job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
+    lockButton.setAttribute("aria-label", job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`);
+    lockButton.setAttribute("title", job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion"));
   }
   const refreshButton = els.selectedJobPanel.querySelector("[data-detail-ot-refresh]");
   if (refreshButton) {
     refreshButton.disabled = Boolean(job.locked);
-    refreshButton.setAttribute("title", job.locked ? "OT bloqueada: no se actualizan tiempos porque esta fija" : "Actualizar OT desde NetSuite");
+    refreshButton.setAttribute("title", job.locked ? "OT bloqueada: no se actualizan tiempos porque esta bloqueada" : "Actualizar OT desde NetSuite");
   }
 }
 
@@ -14597,10 +14616,10 @@ function renderSelectedJobPanel() {
         <div class="detail-photo${detalleFoto ? " has-photo" : ""}">${detallePhotoMarkup}<span>Sin foto</span></div>
         <div class="job-detail-actions">
           <span class="pill ${priorityClass(job.prioridad)}">${escapeHtml(priorityLabel(job.prioridad))}</span>
-          <button class="icon-button detail-lock${job.locked ? " locked" : ""}" type="button" data-detail-lock="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} fija por estatus programado` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "Fija por estatus programado" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
+          <button class="icon-button detail-lock${job.locked ? " locked" : ""}" type="button" data-detail-lock="${escapeHtml(job.ot)}" aria-label="${job.programmed ? `OT ${escapeHtml(job.ot)} programada: no se puede mover` : `${job.locked ? "Desbloquear" : "Bloquear"} OT ${escapeHtml(job.ot)}`}" title="${job.programmed ? "programada: no se puede mover" : (job.locked ? "Desbloquear programacion" : "Bloquear programacion")}"${job.programmed ? " disabled" : ""}>
             <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
           </button>
-          <button class="icon-button detail-ot-refresh" type="button" data-detail-ot-refresh="${escapeHtml(job.ot)}" aria-label="Actualizar OT ${escapeHtml(job.ot)} desde NetSuite" title="${job.locked ? "OT bloqueada: no se actualizan tiempos porque esta fija" : "Actualizar OT desde NetSuite"}"${job.locked ? " disabled" : ""}>
+          <button class="icon-button detail-ot-refresh" type="button" data-detail-ot-refresh="${escapeHtml(job.ot)}" aria-label="Actualizar OT ${escapeHtml(job.ot)} desde NetSuite" title="${job.locked ? "OT bloqueada: no se actualizan tiempos porque esta bloqueada" : "Actualizar OT desde NetSuite"}"${job.locked ? " disabled" : ""}>
             <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           </button>
         </div>
@@ -19450,6 +19469,9 @@ function weeklyJobSummary(weekDate = state.reportWeekStart, options = {}) {
       unitPrice = liveCandidates.length ? Math.max(...liveCandidates) : null;
     }
     const derivedAmount = unitPrice != null && pendingPieces > 0 ? unitPrice * pendingPieces : null;
+    // RULE-REP-031 (74fd9c4, 2026-11-13): el monto se deriva del precio CONGELADO por las
+    // piezas pendientes. No se mezcla el `amount` guardado en las operaciones: era un maximo
+    // historico que se quedaba pegado cuando el precio bajaba (lo que el commit retiro).
     const amount = derivedAmount != null && derivedAmount > 0 ? derivedAmount : null;
     const row = {
       ot,
@@ -19471,7 +19493,9 @@ function weeklyJobSummary(weekDate = state.reportWeekStart, options = {}) {
       row.pendingPieces = closedQuantity;
       if (unitPrice != null) {
         const closedAmount = unitPrice * closedQuantity;
-        row.amount = amounts.length ? Math.max(...amounts, closedAmount) : closedAmount;
+        // Maximo con el monto vivo por piezas pendientes (si lo hay): una OT cerrada nunca
+        // muestra menos que el trabajo ya valorado. `amount` es el derivado de esta fila.
+        row.amount = amount != null ? Math.max(amount, closedAmount) : closedAmount;
       }
     }
     if (start && start >= range.start && start < range.end) starts.push({ ...row, date: start });
@@ -22677,7 +22701,7 @@ async function updateSelectedOtFromNetSuite(ot) {
   const key = materialOtKey(ot);
   if (!key) return { ok: false, error: "OT requerida" };
   if (isJobLocked(key)) {
-    showToast("OT bloqueada: no se actualizan tiempos porque esta fija", 6000);
+    showToast("OT bloqueada: no se actualizan tiempos porque esta bloqueada", 6000);
     return { ok: false, error: "OT bloqueada" };
   }
   const button = document.querySelector(`[data-detail-ot-refresh="${CSS.escape(ot)}"]`);
@@ -26446,7 +26470,8 @@ async function guardarPlanEnSupabase(opciones = {}) {
   // detenido y un aviso a repetir el 3 de diciembre, que dejo 86 OTs fuera del plan y sus
   // operaciones retiradas. Sin lectura previa (arranque sin sesion) no hay contra que comparar y
   // la guarda no aplica: el comportamiento es el de siempre.
-  const coreDeCola = typeof window !== "undefined" ? window.PlanningWorkflowCore : PlanningWorkflowCore;
+  const coreDeCola = (typeof window !== "undefined" ? window.PlanningWorkflowCore : null)
+    || (typeof PlanningWorkflowCore !== "undefined" ? PlanningWorkflowCore : null);
   const colaLeida = Array.isArray(state.__colaLeidaEnSupabase) ? state.__colaLeidaEnSupabase : null;
   let colaSinPermiso = colaLeida && coreDeCola && typeof coreDeCola.otsQueSePierdenSinPermiso === "function"
     ? coreDeCola.otsQueSePierdenSinPermiso(colaLeida, state.selectedOts, {
@@ -27138,8 +27163,8 @@ function escapeHtml(value) {
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -27534,8 +27559,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -27728,7 +27753,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       // transacciones `Build` de la OT, el mismo dato que `record:built` del 2244). La regla de
       // `mapWorkOrders` se queda como estaba: es la que cubre las filas del espejo viejo y una
       // corrida sin la consulta nueva.
-      "workOrders[].revision | CORREGIDO el 2026-11-04: la hoja de inspeccion ahora lee `revision_bom`, no `revision`. La columna nueva (`revision_bom text not null default ''`, docs/schema-work-orders-revision-bom.sql) la llena la INGESTA desde `billofmaterialsrevision` del RESTlet 2246 y ya lleva la letra correcta (OT 2752 -> C). `work_orders.revision` sigue siendo el CONTADOR DE GUARDADO del plan (filasWorkOrders, supabase-writer.js) y el lector deja de usarlo para la celda REV. Si la OT no trae 'REV <letra>' en el BOM, la hoja imprime 'A' como antes.",
+      // CERRADO EL 2026-11-04, Y ESO ES EL ARREGLO: `work_orders.revision` es el contador de
+      // guardado del plan, no la revision del BOM. La hoja de inspeccion lee `revision_bom`
+      // (`revision_bom text not null default ''`, docs/schema-work-orders-revision-bom.sql),
+      // que llena la INGESTA desde `billofmaterialsrevision` del RESTlet 2246 y ya trae la
+      // letra correcta (OT 2752 -> C). Si la OT no trae 'REV <letra>' en el BOM, la hoja
+      // imprime 'A' como antes.
     ],
     operations: [
       "operations[].num | falta la columna num | la hoja OPERACIONES tiene NUM y la tabla no. La agrega docs/schema-supabase-plan.sql (integer), que SIGUE SIN APLICAR, asi que hoy la fila no trae el numero con el que la app identifica la operacion.",
@@ -27736,7 +27766,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       "operations[].contenido | falta la columna contenido | la hoja tiene CONTENIDO. La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
       "operations[].prioridad | falta la columna prioridad | la hoja tiene PRIORIDAD y la app la acepta como texto o como numero (normalizePriority). La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
       "operations[].fechaReq | falta la columna fecha_req | la hoja tiene FECHA_REQ. La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
-      "operations[].comentario | RESUELTO el 2026-11-27: la columna existe en Supabase, y mapOperations la lee.",
+      // CERRADO EL 2026-11-27: `operations.comentario` existe en Supabase (text nullable,
+      // verificada) y `mapOperations` la lee. Ya no es un hueco del lector.
       "operations[].tiempoFallback | falta la columna tiempo_fallback | la hoja tiene TIEMPO_FALLBACK, en minutos, para cuando la capacidad no es finita. La agrega docs/schema-supabase-plan.sql (numeric), sin aplicar.",
       "operations[].kitPending | falta la columna kit_pending | la hoja tiene KIT_PENDIENTE. La agrega docs/schema-supabase-plan.sql (boolean), sin aplicar. Ojo con el nombre: en ot_configurations la columna SI existe y se llama kit_pendiente; en operations todavia no hay nada.",
       "operations[].log | falta la columna LOG | el log de cada operacion es un FLUJO, no un atributo, y por decision del usuario del 2026-09-29 se resuelve como tabla aparte (operation_events de docs/schema-supabase-plan.sql), que tampoco existe todavia. No es una columna pendiente de un ALTER TABLE.",
@@ -30583,8 +30614,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 

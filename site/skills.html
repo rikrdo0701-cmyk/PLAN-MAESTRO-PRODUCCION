@@ -613,8 +613,8 @@ tr:last-child td { border-bottom: 0; }
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -1009,8 +1009,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -1203,7 +1203,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       // transacciones `Build` de la OT, el mismo dato que `record:built` del 2244). La regla de
       // `mapWorkOrders` se queda como estaba: es la que cubre las filas del espejo viejo y una
       // corrida sin la consulta nueva.
-      "workOrders[].revision | CORREGIDO el 2026-11-04: la hoja de inspeccion ahora lee `revision_bom`, no `revision`. La columna nueva (`revision_bom text not null default ''`, docs/schema-work-orders-revision-bom.sql) la llena la INGESTA desde `billofmaterialsrevision` del RESTlet 2246 y ya lleva la letra correcta (OT 2752 -> C). `work_orders.revision` sigue siendo el CONTADOR DE GUARDADO del plan (filasWorkOrders, supabase-writer.js) y el lector deja de usarlo para la celda REV. Si la OT no trae 'REV <letra>' en el BOM, la hoja imprime 'A' como antes.",
+      // CERRADO EL 2026-11-04, Y ESO ES EL ARREGLO: `work_orders.revision` es el contador de
+      // guardado del plan, no la revision del BOM. La hoja de inspeccion lee `revision_bom`
+      // (`revision_bom text not null default ''`, docs/schema-work-orders-revision-bom.sql),
+      // que llena la INGESTA desde `billofmaterialsrevision` del RESTlet 2246 y ya trae la
+      // letra correcta (OT 2752 -> C). Si la OT no trae 'REV <letra>' en el BOM, la hoja
+      // imprime 'A' como antes.
     ],
     operations: [
       "operations[].num | falta la columna num | la hoja OPERACIONES tiene NUM y la tabla no. La agrega docs/schema-supabase-plan.sql (integer), que SIGUE SIN APLICAR, asi que hoy la fila no trae el numero con el que la app identifica la operacion.",
@@ -1211,7 +1216,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       "operations[].contenido | falta la columna contenido | la hoja tiene CONTENIDO. La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
       "operations[].prioridad | falta la columna prioridad | la hoja tiene PRIORIDAD y la app la acepta como texto o como numero (normalizePriority). La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
       "operations[].fechaReq | falta la columna fecha_req | la hoja tiene FECHA_REQ. La agrega docs/schema-supabase-plan.sql (text), sin aplicar.",
-      "operations[].comentario | RESUELTO el 2026-11-27: la columna existe en Supabase, y mapOperations la lee.",
+      // CERRADO EL 2026-11-27: `operations.comentario` existe en Supabase (text nullable,
+      // verificada) y `mapOperations` la lee. Ya no es un hueco del lector.
       "operations[].tiempoFallback | falta la columna tiempo_fallback | la hoja tiene TIEMPO_FALLBACK, en minutos, para cuando la capacidad no es finita. La agrega docs/schema-supabase-plan.sql (numeric), sin aplicar.",
       "operations[].kitPending | falta la columna kit_pending | la hoja tiene KIT_PENDIENTE. La agrega docs/schema-supabase-plan.sql (boolean), sin aplicar. Ojo con el nombre: en ot_configurations la columna SI existe y se llama kit_pendiente; en operations todavia no hay nada.",
       "operations[].log | falta la columna LOG | el log de cada operacion es un FLUJO, no un atributo, y por decision del usuario del 2026-09-29 se resuelve como tabla aparte (operation_events de docs/schema-supabase-plan.sql), que tampoco existe todavia. No es una columna pendiente de un ALTER TABLE.",
@@ -3212,8 +3218,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -7947,19 +7953,25 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       seedCompletedToolStates(context, authorizedStatuses);
       seedMachineToolHistory(context, authorizedToolHistory, authorizedHistoricalOperations);
 
-      fixed = completed
-        .filter((op) => isSelected(op) && hasCompleteProgram(op))
+      const lockedFixed = activeSourceOperations.filter((op) =>
+        isSelected(op) && isLockedFixedOperation(state, op)
+      );
+      fixed = [
+        ...completed.filter((op) => isSelected(op) && hasCompleteProgram(op)),
+        ...lockedFixed,
+      ]
         .slice()
         .sort((a, b) => (operationEnd(a)?.getTime() || 0) - (operationEnd(b)?.getTime() || 0));
       movable = activeSourceOperations.filter((op) =>
         !isFixedOperation(state, op) &&
+        !isLockedFixedOperation(state, op) &&
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
         isSelected(op) &&
         isAssignableOperation(state, op)
       );
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
       for (const op of fixed) {
         assertPlanningBudget(performanceState, "fixed-operations", context);
@@ -7970,7 +7982,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       jobs = buildJobs(movable, fixed, state);
       excluded = activeSourceOperations.filter((op) =>
         op.tipoInsercion !== "CAMBIO_HERRAMENTAL" &&
-        (!isSelected(op) || (!isFixedOperation(state, op) && !isAssignableOperation(state, op)))
+        (!isSelected(op) || (!isFixedOperation(state, op) && !isLockedFixedOperation(state, op) && !isAssignableOperation(state, op)))
       );
     } catch (error) {
       if (!isPlanningBudgetExceeded(error)) throw error;
@@ -8007,7 +8019,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
           assertPlanningBudget(performanceState, "job-scan", context);
           const op = job.operations[job.index];
           if (!op) continue;
-          const previous = latestPredecessor(job.last, fixedPredecessor(job, op));
+          const previous = latestPredecessor(job.last, fixedPredecessor(job, op, state));
           const cached = job.__planAssignment;
           let assignment = null;
           if (cached && cached.op === op && cached.unique && isCachedAssignmentValid(context, cached.assignment)) {
@@ -9681,8 +9693,10 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     };
   }
 
-  function fixedPredecessor(job, operation) {
+  function fixedPredecessor(job, operation, state) {
+    const resolvedState = state || job?.state || {};
     const candidates = (job.fixedOperations || [])
+      .filter((candidate) => !isPlanCompletedOperation(resolvedState, candidate))
       .filter((candidate) => compareOperationSequence(candidate, operation) < 0)
       .filter((candidate) => operationStart(candidate) && operationEnd(candidate));
     const predecessor = candidates.reduce((latest, candidate) => latestPredecessor(latest, {
@@ -10304,6 +10318,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     let previous = null;
     for (const candidate of context.scheduledByKey.values()) {
       if (candidate.id === op.id || normalizeKey(candidate.ot) !== otKey) continue;
+      if (isPlanCompletedOperation(context.state, candidate)) continue;
       if (compareOperationSequence(candidate, op) >= 0) continue;
       const start = operationStart(candidate);
       const end = operationEnd(candidate);
@@ -10705,6 +10720,15 @@ function operationToolKey(op, state) {
 
   function isFixedOperation(state, op) {
     return isHistoricalOperation(op) || isPlanCompletedOperation(state, op);
+  }
+
+  function isLockedFixedOperation(state, op) {
+    if (!op || isPlanCompletedOperation(state, op)) return false;
+    if (normalizeKey(op.tipoInsercion) === "CAMBIO_HERRAMENTAL") return false;
+    if (op.generatedBy === GENERATED_BY) return false;
+    if (!hasCompleteProgram(op)) return false;
+    const lockedOts = new Set((state?.lockedOts || []).map(normalizeKey));
+    return lockedOts.has(normalizeKey(op.ot));
   }
 
   function hasCompleteProgram(item) {
@@ -11153,6 +11177,7 @@ function operationToolKey(op, state) {
     operationCompletionKey,
     isPlanCompletedOperation,
     isFixedOperation,
+    isLockedFixedOperation,
     toolAffinityTie,
     windowedTieBreak,
     operatorIdleCost,
