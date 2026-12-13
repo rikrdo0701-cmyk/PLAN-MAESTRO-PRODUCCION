@@ -1054,8 +1054,12 @@ const planWindowSource = pagesIndex.slice(pagesIndex.indexOf("function getPlanWi
     /const explicit[\s\S]*if \(explicit > 0\) return explicit;[\s\S]*if \(start && end\)/,
     "operationDuration debe preferir la duracion productiva al intervalo calendario salvo subcontratos",
   );
-  assert.equal((pagesIndex.match(/aria-selected="(?:true|false)" data-view="(?:job|operator|machine|ct)"/g) || []).length, 4);
-  assert.equal((pagesIndex.match(/onclick="setGanttView\('(?:job|operator|machine|ct)'\)"/g) || []).length, 4);
+  // El panel del Gantt se retiro del Plan semanal (2026-12): ya no hay selector de vistas ni
+  // botones que llamen a setGanttView desde el HTML. La funcion se conserva (tests 823, 2196 y
+  // 2336 la buscan), pero sin panel nadie la invoca.
+  assert.equal((pagesIndex.match(/aria-selected="(?:true|false)" data-view="(?:job|operator|machine|ct)"/g) || []).length, 0);
+  assert.equal((pagesIndex.match(/onclick="setGanttView\('(?:job|operator|machine|ct)'\)"/g) || []).length, 0);
+  assert.doesNotMatch(pagesIndex, /id="gantt"/);
   assert.match(pagesIndex, /async function syncNetSuiteTwoPhase\(options = \{\}\)/);
   assert.match(pagesIndex, /PPSupabaseBridgeReplacement\.fetchNetSuiteWorkOrdersLite\(\)/);
   assert.match(pagesIndex, /PPSupabaseBridgeReplacement\.syncNetSuitePlanningData\(\)/);

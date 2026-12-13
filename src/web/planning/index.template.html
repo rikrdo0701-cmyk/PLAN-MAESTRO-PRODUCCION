@@ -189,36 +189,6 @@
             <div id="priorityQueue" class="priority-queue" aria-label="Trabajos planeados en orden manual"></div>
           </section>
 
-          <section class="panel gantt-panel" id="gantt">
-            <div class="panel-header gantt-toolbar">
-              <div><h2>Programa semanal</h2><span>Secuencias por orden de trabajo</span></div>
-              <div class="gantt-controls">
-                <label class="compact-control"><span>Inicio</span><input id="planStartInput" type="date" /></label>
-                <label class="compact-control"><span>Horizonte</span><select id="horizonSelect"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option><option value="30">30 dias</option></select></label>
-                <div class="segmented" role="tablist" aria-label="Vista Gantt">
-                  <button class="segmented-active" aria-selected="true" data-view="job" type="button" onclick="setGanttView('job')">OT</button>
-                  <button aria-selected="false" data-view="operator" type="button" onclick="setGanttView('operator')">Operador</button>
-                  <button aria-selected="false" data-view="machine" type="button" onclick="setGanttView('machine')">Maquina</button>
-                  <button aria-selected="false" data-view="ct" type="button" onclick="setGanttView('ct')">CT</button>
-                </div>
-                <div class="gantt-zoom" role="group" aria-label="Resolucion del Gantt">
-                  <button id="ganttZoomOut" class="icon-button gantt-tool-button" type="button" aria-label="Reducir resolucion del Gantt" title="Reducir resolucion">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6m6 9-4-4"/></svg>
-                  </button>
-                  <output id="ganttZoomValue" class="gantt-zoom-value" aria-live="polite">5 h</output>
-                  <button id="ganttZoomIn" class="icon-button gantt-tool-button" type="button" aria-label="Aumentar resolucion del Gantt" title="Aumentar resolucion">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6m-3-3v6m9 6-4-4"/></svg>
-                  </button>
-                </div>
-                <button id="ganttFullscreenBtn" class="icon-button gantt-tool-button" type="button" aria-label="Mostrar Gantt en pantalla completa" aria-pressed="false" title="Pantalla completa">
-                  <svg class="fullscreen-enter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m18 0v5h-5"/></svg>
-                  <svg class="fullscreen-exit-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5H3m13-5v5h5M8 21v-5H3m13 5v-5h5"/></svg>
-                </button>
-              </div>
-            </div>
-            <div id="ganttCanvas" class="gantt" tabindex="0" aria-label="Gantt editable"></div>
-          </section>
-
           <aside class="panel detail-panel" aria-label="Detalle de la orden seleccionada" hidden>
             <div class="panel-header">
               <div><h2>Detalle de OT</h2><span>Secuencia y recursos</span></div>
@@ -360,6 +330,13 @@
               <div class="config-form target-form">
                 <label><span>Meta semanal ($)</span><input id="weeklyReleaseTargetInput" type="text" inputmode="numeric" /></label>
               </div>
+            </div>
+            <div class="config-section">
+              <div class="section-heading"><div><h2>Horizonte del plan</h2><span>Dias que cubre el plan al generarlo</span></div></div>
+              <div class="config-form target-form">
+                <label><span>Dias de horizonte</span><select id="horizonDaysInput"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15" selected>15 dias</option><option value="30">30 dias</option></select></label>
+              </div>
+              <p class="status-note">Aplica al volver a generar el plan; la ventana actual no se mueve sola.</p>
             </div>
             <div class="config-section">
               <div class="section-heading"><div><h2>Balance de flujo</h2><span>Preferencias para elegir la mejor estrategia al generar el plan</span></div></div>

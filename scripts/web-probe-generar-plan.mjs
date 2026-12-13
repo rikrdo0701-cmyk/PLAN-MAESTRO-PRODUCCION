@@ -376,10 +376,13 @@ informe.avisos = String((await page.locator("#planAlerts").textContent().catch((
 informe.colaDespues = {
   cola: await page.evaluate(() => document.querySelectorAll(".queue-item").length),
   pendientes: await page.evaluate(() => document.querySelectorAll(".queue-item.pending-schedule").length),
-  filasGantt: await page.evaluate(() => document.querySelectorAll("#ganttCanvas [data-ot], #ganttCanvas tr, #ganttCanvas .gantt-row").length),
-  sinHuecoEnGantt: await page.evaluate(() => document.querySelectorAll("#ganttCanvas .unscheduled, #ganttCanvas [data-unscheduled='true']").length),
+  // El panel del Gantt se retiro (2026-12): las operaciones programadas se leen del plan con
+  // `window.__planningScheduledOperations()` (app.js), el mismo gancho de solo lectura que usa
+  // web-probe.mjs para medir precedencia.
+  operacionesPlan: await page.evaluate(() => (window.__planningScheduledOperations?.() || []).length),
+  sinHueco: await page.evaluate(() => (window.__planningScheduledOperations?.() || []).filter((op) => !op.inicio).length),
 };
-paso(`despues: cola ${informe.colaDespues.cola}, sin programar ${informe.colaDespues.pendientes}, Gantt ${informe.colaDespues.filasGantt} filas`);
+paso(`despues: cola ${informe.colaDespues.cola}, sin programar ${informe.colaDespues.pendientes}, plan ${informe.colaDespues.operacionesPlan} operaciones`);
 
 if (informe.avisos) paso("avisos en pantalla: " + informe.avisos.slice(0, 300));
 
@@ -479,8 +482,8 @@ if (s) {
 if (informe.colaDespues.pendientes > 0) {
   fallosDeJuicio.push(`${informe.colaDespues.pendientes} OT(s) de la cola quedaron sin programar`);
 }
-if (informe.colaDespues.sinHuecoEnGantt > 0) {
-  fallosDeJuicio.push(`el Gantt marca ${informe.colaDespues.sinHuecoEnGantt} operacion(es) sin hueco`);
+if (informe.colaDespues.sinHueco > 0) {
+  fallosDeJuicio.push(`el plan tiene ${informe.colaDespues.sinHueco} operacion(es) sin hueco`);
 }
 if (/datos de OTs sin sincronizar|No se pudo verificar NetSuite/i.test(informe.avisos || "")) {
   fallosDeJuicio.push("la app avisa que faltan datos de OTs: " + informe.avisos.slice(0, 160));

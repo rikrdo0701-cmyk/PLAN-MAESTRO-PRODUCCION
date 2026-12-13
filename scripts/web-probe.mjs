@@ -1228,60 +1228,32 @@ async function runProbe() {
       // (app.js:6380-6390): cuenta TODAS las operaciones del estado, tambien las de OTs que estan
       // en el backlog. Por eso salia "68+0 vs 181" con las 14 OTs del plan bien programadas.
       //
-      // Lo que si se puede cruzar con la metrica del motor es lo que la persona VE DENTRO de la
-      // ventana del Gantt, y la ventana hay que restarla: el Gantt dibuja `state.horizonDays`
-      // dias desde `window.start` (app.js:4636), asi que con el horizonte del fixture (7 dias,
-      // web-fixture.mjs:235) solo aparecen las operaciones que caen dentro. Contadas las de todo
-      // el plan, las barras dan 16 contra 68 programadas y eso NO es un defecto: son operaciones
-      // de dias que no estan a la vista. Se cuentan entonces las barras cuyo inicio cae dentro
-      // de la ventana, que es lo comparable.
-      const gantt = await page.evaluate(() => ({
-        dias: Array.from(document.querySelectorAll("#ganttCanvas .gantt-day-heading"))
-          .map((nodo) => (nodo.querySelector(".gantt-day-title")?.textContent || "").trim()).filter(Boolean),
-        barras: Array.from(document.querySelectorAll("#ganttCanvas .gantt-bar")).map((barra) => {
-          const id = String(barra.dataset.id || "");
-          const corte = id.lastIndexOf("-");
-          const lineas = (barra.getAttribute("title") || "").split("\n");
-          const de = (prefijo) => (lineas.find((linea) => linea.startsWith(prefijo)) || "").slice(prefijo.length).trim();
-          // Las barras de cambio de herramental no son una operacion: su id empieza con `chg-`
-          // (app.js:4874 las marca asi) y no llevan OT de forma directa.
-          const esCambio = id.startsWith("chg-");
-          return {
-            id,
-            ot: esCambio ? (id.split("-")[1] || "") : id.slice(0, corte),
-            esCambio,
-            inicio: de("Inicio:"),
-            fin: de("Fin:"),
-            izquierda: parseFloat(barra.style.left) || 0,
-            ancho: parseFloat(barra.style.width) || 0,
-          };
-        }),
-      }));
+      // MEDIDO 2026-12-12: el panel del Gantt se retiro, asi que las barras ya no existen. Se
+      // compara contra el plan mismo, leido por `window.__planningScheduledOperations()` (app.js),
+      // que devuelve el mismo conjunto que dibujaba el Gantt: operaciones del plan de OTs ya
+      // programadas, sin las completadas, con fecha y hora. Ya no hay ventana de horizonte que
+      // recorte la muestra: estan TODAS las operaciones del plan.
+      const operaciones = await page.evaluate(() => window.__planningScheduledOperations());
       const cola = new Set((await page.locator("#priorityQueue [data-queue-ot]").evaluateAll((nodos) => nodos.map((nodo) => nodo.getAttribute("data-queue-ot")))).map((ot) => String(ot).trim()));
-      const barrasDelPlan = gantt.barras.filter((barra) => cola.has(barra.ot));
-      const barrasDeOtAjena = gantt.barras.filter((barra) => !cola.has(barra.ot));
-      summary.ventanaGantt = {
-        dias: gantt.dias,
-        horizonte: gantt.dias.length,
-        barras: gantt.barras.length,
-        barrasDelPlan: barrasDelPlan.length,
-        otsEnElGantt: Array.from(new Set(gantt.barras.map((barra) => barra.ot))),
+      const operacionesDelPlan = operaciones.filter((op) => cola.has(op.ot));
+      const operacionesDeOtAjena = operaciones.filter((op) => !cola.has(op.ot));
+      summary.planProgramado = {
+        operaciones: operaciones.length,
+        operacionesDelPlan: operacionesDelPlan.length,
+        otsEnElPlan: Array.from(new Set(operaciones.map((op) => op.ot))),
         scheduled,
       };
-      check("el Gantt dibuja operaciones del plan", barrasDelPlan.length > 0, `${barrasDelPlan.length} barras de ${new Set(barrasDelPlan.map((b) => b.ot)).size} OTs de la cola; el motor programo ${scheduled} operaciones en todo el plan`);
-      check("el Gantt no dibuja operaciones de OTs ajenas al plan", barrasDeOtAjena.length === 0, barrasDeOtAjena.length ? barrasDeOtAjena.slice(0, 5).map((b) => `${b.id} (${b.inicio})`).join(" | ") : "ninguna barra de OT fuera de la cola");
+      check("el plan tiene operaciones de sus OTs", operacionesDelPlan.length > 0, `${operacionesDelPlan.length} operaciones de ${new Set(operacionesDelPlan.map((op) => op.ot)).size} OTs de la cola; el motor programo ${scheduled} operaciones en todo el plan`);
+      check("el plan no incluye operaciones de OTs ajenas", operacionesDeOtAjena.length === 0, operacionesDeOtAjena.length ? operacionesDeOtAjena.slice(0, 5).map((op) => `${op.ot}-${op.secuencia} (${op.inicio})`).join(" | ") : "ninguna operacion de OT fuera de la cola");
       check("no hay conflictos de operador sin resolver", !codes.OPERATOR_CONFLICT_FIXED_WINDOW, JSON.stringify(codes));
       check("el plan cubre todas las OTs seleccionadas", Number(metrics.scheduledOtsCount || 0) > 0, `${metrics.scheduledOtsCount} OTs programadas, ${metrics.unscheduledOtsCount} sin programar, ${metrics.engineSelectedOtsCount} que el motor recibio del plan`);
-      // MEDIDO 2026-10-05: el Gantt solo dibuja `horizonDays` dias desde `window.start`
-      // (app.js:4636), asi que su numero de barras NUNCA es el total de operaciones programadas:
-      // con el horizonte del fixture (7 dias) salen 16 de 68. Tampoco se puede cruzar OT por OT
-      // con la metrica del motor porque `runPlanningPerformanceDryRun` no publica el detalle por
-      // OT (las metricas son app.js:6270-6280 y ninguna es una lista de OTs). Lo que si queda
-      // medido es lo que la persona ve, y va en el informe como numero, no como asercion:
-      // cuantas OTs de la cola tienen barra a la vista y cuantas de las 14 no.
-      const otsEnGantt = Array.from(new Set(barrasDelPlan.map((barra) => barra.ot)));
-      const otsSinBarra = Array.from(cola).filter((ot) => !otsEnGantt.includes(ot));
-      summary.coberturaGantt = { otsEnCola: cola.size, otsEnGantt: otsEnGantt.length, sinBarra: otsSinBarra };
+      // Las metricas de `runPlanningPerformanceDryRun` no publican el detalle por OT
+      // (app.js:6270-6280), pero el plan si: la cobertura se mide contando cuantas OTs de la cola
+      // tienen al menos una operacion con fecha y hora. Va en el informe como numero, no como
+      // asercion.
+      const otsEnPlan = Array.from(new Set(operacionesDelPlan.map((op) => op.ot)));
+      const otsSinOperacion = Array.from(cola).filter((ot) => !otsEnPlan.includes(ot));
+      summary.coberturaPlan = { otsEnCola: cola.size, otsEnPlan: otsEnPlan.length, sinOperacion: otsSinOperacion };
       record(unscheduled === 0 ? "ok" : "fail", "programacion del plan", `${scheduled} programadas, ${unscheduled} sin hueco, ${included} operaciones NO excluidas en el estado (todas, no solo las del plan), ${metrics.plannerElapsedMs} ms, ${metrics.plannerStrategiesStarted} estrategia(s), diagnosticos ${JSON.stringify(codes)}`);
     });
 
@@ -1293,68 +1265,54 @@ async function runProbe() {
       record(pending === 0 ? "ok" : "fail", "cola programada", `${total - pending}/${total} programadas`);
     });
 
-    await step(page, "el Gantt programa las OTs del plan", async () => {
-      const rows = await page.locator("#ganttCanvas [data-ot], #ganttCanvas tr, #ganttCanvas .gantt-row").count();
+    await step(page, "el plan deja programadas las OTs de la cola", async () => {
+      // Antes se contaban las filas y las marcas `.unscheduled` de #ganttCanvas. Con el panel
+      // retirado se mide el plan mismo: cuantas operaciones quedo programado y cuantas sin fecha
+      // de inicio.
+      const operaciones = await page.evaluate(() => window.__planningScheduledOperations());
       const queue = await queueCount();
-      check("el Gantt tiene filas para el plan", rows > 0, `${rows} filas con ${queue} OTs en la cola`);
-      const unscheduledRows = await page.locator("#ganttCanvas .unscheduled, #ganttCanvas [data-unscheduled='true']").count();
-      check("el Gantt no marca operaciones sin hueco", unscheduledRows === 0, `${unscheduledRows} sin hueco`);
-      record("ok", "Gantt programado", `${rows} filas`);
+      check("el plan tiene operaciones programadas", operaciones.length > 0, `${operaciones.length} operaciones con ${queue} OTs en la cola`);
+      const sinInicio = operaciones.filter((op) => !op.inicio);
+      check("ninguna operacion del plan queda sin hueco", sinInicio.length === 0, `${sinInicio.length} sin inicio`);
+      record(sinInicio.length === 0 ? "ok" : "fail", "plan programado", `${operaciones.length} operaciones`);
     });
 
     await step(page, "precedencia: una sucesora no arranca antes que su antecesora", async () => {
-      // MEDIDO 2026-10-05: ESTE PASO NO COMPARABA NADA. Leia `data-start` de las filas del
-      // reporte de la semana -una columna que no existe, por eso la muestra salia con
-      // `start: ""`- y despues solo anotaba la muestra: el paso pasaba sin mirar un solo par de
-      // operaciones. Ahora se mide lo que la persona ve: las BARRAS DEL GANTT, que llevan el id de
-      // la operacion (`<ot>-<secuencia>`, app.js:4871) y su posicion en el carril (`left` y `width`
-      // en porcentaje de la MISMA ventana, app.js:4912-4913). La precedencia se compara con esos
-      // numeros: dentro de una OT, la secuencia siguiente no puede empezar antes de que termine la
-      // anterior.
+      // HISTORIA (2026-10-05): este paso leia `data-start` de las filas del reporte -una columna
+      // que no existe, por eso la muestra salia con `start: ""`- y despues solo anotaba la
+      // muestra: pasaba sin mirar un solo par de operaciones. Luego comparo las BARRAS del Gantt
+      // con las fechas de su tooltip. Con el panel retirado (2026-12) la fuente es
+      // `window.__planningScheduledOperations()` (app.js): la MISMA lista de operaciones con la
+      // misma fecha y hora, pero leida del plan y no del DOM.
       //
-      // MEDIDO 2026-10-05, segundo intento: agrupar por FILA daba cero comparaciones, y no era un
-      // defecto del motor: en la vista "job" hay una fila por operacion, asi que cada grupo tenia
-      // una sola barra. La comparacion es por OT y con las FECHAS del tooltip, no con el
-      // `left`/`width` en porcentaje: esos dependen del zoom y del ancho minimo de la barra
-      // (`MIN_OPERATION_MINUTES`, app.js:4864), mientras que las fechas son minutos de reloj.
-      //
-      // MEDIDO 2026-10-05, tercer intento, y este es el que importa: "una sucesora no empieza
-      // antes de que la anterior TERMINE" NO es la regla. La regla es que espere al "momento de
-      // liberacion" (rules.json RULE-MAT-011: "cada operacion movible debe esperar el momento de
-      // liberacion mas tardio de las operaciones incluidas con secuencia anterior"), y ese momento
-      // puede caer ANTES del fin: `predecessorReleaseMoment` (planner-core.js:1075-1087) devuelve el
-      // hito de `duracion * overlap` cuando la capacidad tiene regla de solape
-      // (`overlapForOperation`, planner-core.js:1576; sin regla, 1 = fin completo). El fixture
-      // siembra 0.6 para DOBLADO, SOLDADURA y PINTURA (web-fixture.mjs:269-271), asi que hay
-      // solapes legitimos y la asercion anterior los contaba como errores.
+      // La regla NO es "una sucesora empieza cuando termina la anterior": es que espere al
+      // "momento de liberacion" mas tardio de las operaciones incluidas con secuencia anterior
+      // (rules.json RULE-MAT-011), y ese momento puede caer ANTES del fin: `predecessorReleaseMoment`
+      // (planner-core.js:1075-1087) devuelve el hito de `duracion * overlap` cuando la capacidad
+      // tiene regla de solape (`overlapForOperation`, planner-core.js:1576; sin regla, 1 = fin
+      // completo). El fixture siembra 0.6 para DOBLADO, SOLDADURA y PINTURA
+      // (web-fixture.mjs:269-271), asi que hay solapes legitimos y la asercion anterior los
+      // contaba como errores.
       //
       // Lo que si es cierto con CUALQUIER solape permitido es que una sucesora no puede arrancar
       // antes de que su antecesora arranque. Eso se comprueba. Los solapes se miden y se reportan
       // con minutos y fraccion, porque la fraccion de minutos PRODUCTIVOS solo la puede calcular
-      // el motor (los segmentos Bucket/Include/Ignore) y una sonda que recalcula esa regla estaria
-      // midiendo una copia de la regla, no la regla.
-      const barras = await page.evaluate(() => Array.from(document.querySelectorAll("#ganttCanvas .gantt-bar")).map((barra) => {
-        const id = String(barra.dataset.id || "");
-        const esCambio = id.startsWith("chg-");
-        const corte = id.lastIndexOf("-");
-        const lineas = (barra.getAttribute("title") || "").split("\n");
-        const de = (prefijo) => (lineas.find((linea) => linea.startsWith(prefijo)) || "").slice(prefijo.length).trim();
-        const fecha = (texto) => {
-          const ms = Date.parse(String(texto).replace(" ", "T"));
-          return Number.isFinite(ms) ? ms : null;
-        };
-        return {
-          id,
-          ot: esCambio ? (id.split("-")[1] || "") : id.slice(0, corte),
-          secuencia: esCambio ? Number.NaN : Number(id.slice(corte + 1)),
-          esCambio,
-          inicio: fecha(de("Inicio:")),
-          fin: fecha(de("Fin:")),
-          espera: de("Espera:"),
-          inicioTexto: de("Inicio:"),
-          finTexto: de("Fin:"),
-        };
-      }).filter((barra) => barra.ot && Number.isFinite(barra.inicio) && Number.isFinite(barra.fin)));
+      // el motor (los segmentos Bucket/Include/Ignore).
+      const barras = (await page.evaluate(() => window.__planningScheduledOperations()))
+        .map((op) => ({
+          id: `${op.ot}-${op.secuencia}`,
+          ot: String(op.ot || ""),
+          secuencia: Number(op.secuencia),
+          esCambio: Boolean(op.esCambio),
+          inicio: op.inicio ? Date.parse(op.inicio) : null,
+          fin: op.fin ? Date.parse(op.fin) : null,
+          espera: Number(op.esperaMinutos || 0) > 0 || op.causaEspera || op.otBloqueadora
+            ? `${op.esperaMinutos || 0} min${op.causaEspera ? ` (${op.causaEspera})` : ""}${op.otBloqueadora ? ` por OT ${op.otBloqueadora}` : ""}`
+            : "",
+          inicioTexto: op.inicio || "",
+          finTexto: op.fin || "",
+        }))
+        .filter((barra) => barra.ot && Number.isFinite(barra.inicio) && Number.isFinite(barra.fin));
       const porOt = new Map();
       for (const barra of barras) {
         if (barra.esCambio) continue;
@@ -1395,17 +1353,17 @@ async function runProbe() {
       };
       check("hay operaciones con las que comparar precedencia", comparadas > 0, `${comparadas} pares en ${porOt.size} OTs (${Array.from(porOt.entries()).map(([ot, lista]) => `${ot}:${lista.length}`).join(", ")})`);
       check("ninguna operacion arranca antes que la anterior de su secuencia", invertidas.length === 0, invertidas.slice(0, 5).join(" | ") || `${comparadas} pares en orden de arranque`);
-      record(invertidas.length === 0 ? "ok" : "fail", "precedencia en el Gantt", `${comparadas} pares, ${invertidas.length} arrancan invertidas, ${solapes.length} con solape permitido por la capacidad`);
+      record(invertidas.length === 0 ? "ok" : "fail", "precedencia del plan", `${comparadas} pares, ${invertidas.length} arrancan invertidas, ${solapes.length} con solape permitido por la capacidad`);
       if (solapes.length) {
         record("warn", "solapes con la antecesora", solapes.slice(0, 6).join(" | "));
       }
     });
 
-    await step(page, "Gantt y tablas de carga", async () => {
-      check("el Gantt esta presente", (await page.locator("#ganttCanvas").count()) > 0);
+    await step(page, "tablas de carga", async () => {
+      check("la tabla de cargas esta presente", (await page.locator("#loadList").count()) > 0);
       const rows = await page.locator("#loadList tr").count();
       check("la tabla de cargas tiene filas", rows > 0, `${rows} filas`);
-      record("ok", "Gantt y cargas", `${rows} filas de carga`);
+      record("ok", "tablas de carga", `${rows} filas de carga`);
     });
 
     const reportTabs = [
@@ -1443,9 +1401,10 @@ async function runProbe() {
       // decia "0 de 4 OTs del reporte estan en el plan" sin decir WHICH, sin decir de que semana
       // es cada lado, y sin decir de donde saca sus operaciones el reporte. Ahora se leen las
       // TRES fuentes con su dato real: las filas del reporte con su dia (`data-ot` de cada
-      // boton, app.js:8601), las barras del Gantt con su operacion y su `Inicio:`/`Fin:`
-      // (app.js:4895-4896) y la cola del plan. Con eso la pregunta "¿es un defecto de la app o
-      // estoy comparando cosas distintas?" se responde con numeros y no con suposiciones.
+      // boton, app.js:8601), las operaciones programadas del plan (`window.__planningScheduledOperations`,
+      // que sustituye a las barras del Gantt retirado) y la cola del plan. Con eso la pregunta
+      // "¿es un defecto de la app o estoy comparando cosas distintas?" se responde con numeros y
+      // no con suposiciones.
       const detalle = await page.evaluate(() => {
         const reporte = document.querySelector("#weekReport");
         const filas = [];
@@ -1455,13 +1414,12 @@ async function runProbe() {
             filas.push({ fecha, ot: boton.getAttribute("data-ot") || "" });
           }
         }
-        const barras = Array.from(document.querySelectorAll("#ganttCanvas .gantt-bar")).map((barra) => {
-          const id = String(barra.dataset.id || "");
-          const corte = id.lastIndexOf("-");
-          const lineas = (barra.getAttribute("title") || "").split("\n");
-          const de = (prefijo) => lineas.find((linea) => linea.startsWith(prefijo))?.slice(prefijo.length).trim() || "";
-          return { id, ot: id.slice(0, corte), secuencia: id.slice(corte + 1), inicio: de("Inicio:"), fin: de("Fin:") };
-        });
+        const operaciones = (window.__planningScheduledOperations?.() || []).map((op) => ({
+          ot: op.ot,
+          secuencia: String(op.secuencia),
+          inicio: op.inicio,
+          fin: op.fin,
+        }));
         const panel = reporte?.closest("[data-tab-panel], section, article");
         return {
           fuente: (document.querySelector("#reportSnapshotMeta")?.textContent || "").replace(/\s+/g, " ").trim(),
@@ -1469,28 +1427,28 @@ async function runProbe() {
           titulo: (panel?.querySelector("h2, h3")?.textContent || "").replace(/\s+/g, " ").trim(),
           filas: filas.slice(0, 24),
           totalFilas: filas.length,
-          barras: barras.slice(0, 20),
-          totalBarras: barras.length,
+          operaciones: operaciones.slice(0, 20),
+          totalOperaciones: operaciones.length,
         };
       });
       const reportOts = Array.from(new Set(detalle.filas.map((fila) => fila.ot).filter(Boolean)));
       const planOts = new Set(queue.map((ot) => String(ot).trim()));
       const shared = reportOts.filter((ot) => planOts.has(ot));
-      const delPlanEnGantt = new Set(detalle.barras.map((barra) => barra.ot));
+      const delPlan = new Set(detalle.operaciones.map((op) => op.ot));
       summary.cuadre = {
         fuenteDelReporte: detalle.fuente,
         semanaDelReporte: detalle.semana,
         titulo: detalle.titulo,
         filasDelReporte: detalle.filas,
         totalFilasDelReporte: detalle.totalFilas,
-        barrasDelGantt: detalle.barras,
-        totalBarrasDelGantt: detalle.totalBarras,
+        operacionesDelPlan: detalle.operaciones,
+        totalOperacionesDelPlan: detalle.totalOperaciones,
         reportOts,
         planOts: Array.from(planOts),
         shared,
       };
       check("el reporte de la semana trae filas", detalle.totalFilas > 0, `${detalle.totalFilas} filas, ${reportOts.length} OTs distintas; fuente "${detalle.fuente}", semana ${detalle.semana || "?"}, titulo "${detalle.titulo}"`);
-      check("las OTs del reporte coinciden con el plan", shared.length > 0, `${shared.length} de ${reportOts.length} OTs del reporte estan en la cola del plan; el Gantt tiene ${detalle.totalBarras} barras de ${delPlanEnGantt.size} OTs; fechas del reporte ${Array.from(new Set(detalle.filas.map((f) => f.fecha))).slice(0, 4).join(" | ")}`);
+      check("las OTs del reporte coinciden con el plan", shared.length > 0, `${shared.length} de ${reportOts.length} OTs del reporte estan en la cola del plan; el plan tiene ${detalle.totalOperaciones} operaciones de ${delPlan.size} OTs; fechas del reporte ${Array.from(new Set(detalle.filas.map((f) => f.fecha))).slice(0, 4).join(" | ")}`);
       // MEDIDO 2026-10-05: que una OT este en el reporte no significa que este programada. El
       // reporte lista, por dia, las OTs que INICIAN y las que TERMINAN en esa semana
       // (`weeklyJobSummary`, app.js:8579-8580), y su fuente es el borrador (`Borrador actual`
@@ -1500,7 +1458,7 @@ async function runProbe() {
       // decirlo en vez de contar un desacuerdo que no existe.
       const semanaDelPlan = detalle.filas.some((fila) => planOts.has(fila.ot));
       check("la semana que muestra el reporte tiene OTs del plan", semanaDelPlan, semanaDelPlan ? `el reporte de la semana ${detalle.semana || "?"} incluye ${shared.length} OTs de la cola` : `el reporte de la semana ${detalle.semana || "?"} no trae ninguna OT de la cola; filas: ${JSON.stringify(detalle.filas.slice(0, 6))}`);
-      record("ok", "cuadre plan/reporte", `${detalle.totalFilas} filas en el reporte, ${shared.length} OTs en comun con la cola, ${detalle.totalBarras} barras en el Gantt`);
+      record("ok", "cuadre plan/reporte", `${detalle.totalFilas} filas en el reporte, ${shared.length} OTs en comun con la cola, ${detalle.totalOperaciones} operaciones programadas`);
     });
 
     await step(page, "exportacion del plan a Excel", async () => {

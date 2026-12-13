@@ -553,7 +553,7 @@ html, body {
   min-height: 620px;
   height: calc(100vh - 228px);
   display: grid;
-  grid-template-columns: 380px 360px minmax(640px, 1fr);
+  grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.05fr);
   gap: 8px;
   padding: 8px 8px 0;
   scroll-margin-top: 68px;
@@ -2136,7 +2136,7 @@ tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 1500px) {
   :root { --sidebar-width: 204px; }
-  .planner-grid { grid-template-columns: 320px 300px minmax(520px, 1fr); }
+  .planner-grid { grid-template-columns: minmax(300px, 1fr) minmax(380px, 1.05fr); }
   .job-op-header,
   .job-op-row { grid-template-columns: 27px minmax(90px, 1fr) 36px 42px 132px; }
 }
@@ -2150,12 +2150,11 @@ tr:last-child td { border-bottom: 0; }
   .user-row > span:last-child { display: none; }
   .nav-item { grid-template-columns: 1fr; justify-items: center; padding: 0; }
   .user-row { justify-content: center; padding: 0; }
-  .planner-grid { grid-template-columns: 330px 310px minmax(500px, 1fr); }
+  .planner-grid { grid-template-columns: minmax(300px, 1fr) minmax(380px, 1fr); }
 }
 
 @media (max-width: 1250px) {
-  .planner-grid { height: auto; grid-template-columns: 330px 310px minmax(0, 1fr); }
-  .gantt-panel { min-height: 640px; }
+  .planner-grid { height: auto; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); }
 }
 
 @media (max-width: 820px) {
@@ -2184,7 +2183,6 @@ tr:last-child td { border-bottom: 0; }
   .queue-move-actions { right: 9px; bottom: 9px; }
   .queue-move-actions button { min-width: 70px; padding: 0 6px; font-size: 8px; }
   .priorities-panel { min-height: 470px; }
-  .gantt-panel { min-height: 610px; }
   .detail-panel { width: 100vw; }
   .job-op-header,
   .job-op-row { grid-template-columns: 28px minmax(120px, 1fr) 46px 66px; }
@@ -2567,36 +2565,6 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
             <div id="priorityQueue" class="priority-queue" aria-label="Trabajos planeados en orden manual"></div>
           </section>
 
-          <section class="panel gantt-panel" id="gantt">
-            <div class="panel-header gantt-toolbar">
-              <div><h2>Programa semanal</h2><span>Secuencias por orden de trabajo</span></div>
-              <div class="gantt-controls">
-                <label class="compact-control"><span>Inicio</span><input id="planStartInput" type="date" /></label>
-                <label class="compact-control"><span>Horizonte</span><select id="horizonSelect"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option><option value="30">30 dias</option></select></label>
-                <div class="segmented" role="tablist" aria-label="Vista Gantt">
-                  <button class="segmented-active" aria-selected="true" data-view="job" type="button" onclick="setGanttView('job')">OT</button>
-                  <button aria-selected="false" data-view="operator" type="button" onclick="setGanttView('operator')">Operador</button>
-                  <button aria-selected="false" data-view="machine" type="button" onclick="setGanttView('machine')">Maquina</button>
-                  <button aria-selected="false" data-view="ct" type="button" onclick="setGanttView('ct')">CT</button>
-                </div>
-                <div class="gantt-zoom" role="group" aria-label="Resolucion del Gantt">
-                  <button id="ganttZoomOut" class="icon-button gantt-tool-button" type="button" aria-label="Reducir resolucion del Gantt" title="Reducir resolucion">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6m6 9-4-4"/></svg>
-                  </button>
-                  <output id="ganttZoomValue" class="gantt-zoom-value" aria-live="polite">5 h</output>
-                  <button id="ganttZoomIn" class="icon-button gantt-tool-button" type="button" aria-label="Aumentar resolucion del Gantt" title="Aumentar resolucion">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6m-3-3v6m9 6-4-4"/></svg>
-                  </button>
-                </div>
-                <button id="ganttFullscreenBtn" class="icon-button gantt-tool-button" type="button" aria-label="Mostrar Gantt en pantalla completa" aria-pressed="false" title="Pantalla completa">
-                  <svg class="fullscreen-enter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m18 0v5h-5"/></svg>
-                  <svg class="fullscreen-exit-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5H3m13-5v5h5M8 21v-5H3m13 5v-5h5"/></svg>
-                </button>
-              </div>
-            </div>
-            <div id="ganttCanvas" class="gantt" tabindex="0" aria-label="Gantt editable"></div>
-          </section>
-
           <aside class="panel detail-panel" aria-label="Detalle de la orden seleccionada" hidden>
             <div class="panel-header">
               <div><h2>Detalle de OT</h2><span>Secuencia y recursos</span></div>
@@ -2738,6 +2706,13 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
               <div class="config-form target-form">
                 <label><span>Meta semanal ($)</span><input id="weeklyReleaseTargetInput" type="text" inputmode="numeric" /></label>
               </div>
+            </div>
+            <div class="config-section">
+              <div class="section-heading"><div><h2>Horizonte del plan</h2><span>Dias que cubre el plan al generarlo</span></div></div>
+              <div class="config-form target-form">
+                <label><span>Dias de horizonte</span><select id="horizonDaysInput"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15" selected>15 dias</option><option value="30">30 dias</option></select></label>
+              </div>
+              <p class="status-note">Aplica al volver a generar el plan; la ventana actual no se mueve sola.</p>
             </div>
             <div class="config-section">
               <div class="section-heading"><div><h2>Balance de flujo</h2><span>Preferencias para elegir la mejor estrategia al generar el plan</span></div></div>
@@ -10031,6 +10006,27 @@ window.addEventListener("beforeunload", () => {});
 
 window.runPlanningPerformanceDryRun = dryRunCurrentPlanPerformance;
 
+// SOLO LECTURA, para la sonda web. Hasta 2026-12 la sonda leia las fechas que el motor dejo en el
+// plan desde las barras del Gantt, y con el panel retirado esa fuente desaparece: sin este gancho
+// la precedencia se quedaba sin prueba de punta a punta. Devuelve EL MISMO conjunto que dibujaba
+// el Gantt (operaciones del plan, de OTs ya programadas, sin las completadas) con fecha y hora del
+// estado. No calcula, no escribe y no toca el DOM.
+window.__planningScheduledOperations = () => currentPlanOperations()
+  .filter((op) => isJobScheduled(op.ot) && !isPlanCompletedOperation(op))
+  .map((op) => ({
+    ot: String(op.ot || ""),
+    secuencia: op.secuencia,
+    descripcion: op.descripcion || "",
+    maquina: op.maquina || "",
+    operador: op.operador || "",
+    esCambio: isToolChangeReportOperation(op),
+    esperaMinutos: Number(op.esperaMinutos || 0),
+    causaEspera: op.causaEspera || "",
+    otBloqueadora: op.otBloqueadora || "",
+    inicio: op.fechaInicio && op.horaInicio ? `${op.fechaInicio}T${op.horaInicio}` : "",
+    fin: op.fechaFin && op.horaFin ? `${op.fechaFin}T${op.horaFin}` : "",
+  }));
+
 // FIX 2026-10-24 (bug usuario): la matriz de habilidades se ajusta en skills.html (o en la
 // pestana Matriz) y al volver a esta pestana "Generar plan" usaba la matriz VIEJA del arranque.
 // Esta pagina solo leia la matriz UNA vez al arrancar (supabase-catalog-apply -> applyImported,
@@ -10623,6 +10619,7 @@ function bindElements() {
     "draftExecutiveSummary",
     "draftExecutiveBody",
     "weeklyReleaseTargetInput",
+    "horizonDaysInput",
     "flowBalancedEnabledInput",
     "flowWipTargetInput",
     "flowOptimizationDiagnostics",
@@ -10633,13 +10630,6 @@ function bindElements() {
     "planAlerts",
     "scheduleBtn",
     "undoBtn",
-    "planStartInput",
-    "horizonSelect",
-    "ganttZoomOut",
-    "ganttZoomIn",
-    "ganttZoomValue",
-    "ganttFullscreenBtn",
-    "gantt",
     "priorityCount",
     "syncBacklogOtsBtn",
     "searchInput",
@@ -10657,7 +10647,6 @@ function bindElements() {
     "selectedJobPanel",
     "returnToBacklogBtn",
     "closeDetailPanelBtn",
-    "ganttCanvas",
     "loadList",
     "loadWeekRange",
     "loadWeekStartInput",
@@ -10859,9 +10848,6 @@ function prepareIndividualPrint(target, orientation = "portrait") {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".segmented button").forEach((button) => {
-    button.onclick = () => setGanttView(button.dataset.view);
-  });
   els.searchInput.addEventListener("input", debounce(() => {
     resetBacklogWindow();
     renderPriorityList();
@@ -10894,12 +10880,6 @@ function bindEvents() {
   // formato (PDF o Excel). MEDIDO 2026-10-31: el boton "Generar PDF" paso a llamarse "Exportar".
   els.pdfBtn.addEventListener("click", () => handleExportPlan());
   els.undoBtn.addEventListener("click", undoLastChange);
-  els.planStartInput.addEventListener("change", () => {
-    checkpointState();
-    state.planStart = els.planStartInput.value;
-    if (state.planStart) state.reportWeekStart = normalizeWeekStartValue(state.planStart);
-    saveAndRender("Inicio del horizonte actualizado");
-  });
   bindWeekStepper(els.loadWeekStartInput, els.loadWeekPrevBtn, els.loadWeekNextBtn, (iso) => {
     state.loadWeekStart = normalizeWeekStartValue(iso);
     renderLoads();
@@ -10909,14 +10889,14 @@ function bindEvents() {
     state.reportWeekStart = normalizeWeekStartValue(iso);
     renderReports();
   });
-  els.horizonSelect.addEventListener("change", () => {
+  els.horizonDaysInput.addEventListener("change", () => {
     checkpointState();
-    state.horizonDays = Math.max(1, Number(els.horizonSelect.value) || DEFAULT_HORIZON_DAYS);
-    saveAndRender(`Horizonte de ${state.horizonDays} dias`);
+    state.horizonDays = Math.max(1, Math.min(45, Number(els.horizonDaysInput.value) || DEFAULT_HORIZON_DAYS));
+    // Render delgado y ambito de plan: el horizonte no vive en Catalogos como dato,
+    // solo su control. Un saveAndRender("catalogs") reconstruiria las tablas de
+    // catalogos y un fallo ahi se leeria como un fallo del horizonte.
+    render({ parts: { top: true }, saveScope: "plan" });
   });
-  els.ganttZoomOut.addEventListener("click", () => changeGanttZoom(-1));
-  els.ganttZoomIn.addEventListener("click", () => changeGanttZoom(1));
-  els.ganttFullscreenBtn.addEventListener("click", () => toggleGanttFullscreen());
   els.weeklyReleaseTargetInput.addEventListener("change", () => {
     checkpointState();
     const raw = String(els.weeklyReleaseTargetInput.value || "").replace(/[^0-9.eE\-]/g, "");
@@ -11148,9 +11128,6 @@ function bindEvents() {
   document.addEventListener("mouseup", () => finishQueueDrag(true));
   document.addEventListener("mousemove", (event) => updateBacklogDrag(event.clientX, event.clientY));
   document.addEventListener("mouseup", () => finishBacklogDrag(true));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && els.gantt.classList.contains("gantt-fullscreen")) toggleGanttFullscreen(false);
-  });
 
   document.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", () => showTab(button.dataset.tab));
@@ -12317,11 +12294,7 @@ function renderTop() {
   els.kpiAlerts.textContent = String(planAlertItems().length);
   const plantName = state.plant?.name ? `${state.plant.name} - ` : "";
   els.planWindow.textContent = `${plantName}${formatShortDate(window.start)} a ${formatShortDate(window.end)}`;
-  els.planStartInput.value = state.planStart ? String(state.planStart) : formatDate(window.start);
-  els.horizonSelect.value = String(state.horizonDays);
-  renderGanttDisplayControls();
   els.undoBtn.disabled = stateHistory.length === 0;
-  renderGanttViewSelection();
 }
 
 function renderPlanAlerts() {
@@ -14641,6 +14614,9 @@ function ganttGroupsSignature(groups) {
 }
 
 function renderGantt() {
+  // El panel del Gantt puede no existir (se retira del Plan semanal); sin el canvas
+  // no hay nada que pintar y no se arma ningun grupo.
+  if (!els.ganttCanvas) return;
   const groups = getGanttGroups();
   const window = getPlanWindow();
   const selectedOt = selectedJobOt();
@@ -14810,6 +14786,7 @@ function ganttTimeScaleHtml(zoomLevel, day) {
 }
 
 function changeGanttZoom(direction) {
+  if (!els.ganttCanvas) return;
   const current = GANTT_DAY_WIDTHS.indexOf(nearestGanttDayWidth(state.ganttDayWidth));
   const next = Math.max(0, Math.min(GANTT_DAY_WIDTHS.length - 1, current + direction));
   if (next === current) return;
@@ -14840,6 +14817,7 @@ function ganttSnapMinutes() {
 }
 
 function renderGanttDisplayControls() {
+  if (!els.ganttZoomOut || !els.ganttZoomIn || !els.ganttZoomValue) return;
   const index = GANTT_DAY_WIDTHS.indexOf(nearestGanttDayWidth(state.ganttDayWidth));
   els.ganttZoomOut.disabled = index <= 0;
   els.ganttZoomIn.disabled = index >= GANTT_DAY_WIDTHS.length - 1;
@@ -14849,6 +14827,7 @@ function renderGanttDisplayControls() {
 }
 
 function toggleGanttFullscreen(force) {
+  if (!els.gantt) return;
   const active = els.gantt.classList.contains("gantt-fullscreen");
   const next = typeof force === "boolean" ? force : !active;
   els.gantt.classList.toggle("gantt-fullscreen", next);
@@ -15486,6 +15465,7 @@ function renderConfiguration() {
   renderArticleConfigurations();
   renderInspectionRouteCatalog();
   renderWeeklyReleaseTarget();
+  renderHorizonConfiguration();
   renderFlowBalanceConfiguration();
 }
 
@@ -15608,6 +15588,23 @@ async function editInspectionRouteCatalogRow(index) {
 function renderWeeklyReleaseTarget() {
   const target = Math.max(0, Number(state.settings?.weeklyReleaseTarget) || DEFAULT_WEEKLY_RELEASE_TARGET);
   els.weeklyReleaseTargetInput.value = target.toLocaleString("es-MX", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+
+// El horizonte es del plan, pero su control vive en Catalogos (antes estaba en el panel del
+// Gantt). Se pinta con el valor guardado; si un plan viejo trae 14 o 20, la opcion se agrega
+// para que el control no quede en blanco.
+function renderHorizonConfiguration() {
+  const select = els.horizonDaysInput;
+  if (!select) return;
+  const value = Math.max(1, Math.min(45, Number(state.horizonDays) || DEFAULT_HORIZON_DAYS));
+  const valueText = String(value);
+  if (!Array.from(select.options).some((option) => option.value === valueText)) {
+    const extra = document.createElement("option");
+    extra.value = valueText;
+    extra.textContent = `${value} dias`;
+    select.appendChild(extra);
+  }
+  select.value = valueText;
 }
 
 function renderFlowBalanceConfiguration() {

@@ -670,6 +670,27 @@ window.addEventListener("beforeunload", () => {});
 
 window.runPlanningPerformanceDryRun = dryRunCurrentPlanPerformance;
 
+// SOLO LECTURA, para la sonda web. Hasta 2026-12 la sonda leia las fechas que el motor dejo en el
+// plan desde las barras del Gantt, y con el panel retirado esa fuente desaparece: sin este gancho
+// la precedencia se quedaba sin prueba de punta a punta. Devuelve EL MISMO conjunto que dibujaba
+// el Gantt (operaciones del plan, de OTs ya programadas, sin las completadas) con fecha y hora del
+// estado. No calcula, no escribe y no toca el DOM.
+window.__planningScheduledOperations = () => currentPlanOperations()
+  .filter((op) => isJobScheduled(op.ot) && !isPlanCompletedOperation(op))
+  .map((op) => ({
+    ot: String(op.ot || ""),
+    secuencia: op.secuencia,
+    descripcion: op.descripcion || "",
+    maquina: op.maquina || "",
+    operador: op.operador || "",
+    esCambio: isToolChangeReportOperation(op),
+    esperaMinutos: Number(op.esperaMinutos || 0),
+    causaEspera: op.causaEspera || "",
+    otBloqueadora: op.otBloqueadora || "",
+    inicio: op.fechaInicio && op.horaInicio ? `${op.fechaInicio}T${op.horaInicio}` : "",
+    fin: op.fechaFin && op.horaFin ? `${op.fechaFin}T${op.horaFin}` : "",
+  }));
+
 // FIX 2026-10-24 (bug usuario): la matriz de habilidades se ajusta en skills.html (o en la
 // pestana Matriz) y al volver a esta pestana "Generar plan" usaba la matriz VIEJA del arranque.
 // Esta pagina solo leia la matriz UNA vez al arrancar (supabase-catalog-apply -> applyImported,
@@ -1068,6 +1089,7 @@ function bindElements() {
     "draftExecutiveSummary",
     "draftExecutiveBody",
     "weeklyReleaseTargetInput",
+    "horizonDaysInput",
     "flowBalancedEnabledInput",
     "flowWipTargetInput",
     "flowOptimizationDiagnostics",
@@ -1078,13 +1100,6 @@ function bindElements() {
     "planAlerts",
     "scheduleBtn",
     "undoBtn",
-    "planStartInput",
-    "horizonSelect",
-    "ganttZoomOut",
-    "ganttZoomIn",
-    "ganttZoomValue",
-    "ganttFullscreenBtn",
-    "gantt",
     "priorityCount",
     "syncBacklogOtsBtn",
     "searchInput",
@@ -1102,7 +1117,6 @@ function bindElements() {
     "selectedJobPanel",
     "returnToBacklogBtn",
     "closeDetailPanelBtn",
-    "ganttCanvas",
     "loadList",
     "loadWeekRange",
     "loadWeekStartInput",
@@ -1304,9 +1318,6 @@ function prepareIndividualPrint(target, orientation = "portrait") {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".segmented button").forEach((button) => {
-    button.onclick = () => setGanttView(button.dataset.view);
-  });
   els.searchInput.addEventListener("input", debounce(() => {
     resetBacklogWindow();
     renderPriorityList();
@@ -1339,12 +1350,6 @@ function bindEvents() {
   // formato (PDF o Excel). MEDIDO 2026-10-31: el boton "Generar PDF" paso a llamarse "Exportar".
   els.pdfBtn.addEventListener("click", () => handleExportPlan());
   els.undoBtn.addEventListener("click", undoLastChange);
-  els.planStartInput.addEventListener("change", () => {
-    checkpointState();
-    state.planStart = els.planStartInput.value;
-    if (state.planStart) state.reportWeekStart = normalizeWeekStartValue(state.planStart);
-    saveAndRender("Inicio del horizonte actualizado");
-  });
   bindWeekStepper(els.loadWeekStartInput, els.loadWeekPrevBtn, els.loadWeekNextBtn, (iso) => {
     state.loadWeekStart = normalizeWeekStartValue(iso);
     renderLoads();
@@ -1354,14 +1359,14 @@ function bindEvents() {
     state.reportWeekStart = normalizeWeekStartValue(iso);
     renderReports();
   });
-  els.horizonSelect.addEventListener("change", () => {
+  els.horizonDaysInput.addEventListener("change", () => {
     checkpointState();
-    state.horizonDays = Math.max(1, Number(els.horizonSelect.value) || DEFAULT_HORIZON_DAYS);
-    saveAndRender(`Horizonte de ${state.horizonDays} dias`);
+    state.horizonDays = Math.max(1, Math.min(45, Number(els.horizonDaysInput.value) || DEFAULT_HORIZON_DAYS));
+    // Render delgado y ambito de plan: el horizonte no vive en Catalogos como dato,
+    // solo su control. Un saveAndRender("catalogs") reconstruiria las tablas de
+    // catalogos y un fallo ahi se leeria como un fallo del horizonte.
+    render({ parts: { top: true }, saveScope: "plan" });
   });
-  els.ganttZoomOut.addEventListener("click", () => changeGanttZoom(-1));
-  els.ganttZoomIn.addEventListener("click", () => changeGanttZoom(1));
-  els.ganttFullscreenBtn.addEventListener("click", () => toggleGanttFullscreen());
   els.weeklyReleaseTargetInput.addEventListener("change", () => {
     checkpointState();
     const raw = String(els.weeklyReleaseTargetInput.value || "").replace(/[^0-9.eE\-]/g, "");
@@ -1593,9 +1598,6 @@ function bindEvents() {
   document.addEventListener("mouseup", () => finishQueueDrag(true));
   document.addEventListener("mousemove", (event) => updateBacklogDrag(event.clientX, event.clientY));
   document.addEventListener("mouseup", () => finishBacklogDrag(true));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && els.gantt?.classList.contains("gantt-fullscreen")) toggleGanttFullscreen(false);
-  });
 
   document.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", () => showTab(button.dataset.tab));
@@ -2762,11 +2764,7 @@ function renderTop() {
   els.kpiAlerts.textContent = String(planAlertItems().length);
   const plantName = state.plant?.name ? `${state.plant.name} - ` : "";
   els.planWindow.textContent = `${plantName}${formatShortDate(window.start)} a ${formatShortDate(window.end)}`;
-  if (els.planStartInput) els.planStartInput.value = state.planStart ? String(state.planStart) : formatDate(window.start);
-  if (els.horizonSelect) els.horizonSelect.value = String(state.horizonDays);
-  renderGanttDisplayControls();
   els.undoBtn.disabled = stateHistory.length === 0;
-  renderGanttViewSelection();
 }
 
 function renderPlanAlerts() {
@@ -5937,6 +5935,7 @@ function renderConfiguration() {
   renderArticleConfigurations();
   renderInspectionRouteCatalog();
   renderWeeklyReleaseTarget();
+  renderHorizonConfiguration();
   renderFlowBalanceConfiguration();
 }
 
@@ -6059,6 +6058,23 @@ async function editInspectionRouteCatalogRow(index) {
 function renderWeeklyReleaseTarget() {
   const target = Math.max(0, Number(state.settings?.weeklyReleaseTarget) || DEFAULT_WEEKLY_RELEASE_TARGET);
   els.weeklyReleaseTargetInput.value = target.toLocaleString("es-MX", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+
+// El horizonte es del plan, pero su control vive en Catalogos (antes estaba en el panel del
+// Gantt). Se pinta con el valor guardado; si un plan viejo trae 14 o 20, la opcion se agrega
+// para que el control no quede en blanco.
+function renderHorizonConfiguration() {
+  const select = els.horizonDaysInput;
+  if (!select) return;
+  const value = Math.max(1, Math.min(45, Number(state.horizonDays) || DEFAULT_HORIZON_DAYS));
+  const valueText = String(value);
+  if (!Array.from(select.options).some((option) => option.value === valueText)) {
+    const extra = document.createElement("option");
+    extra.value = valueText;
+    extra.textContent = `${value} dias`;
+    select.appendChild(extra);
+  }
+  select.value = valueText;
 }
 
 function renderFlowBalanceConfiguration() {
