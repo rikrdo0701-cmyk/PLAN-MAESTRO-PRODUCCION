@@ -484,7 +484,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
           assertPlanningBudget(performanceState, "job-scan", context);
           const op = job.operations[job.index];
           if (!op) continue;
-          const previous = latestPredecessor(job.last, fixedPredecessor(job, op));
+          const previous = latestPredecessor(job.last, fixedPredecessor(job, op, state));
           const cached = job.__planAssignment;
           let assignment = null;
           if (cached && cached.op === op && cached.unique && isCachedAssignmentValid(context, cached.assignment)) {
@@ -2158,8 +2158,10 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     };
   }
 
-  function fixedPredecessor(job, operation) {
+  function fixedPredecessor(job, operation, state) {
+    const resolvedState = state || job?.state || {};
     const candidates = (job.fixedOperations || [])
+      .filter((candidate) => !isPlanCompletedOperation(resolvedState, candidate))
       .filter((candidate) => compareOperationSequence(candidate, operation) < 0)
       .filter((candidate) => operationStart(candidate) && operationEnd(candidate));
     const predecessor = candidates.reduce((latest, candidate) => latestPredecessor(latest, {
@@ -2781,6 +2783,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     let previous = null;
     for (const candidate of context.scheduledByKey.values()) {
       if (candidate.id === op.id || normalizeKey(candidate.ot) !== otKey) continue;
+      if (isPlanCompletedOperation(context.state, candidate)) continue;
       if (compareOperationSequence(candidate, op) >= 0) continue;
       const start = operationStart(candidate);
       const end = operationEnd(candidate);
@@ -2809,6 +2812,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     for (const candidate of context.scheduledByKey.values()) {
       if (candidate.id === op.id || normalizeKey(candidate.ot) !== otKey) continue;
       if (compareOperationSequence(candidate, op) <= 0) continue;
+      if (isPlanCompletedOperation(context.state, candidate)) continue;
       const start = operationStart(candidate);
       if (start && start < release) return false;
     }

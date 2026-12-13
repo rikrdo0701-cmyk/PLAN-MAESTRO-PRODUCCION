@@ -1066,6 +1066,37 @@ test("B: isLockedFixedOperation exige candado, programa completo, no completada 
   assert.equal(core.isLockedFixedOperation(state, { ...base, ot: "200" }), false, "sin candado no fija");
 });
 
+test("A+B juntas: la fijada por candado si es predecesora y la completada no", async () => {
+  const core = loadPlannerCore();
+  const result = await core.schedulePlan({
+    selectedOts: ["300", "400"],
+    lockedOts: ["300"],
+    operations: [
+      { id: "locked-pred", ot: "300", secuencia: 1, ct: "100", descripcion: "CORTE", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 1", tiempoProd: 120, fechaInicio: "2026-07-17", horaInicio: "16:00", fechaFin: "2026-07-20", horaFin: "08:00" },
+      { id: "locked-succ", ot: "300", secuencia: 2, ct: "300", descripcion: "EMPAQUE", estatus: "PLAN", tiempoProd: 20 },
+      { id: "completed-pred", ot: "400", secuencia: 1, ct: "100", descripcion: "CORTE", estatus: "PLAN", planStatus: "COMPLETADA_PLAN", operador: "OP 1", tiempoProd: 120, fechaInicio: "2026-07-17", horaInicio: "16:00", fechaFin: "2026-07-20", horaFin: "08:00" },
+      { id: "completed-succ", ot: "400", secuencia: 2, ct: "300", descripcion: "EMPAQUE", estatus: "PLAN", tiempoProd: 20 },
+    ],
+    workOrders: [{ ot: "300" }, { ot: "400" }],
+    matrix: { "100::CORTE": ["OP 1"], "300::EMPAQUE": ["OP 2"] },
+    configuredCapabilities: ["100::CORTE", "300::EMPAQUE"],
+    operators: ["OP 1", "OP 2"],
+    settings: { optimizationPasses: 1 },
+    workSchedule: {},
+  }, {
+    planStart: "2026-07-17",
+    horizonDays: 5,
+    executionTime: "2026-07-17T07:00:00",
+  });
+
+  const lockedPred = result.operations.find((op) => op.id === "locked-pred");
+  const lockedSucc = result.operations.find((op) => op.id === "locked-succ");
+  const completedSucc = result.operations.find((op) => op.id === "completed-succ");
+  assert.deepEqual([lockedPred.fechaInicio, lockedPred.horaInicio], ["2026-07-17", "16:00"], "la fijada conserva su programa");
+  assert.deepEqual([lockedSucc.fechaInicio, lockedSucc.horaInicio], ["2026-07-20", "08:00"], "la sucesora de la fijada espera su fin (B)");
+  assert.deepEqual([completedSucc.fechaInicio, completedSucc.horaInicio], ["2026-07-17", "07:00"], "la sucesora de la completada no la espera (A)");
+});
+
 test("B: una fijada cuyo fin ya paso no bloquea capacidad futura", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
@@ -1376,7 +1407,7 @@ test("al excluir una operacion intermedia la sucesora depende de la ultima inclu
   );
 });
 
-test("una sucesora de una completada respeta el fin de su predecesora", async () => {
+test("una sucesora de una completada no respeta el fin de su predecesora (A)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     excludedCapabilities: ["200::INSPECCION"],
@@ -1407,13 +1438,13 @@ test("una sucesora de una completada respeta el fin de su predecesora", async ()
   assert.ok(last.fechaInicio, JSON.stringify(result.lastSchedule.diagnostics));
   assert.deepEqual(
     [last.fechaInicio, last.horaInicio],
-    ["2026-07-13", "09:00"],
-    "la sucesora no arranca antes del fin de la completada",
+    ["2026-07-13", "07:00"],
+    "la sucesora arranca en la ventana: la completada no es predecesora (A)",
   );
   assert.deepEqual([fixed.fechaInicio, fixed.horaInicio], ["2026-07-13", "07:00"], "la completada conserva su registro");
 });
 
-test("una completada que cruza tiempo no laborable limita al fin de su sucesora", async () => {
+test("una completada que cruza tiempo no laborable no limita a su sucesora (A)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     excludedCapabilities: ["200::INSPECCION"],
@@ -1440,10 +1471,10 @@ test("una completada que cruza tiempo no laborable limita al fin de su sucesora"
   });
   const last = result.operations.find((operation) => operation.id === "last-weekend");
 
-  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-20", "08:00"], "la sucesora respeta el fin de la completada");
+  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-17", "07:00"], "la sucesora ignora el fin de la completada y arranca en la ventana (A/R14)");
 });
 
-test("una completada con solapamiento parcial limita el inicio de su sucesora al hito", async () => {
+test("una completada con solapamiento parcial no limita el inicio de su sucesora al hito (A)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     excludedCapabilities: ["200::INSPECCION"],
@@ -1471,10 +1502,10 @@ test("una completada con solapamiento parcial limita el inicio de su sucesora al
   });
   const last = result.operations.find((operation) => operation.id === "last-partial");
 
-  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-20", "07:00"], "la sucesora respeta el hito de la completada");
+  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-17", "07:00"], "la sucesora ignora el hito de la completada (A)");
 });
 
-test("una completada sin duracion productiva limita al fin declarado de su sucesora", async () => {
+test("una completada sin duracion productiva no limita a su sucesora (A)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     excludedCapabilities: ["200::INSPECCION"],
@@ -1502,10 +1533,10 @@ test("una completada sin duracion productiva limita al fin declarado de su suces
   });
   const last = result.operations.find((operation) => operation.id === "last-no-duration");
 
-  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-20", "08:00"], "la sucesora respeta el fin declarado de la completada");
+  assert.deepEqual([last.fechaInicio, last.horaInicio], ["2026-07-17", "07:00"], "la sucesora ignora el fin declarado de la completada (A)");
 });
 
-test("una completada con hito parcial retrasa a su sucesora al hito", async () => {
+test("una completada con hito parcial no retrasa a su sucesora (A)", async () => {
   const core = loadPlannerCore();
   const starts = await Promise.all([0.5, 1].map(async (overlap) => {
     const result = await core.schedulePlan({
@@ -1537,9 +1568,9 @@ test("una completada con hito parcial retrasa a su sucesora al hito", async () =
   }));
 
   assert.deepEqual(starts, [
-    ["2026-07-13", "08:00"],
-    ["2026-07-13", "08:00"],
-  ]);
+    ["2026-07-13", "07:00"],
+    ["2026-07-13", "07:00"],
+  ], "con overlap 0.5 o 1 la sucesora ignora a la completada (A)");
 });
 
 test("nextResourceAvailability ignora intervalos de operaciones excluidas", async () => {
@@ -1641,7 +1672,7 @@ test("OT tipo 1325 respeta secuencia despues de subcontrato largo", async () => 
   assert.ok(new Date(`${seq14.fechaInicio}T${seq14.horaInicio}:00`) >= new Date(`${seq13.fechaFin}T${seq13.horaFin}:00`));
 });
 
-test("una movible espera el fin de la completada predecesora", async () => {
+test("una movible ignora el fin de la completada predecesora (A)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["1325"],
@@ -1665,7 +1696,7 @@ test("una movible espera el fin de la completada predecesora", async () => {
   }, { planStart: "2026-08-10", horizonDays: 5, executionTime: "2026-08-10T07:00:00" });
 
   const pending = result.operations.find((item) => item.id === "pending-after-completed");
-  assert.deepEqual([pending.fechaInicio, pending.horaInicio], ["2026-08-31", "07:00"], "la movible espera el fin de la completada predecesora");
+  assert.deepEqual([pending.fechaInicio, pending.horaInicio], ["2026-08-10", "07:00"], "la movible no espera a la completada: arranca en la ventana (A)");
 });
 
 test("una completada conserva fechas y sucesora pendiente espera su fin", async () => {
@@ -2544,7 +2575,7 @@ test("una operacion sin hueco conserva OT, secuencia y causa diagnostica", async
   assert.match(diagnostic.cause, /operador|capacidad|horizonte/i);
 });
 
-test("RULE-REP-011: la pendiente espera el fin de su predecesora completada y no se ancla a la sucesora", async () => {
+test("RULE-REP-011/A: la pendiente no espera el fin de su predecesora completada y no se ancla a la sucesora", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100"],
@@ -2574,7 +2605,7 @@ test("RULE-REP-011: la pendiente espera el fin de su predecesora completada y no
     "la pendiente encerrada por completadas no debe quedar sin hueco"
   );
   assert.equal(pending.fechaInicio, "2026-07-13");
-  assert.equal(pending.horaInicio, "07:10", "la pendiente arranca al fin de la predecesora completada");
+  assert.equal(pending.horaInicio, "07:00", "la pendiente arranca en la ventana: la completada no es predecesora (A)");
   assert.ok(pending.horaFin > pending.horaInicio, "debe tener fin posterior al inicio");
   assert.ok(result.lastSchedule.scheduledOts.includes("100"), "la OT con pendiente agendada debe quedar en scheduledOts");
   const pred = result.operations.find((item) => item.id === "pred");
@@ -3065,7 +3096,7 @@ test("un asueto general detiene operaciones finitas y subcontratos al buscar el 
   assert.equal(result.lastSchedule.unscheduled, 0);
 });
 
-test("una completada limita a su sucesora al fin y otra OT usa el hueco previo", async () => {
+test("una completada no limita a su sucesora y otra OT usa capacidad despues", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100", "200"],
@@ -3085,8 +3116,8 @@ test("una completada limita a su sucesora al fin y otra OT usa el hueco previo",
   const successor = result.operations.find((op) => op.id === "successor-after-completed");
   const completed = result.operations.find((op) => op.id === "completed-predecessor");
   const other = result.operations.find((op) => op.id === "other-ot-can-use-capacity");
-  assert.deepEqual([successor.fechaInicio, successor.horaInicio], ["2026-07-13", "12:00"], "la sucesora respeta el fin de la completada");
-  assert.deepEqual([other.fechaInicio, other.horaInicio], ["2026-07-13", "07:00"], "otra OT usa el hueco liberado por la completada");
+  assert.deepEqual([successor.fechaInicio, successor.horaInicio], ["2026-07-13", "07:00"], "la sucesora ignora el fin de la completada (A)");
+  assert.deepEqual([other.fechaInicio, other.horaInicio], ["2026-07-13", "07:30"], "otra OT usa la capacidad despues de la sucesora");
   assert.deepEqual([completed.fechaInicio, completed.horaInicio], ["2026-07-13", "07:00"], "la completada conserva su registro");
   assert.equal(result.lastSchedule.operatorConflicts, 0);
 });
@@ -3131,8 +3162,8 @@ test("flow balanced no trata operation.locked como fija sin OT bloqueada", async
     strategy: "flow_balanced", planStart: "2026-07-13", horizonDays: 2, executionTime: "2026-07-13T07:00:00",
   });
 
-  assert.equal(result.operations.find((op) => op.id === "short-current").horaInicio, "09:00");
-  assert.equal(result.operations.find((op) => op.id === "long-current").horaInicio, "08:00");
+  assert.equal(result.operations.find((op) => op.id === "short-current").horaInicio, "08:00");
+  assert.equal(result.operations.find((op) => op.id === "long-current").horaInicio, "07:00");
 });
 
 test("si flow balanced falla se excluye y las estrategias existentes continuan", async () => {
