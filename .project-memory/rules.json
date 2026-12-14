@@ -3191,6 +3191,34 @@
       "updated_at": "2026-12-04"
     },
     {
+      "rule_id": "RULE-OT-059",
+      "name": "Un traslape entre operaciones INMOVIBLES no aborta Generar plan: se genera y se avisa con las OTs y los minutos encimados",
+      "status": "implementada",
+      "category": "OT",
+      "rule": "SINTOMA REPORTADO 2026-12-14: 'No se pudo programar: el operador REBABEADOR EXT. 1 tiene operaciones simultaneas en OT 4363 y OT 4661'. CAUSA RAIZ MEDIDA CON EL MOTOR REAL: la Entrega 2 B (commit 8d37521, isLockedFixedOperation, RULE-OT-011/RULE-OT-042) fija las operaciones de una OT bloqueada con programa completo. Las OTs 4363 sec 31 (07:47-08:45) y 4661 sec 7 (08:40-08:47) ya venian encimadas 5 min en REBABEADOR EXT. 1, ambas bloqueadas con programa completo; el motor no puede separarlas porque bloqueada = no tocar sus tiempos, operatorOverlapConflicts las reporta como OPERATOR_OVERLAP y app.js abortaba TODA la generacion (y con ella el guardado del plan y de la captura del dialogo de OT). Reproducido: con el planner-core previo a B (8d37521^) el mismo fixture da operatorConflicts 0 y el motor separa 07:00-09:00/09:00-11:00; con main da 1 conflicto y la app no guarda. FIX: (1) operatorOverlapConflicts agrega fixedPair = las DOS operaciones son inmovibles (isFixedOperation o isLockedFixedOperation); (2) schedulePlanOnce separa diagnosticos: OPERATOR_OVERLAP (ERROR) solo cuando alguna es movible (sigue siendo fatal en app.js), OPERATOR_OVERLAP_LOCKED (WARN con overlapMinutes y message) cuando las dos son inmovibles; (3) lastSchedule.operatorConflicts cuenta solo los primeros y se agrega lastSchedule.lockedOverlaps; (4) app.js ya no lanza por los pares fijos y suma el aviso al mensaje de exito de Generar plan con lockedOverlapWarningSuffix (nombra las OTs, los minutos y el operador; con varios, cuenta el resto). NO CAMBIA: el candado sigue mandando (nada se mueve solo), un encime con una operacion movible sigue abortando porque seria defecto del motor, y las metricas de calidad no penalizan lo inmovible (hasCompletePlan y evaluatePlan leen operatorConflicts, que ya excluye estos pares).",
+      "source": "sintoma reportado 2026-12-14 por el usuario al generar plan; diagnostico contra el motor real (fixture de 2 OTs bloqueadas encimadas 5 min, comparado con git show 8d37521^:src/web/planning/planner-core.js)\nsrc/web/planning/planner-core.js: operatorOverlapConflicts (fixedPair), schedulePlanOnce (diagnosticos separados, lastSchedule.operatorConflicts/lockedOverlaps)\nsrc/web/planning/app.js: bloque de generacion (solo throw por OPERATOR_OVERLAP) y lockedOverlapWarningSuffix\ntests/planner-core.test.mjs (2 casos RULE-OT-059)\ntests/ot-preparacion-repetida.test.mjs (3 casos)",
+      "applies_to": [
+        "src/web/planning/planner-core.js",
+        "src/web/planning/app.js",
+        "tests/planner-core.test.mjs",
+        "tests/ot-preparacion-repetida.test.mjs"
+      ],
+      "updated_at": "2026-12-14"
+    },
+    {
+      "rule_id": "RULE-OT-060",
+      "name": "El dialogo Preparar OT no vuelve a pedir maquina y tipo ya capturados: la maquina viene seleccionada, un select vacio no borra lo guardado y la captura se persiste al confirmar",
+      "status": "implementada",
+      "category": "OT",
+      "rule": "SINTOMA REPORTADO 2026-12-14: 'de las OT que me pidio informacion fueron varias', con maquina y tipo comercial en blanco aunque ya los habia capturado. TRES DEFECTOS MEDIDOS, NINGUNO EL MISMO: (1) el <select name='ot_machine' required> de showPlanningRequirements se armaba con compatibleMachineOptionsForOps SIN 'selected' y nunca usaba configuration.machine ni op.maquina, asi que se veia vacio siempre; (2) applyPlanningRequirements llamaba applyMachineToJob(ot, '') cuando el select no traia valor, y eso borraba otConfigurations[ot].machine y la maquina de todas las operaciones de doblez con updatedAt nuevo (fila vacia que el escritor conserva porque solo descarta residuos sin updatedAt); normalizeOtResourceAssignments, que corre al inicio de cada preparacion, preferia esa fila vacia sobre la maquina de las operaciones y la volvia a pisar, de modo que planningConfigurationIssues marcaba MISSING_MACHINE y el dialogo reabria; (3) la captura del dialogo por OT solo llegaba al guardado final de Generar plan, que abortaba por RULE-OT-059, asi que al recargar se perdia lo capturado en la sesion (el dialogo agregado si persistia via persistPlanningConfigurationChanges). FIX: el select agrega la maquina capturada a las opciones y la marca selected (aunque no este entre las compatibles: no se oculta un dato guardado); applyPlanningRequirements solo aplica ot_machine cuando trae valor; normalizeOtResourceAssignments usa la maquina de la fila solo si no esta vacia y cae a la de las operaciones; y prepareJobForPlanning llama persistPlanningConfigurationChanges() al confirmar el dialogo por OT. El tipo comercial/planeacion sigue gobernado por RULE-OT-056 (captura por OT con commercialCapturedAt) y RULE-OT-057 (columnas tipo_ot/tipo_trabajo/precio_manual/comercial_capturado_en y prepared_planning_by_ot en Supabase): si esas columnas no estan aplicadas en la base, el tipo se pierde en cada carga y este cambio no lo evita.",
+      "source": "sintoma reportado 2026-12-14 por el usuario; captura de estado en consola (reabren: [] tras capturar, lo que probo que la captura vivia solo en memoria porque la generacion aborto)\nsrc/web/planning/app.js: showPlanningRequirements (machineChoices/storedMachine con selected), applyPlanningRequirements (guarda ot_machine no vacia), normalizeOtResourceAssignments (fila vacia no pisa), prepareJobForPlanning (persistPlanningConfigurationChanges al confirmar)\ntests/ot-preparacion-repetida.test.mjs (2 casos RULE-OT-060)",
+      "applies_to": [
+        "src/web/planning/app.js",
+        "tests/ot-preparacion-repetida.test.mjs"
+      ],
+      "updated_at": "2026-12-14"
+    },
+    {
       "rule_id": "RULE-INS-003",
       "name": "La lista de OTs de la hoja de inspeccion lee `work_orders` paginada: la tabla rebaso las 1000 filas de PostgREST y el selector terminaba antes del folio mas nuevo",
       "status": "IMPLEMENTADA",

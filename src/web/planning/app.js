@@ -3809,6 +3809,10 @@ async function prepareJobForPlanning(job, options = {}) {
   Object.assign(state, window.PlanningWorkflowCore.markPlanningPrepared(
     state, job.ot, planningPreparationSignature(job, operations, commercialPlanningRequirement(job))
   ));
+  // RULE-OT-060: la captura del dialogo POR OT se guarda al confirmar, no solo al final de
+  // "Generar plan". Antes, si la generacion abortaba o fallaba, la maquina/tipo capturados
+  // se quedaban solo en memoria y al recargar la OT los volvia a pedir.
+  if (typeof persistPlanningConfigurationChanges === "function") persistPlanningConfigurationChanges();
   if (typeof invalidatePriorityJobsCache === "function") invalidatePriorityJobsCache();
   if (typeof planningPerfMeasure === "function") planningPerfMeasure("preparation", perfMark);
   return true;
@@ -4363,6 +4367,13 @@ async function showPlanningRequirements(job, requirements, commercial = commerci
   const bendingOps = job.ops.filter(isBendingAppOperation);
   const compatibleMachines = compatibleMachineOptionsForOps(bendingOps);
   const configuration = otConfigurationFor(job.ot);
+  // RULE-OT-060: la maquina ya capturada para la OT debe venir SELECCIONADA; antes el
+  // select se armaba sin `selected` y el dialogo la mostraba vacia aunque estuviera guardada.
+  const storedMachine = normalizeMachineValue(
+    configuration.machine || bendingOps.map((op) => normalizeMachineValue(op.maquina, op)).find(Boolean) || "",
+    bendingOps[0]
+  );
+  const machineChoices = uniq([...compatibleMachines, ...(storedMachine ? [storedMachine] : [])]);
   const firstMaterial = materialsForOt(job.ot)[0];
   const materialLabel = firstMaterial
     ? [firstMaterial.component, firstMaterial.description].filter(Boolean).join(" - ")
@@ -4408,10 +4419,10 @@ async function showPlanningRequirements(job, requirements, commercial = commerci
   </section>` : "";
   const machineField = bendingOps.length ? `<label>Maquina de la OT
     <select name="ot_machine" required>
-      <option value="">${compatibleMachines.length ? "Selecciona una maquina" : "No hay maquinas configuradas"}</option>
-      ${compatibleMachines.map((machine) => `<option value="${escapeHtml(machine)}">${escapeHtml(machine)}</option>`).join("")}
+      <option value="">${machineChoices.length ? "Selecciona una maquina" : "No hay maquinas configuradas"}</option>
+      ${machineChoices.map((machine) => `<option value="${escapeHtml(machine)}"${normalizeStatus(machine) === normalizeStatus(storedMachine) ? " selected" : ""}>${escapeHtml(machine)}</option>`).join("")}
     </select>
-  </label>${compatibleMachines.length ? "" : `<p class="planning-inline-warning">Registra una maquina en Catalogos para poder guardar esta OT.</p>`}` : "";
+  </label>${machineChoices.length ? "" : `<p class="planning-inline-warning">Registra una maquina en Catalogos para poder guardar esta OT.</p>`}` : "";
   const subcontractTypes = subcontractTypesForPart(job.parte);
   const subcontractTypeField = subcontractTypes.length
     ? `<select name="ot_subcontract_type" data-subcontract-select="ot" required>
@@ -4530,7 +4541,9 @@ function applyPlanningRequirements(requirements, values, operations) {
 
   if (operations.some(isBendingAppOperation)) {
     const machine = String(values.ot_machine || "").trim().toUpperCase();
-    applyMachineToJob(operations[0]?.ot, machine);
+    // RULE-OT-060: un select vacio (OT sin maquinas configuradas) no debe borrar la maquina
+    // ya capturada: applyMachineToJob("") la pisaba y dejaba el dialogo pidiendola de nuevo.
+    if (machine) applyMachineToJob(operations[0]?.ot, machine);
   }
   if (requirements.some((item) => item.codes.has("OPTIONAL_KIT"))) {
     const kitLater = values.ot_kit_later === "true";
@@ -6700,6 +6713,19 @@ async function askGeneratingPlanWeek() {
   return { planStartIso: mondayIso };
 }
 
+// RULE-OT-059: el plan ya se guardo; el aviso de traslape entre OTs bloqueadas se suma al
+// mensaje de exito en vez de reemplazarlo. Con varias, se nombra la primera y se cuenta el resto.
+function lockedOverlapWarningSuffix(overlaps) {
+  const list = Array.isArray(overlaps) ? overlaps : [];
+  if (!list.length) return "";
+  const first = list[0];
+  const minutes = Number(first.overlapMinutes) > 0
+    ? Number(first.overlapMinutes)
+    : Math.max(0, Math.round((new Date(first.overlapEnd).getTime() - new Date(first.overlapStart).getTime()) / 60000));
+  const base = `; ojo: OT ${first.relatedOt} y OT ${first.ot} estan bloqueadas y se enciman ${minutes} min en ${first.operator}`;
+  return list.length > 1 ? `${base} (y ${list.length - 1} traslape(s) mas entre bloqueadas)` : base;
+}
+
 async function scheduleCurrentPlan() {
   if (planningActionsBusy) return showToast("La planificacion o sincronizacion ya esta en curso");
   setPlanningActionsBusy("schedule", true);
@@ -6959,6 +6985,11 @@ onProgress: (event) => {
       const conflict = operatorConflicts[0];
       throw new Error(`el operador ${conflict.operator} tiene operaciones simultaneas en OT ${conflict.relatedOt} y OT ${conflict.ot}`);
     }
+    // RULE-OT-059: dos OTs bloqueadas con programa completo quedan fijas (B) y el motor no
+    // puede separarlas. Antes eso abortaba toda la generacion y el plan no se guardaba
+    // (tampoco las capturas del dialogo de OT). Ahora se genera y se avisa por nombre.
+    const lockedOverlaps = (result.lastSchedule?.diagnostics || [])
+      .filter((item) => item.code === "OPERATOR_OVERLAP_LOCKED");
     const preservedQueueOrder = [...state.selectedOts];
     state = { ...result, selectedOts: preservedQueueOrder };
     // PRECIO, PARTE Y CANTIDAD CONGELADOS (RULE-REP-031): al programar se capturan
@@ -7016,7 +7047,8 @@ onProgress: (event) => {
     // a la cascada de avisos por tabla. El estado, la revision y las tablas de espejo siguen
     // subiendo en UNA transaccion; lo unico aparte es el archivo del borrador, que no sube la
     // revision; el proximo guardado normal reescribe con la revision nueva.
-    saveAndRender(`${summary.scheduled || 0} programadas; ${summary.unscheduled || 0} sin hueco; borrador guardado; ${strategy} en ${seconds}s`, "ui");
+    const lockedOverlapNote = lockedOverlapWarningSuffix(lockedOverlaps);
+    saveAndRender(`${summary.scheduled || 0} programadas; ${summary.unscheduled || 0} sin hueco; borrador guardado; ${strategy} en ${seconds}s${lockedOverlapNote}`, "ui");
   } catch (error) {
     showToast(`No se pudo programar: ${error.message}`);
   } finally {
@@ -15801,7 +15833,10 @@ function normalizeOtResourceAssignments() {
     const subcontractOps = operations.filter(isSubcontractAppOperation);
     const configuration = {
       ot,
-      machine: stored ? normalizeMachineValue(stored.machine || stored.maquina) : derivedMachine,
+      // RULE-OT-060: una fila con `machine` vacia NO debe pisar la maquina que ya tienen las
+      // operaciones de doblez (esa fila vacia la creaba el dialogo al confirmar sin seleccion
+      // o una simple lectura con otConfigurationFor); si la fila trae maquina, sigue mandando.
+      machine: stored ? (normalizeMachineValue(stored.machine || stored.maquina) || derivedMachine) : derivedMachine,
       herramental: stored ? cleanToolValue(stored.herramental || stored.tool) : (bendingOps.map((op) => cleanToolValue(op.herramental)).find(Boolean) || ""),
       additionalHerramentales: stored ? additionalToolListValue(stored.additionalHerramentales || stored.herramentalesExtra) : additionalToolListValue(bendingOps.find((op) => additionalToolListValue(op.additionalHerramentales).length)?.additionalHerramentales),
       kitHerramental: stored ? cleanToolValue(stored.kitHerramental || stored.kit) : derivedKit,

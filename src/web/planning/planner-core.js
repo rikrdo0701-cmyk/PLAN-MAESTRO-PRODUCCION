@@ -590,7 +590,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       .filter((op) => operationStart(op) && operationEnd(op));
     const capacityCheckOperations = activeOperations.filter((op) => !isPlanCompletedOperation(state, op));
     const operatorConflicts = operatorOverlapConflicts(capacityCheckOperations, state);
-    for (const conflict of operatorConflicts) {
+    // RULE-OT-059: el traslape entre inmovibles se avisa, no aborta. Solo cuenta como
+    // conflicto de capacidad el que involucra una operacion movible (defecto del motor).
+    const movableOperatorConflicts = operatorConflicts.filter((conflict) => !conflict.fixedPair);
+    const fixedOperatorOverlaps = operatorConflicts.filter((conflict) => conflict.fixedPair);
+    for (const conflict of movableOperatorConflicts) {
       diagnostics.push({
         level: "ERROR",
         code: "OPERATOR_OVERLAP",
@@ -601,6 +605,24 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         relatedOt: conflict.firstOt,
         overlapStart: conflict.overlapStart,
         overlapEnd: conflict.overlapEnd,
+      });
+    }
+    for (const conflict of fixedOperatorOverlaps) {
+      const minutes = Math.max(0, Math.round(
+        (new Date(conflict.overlapEnd).getTime() - new Date(conflict.overlapStart).getTime()) / 60000
+      ));
+      diagnostics.push({
+        level: "WARN",
+        code: "OPERATOR_OVERLAP_LOCKED",
+        operator: conflict.operator,
+        operationId: conflict.secondOperationId,
+        relatedOperationId: conflict.firstOperationId,
+        ot: conflict.secondOt,
+        relatedOt: conflict.firstOt,
+        overlapStart: conflict.overlapStart,
+        overlapEnd: conflict.overlapEnd,
+        overlapMinutes: minutes,
+        message: `OT ${conflict.firstOt} y OT ${conflict.secondOt} estan inmovilizadas y se enciman ${minutes} min en ${conflict.operator}`,
       });
     }
     state.lastSchedule = {
@@ -623,7 +645,8 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         gaps: 0, fills: 0, moved: 0, headsPlaced: 0, tried: 0, elapsedMs: 0, aborted: false,
       },
       unscheduled: unscheduled.length,
-      operatorConflicts: operatorConflicts.length,
+      operatorConflicts: movableOperatorConflicts.length,
+      lockedOverlaps: fixedOperatorOverlaps.length,
       diagnostics,
     };
     if (performanceState) {
@@ -2005,6 +2028,12 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       for (let index = 1; index < intervals.length; index++) {
         const current = intervals[index];
         if (current.start < active.end) {
+          // RULE-OT-059: un traslape entre DOS operaciones inmovibles (fijadas por candado o
+          // historicas) no es defecto del motor: nadie puede moverlas. Se reporta aparte para
+          // que la app avise en vez de abortar la generacion; si alguna es movible, el motor
+          // debio haberla separado y sigue siendo error.
+          const firstFixed = isFixedOperation(capacityState, active.op) || isLockedFixedOperation(capacityState, active.op);
+          const secondFixed = isFixedOperation(capacityState, current.op) || isLockedFixedOperation(capacityState, current.op);
           conflicts.push({
             operator,
             firstOperationId: active.op.id,
@@ -2013,6 +2042,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
             secondOt: current.op.ot,
             overlapStart: new Date(Math.max(active.start.getTime(), current.start.getTime())).toISOString(),
             overlapEnd: new Date(Math.min(active.end.getTime(), current.end.getTime())).toISOString(),
+            fixedPair: Boolean(firstFixed && secondFixed),
           });
           if (current.end > active.end) active = current;
         } else {

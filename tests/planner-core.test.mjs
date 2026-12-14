@@ -3659,3 +3659,78 @@ test("resolveGapFillConfig expone defaults con gap-fill desactivado y acepta ove
   const disabled = core.resolveGapFillConfig({ gapFill: false }, { gapFill: { enabled: true } });
   assert.equal(disabled.enabled, false, "options.gapFill false gana sobre settings");
 });
+
+test("RULE-OT-059: dos OTs bloqueadas con programa completo que se enciman no abortan la generacion", async () => {
+  const core = loadPlannerCore();
+  const result = await core.schedulePlan({
+    selectedOts: ["4363", "4661"],
+    lockedOts: ["4363", "4661"],
+    operations: [
+      {
+        id: "op-4363", ot: "4363", secuencia: 31, ct: "5464", descripcion: "REBABEO",
+        tipoInsercion: "OPERACION", estatus: "PLAN", planStatus: "PENDIENTE",
+        operador: "REBABEADOR EXT. 1", fechaInicio: "2026-12-14", horaInicio: "07:47",
+        fechaFin: "2026-12-14", horaFin: "08:45", tiempoProd: 58,
+      },
+      {
+        id: "op-4661", ot: "4661", secuencia: 7, ct: "5522", descripcion: "REBABEO",
+        tipoInsercion: "OPERACION", estatus: "PLAN", planStatus: "PENDIENTE",
+        operador: "REBABEADOR EXT. 1", fechaInicio: "2026-12-14", horaInicio: "08:40",
+        fechaFin: "2026-12-14", horaFin: "08:47", tiempoProd: 7,
+      },
+    ],
+    workOrders: [{ ot: "4363" }, { ot: "4661" }],
+    matrix: { "5464::REBABEO": ["REBABEADOR EXT. 1"], "5522::REBABEO": ["REBABEADOR EXT. 1"] },
+    configuredCapabilities: ["5464::REBABEO", "5522::REBABEO"],
+    operators: ["REBABEADOR EXT. 1"],
+    settings: { optimizationPasses: 1, flowBalancedEnabled: false, strategyPool: ["balanced_goal"] },
+    workSchedule: {},
+  }, {
+    planStart: "2026-12-14", horizonDays: 5, executionTime: "2026-12-14T06:00:00",
+    startFromExecutionTime: true, strategyPool: ["balanced_goal"],
+  });
+
+  assert.equal(result.lastSchedule.operatorConflicts, 0, "un encime entre inmovibles no es conflicto del motor");
+  assert.equal(result.lastSchedule.lockedOverlaps, 1);
+  const overlapDiag = result.lastSchedule.diagnostics.filter((item) => item.code === "OPERATOR_OVERLAP_LOCKED");
+  assert.equal(overlapDiag.length, 1, "el encime se reporta una vez, como aviso");
+  assert.equal(overlapDiag[0].level, "WARN");
+  assert.equal(overlapDiag[0].overlapMinutes, 5);
+  assert.equal(overlapDiag[0].relatedOt, "4363");
+  assert.equal(overlapDiag[0].ot, "4661");
+  assert.ok(
+    !result.lastSchedule.diagnostics.some((item) => item.code === "OPERATOR_OVERLAP"),
+    "no debe quedar un OPERATOR_OVERLAP fatal",
+  );
+
+  const first = result.operations.find((item) => item.id === "op-4363");
+  const second = result.operations.find((item) => item.id === "op-4661");
+  assert.deepEqual([first.fechaInicio, first.horaInicio, first.horaFin], ["2026-12-14", "07:47", "08:45"]);
+  assert.deepEqual([second.fechaInicio, second.horaInicio, second.horaFin], ["2026-12-14", "08:40", "08:47"]);
+});
+
+test("RULE-OT-059: un encime que involucra una operacion movible sigue siendo conflicto fatal", () => {
+  const core = loadPlannerCore();
+  const operations = [
+    {
+      id: "fixed", ot: "4363", secuencia: 1, ct: "5464", descripcion: "REBABEO",
+      tipoInsercion: "OPERACION", estatus: "PLAN", planStatus: "PENDIENTE",
+      operador: "REBABEADOR EXT. 1", fechaInicio: "2026-12-14", horaInicio: "07:00",
+      fechaFin: "2026-12-14", horaFin: "09:00",
+    },
+    {
+      id: "movable", ot: "4661", secuencia: 1, ct: "5522", descripcion: "REBABEO",
+      tipoInsercion: "OPERACION", estatus: "PLAN", planStatus: "PENDIENTE",
+      operador: "REBABEADOR EXT. 1", fechaInicio: "2026-12-14", horaInicio: "08:00",
+      fechaFin: "2026-12-14", horaFin: "10:00",
+    },
+  ];
+
+  const bothLocked = core.operatorOverlapConflicts({ lockedOts: ["4363", "4661"], operations });
+  assert.equal(bothLocked.length, 1);
+  assert.equal(bothLocked[0].fixedPair, true, "las dos bloqueadas con programa completo son inmovibles");
+
+  const oneLocked = core.operatorOverlapConflicts({ lockedOts: ["4363"], operations });
+  assert.equal(oneLocked.length, 1);
+  assert.equal(oneLocked[0].fixedPair, false, "una movible encimada es defecto del motor");
+});
