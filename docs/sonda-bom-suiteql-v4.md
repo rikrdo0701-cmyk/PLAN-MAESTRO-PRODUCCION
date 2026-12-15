@@ -223,3 +223,41 @@ function ppSondaV4Filas_(sql, config, tope) {
   JavaScript, que es lo que va a hacer el lector.
 - **`nombresRepetidos`**: si hay nombres de BOM repetidos, la uniÃ³n por
   `bom.name` no es 1 a 1 y la cobertura de 2111 hay que mirarla por id.
+
+## Resultado medido (2026-12-15 04:08 UTC)
+
+Corrida real contra la cuenta. Lo que se puede afirmar y lo que no:
+
+| Dato | Valor | ¿Confiable? |
+|---|---|---|
+| BOM (`bom`) | 2123 | Sí: coincide con `COUNT(*)` de la v3 |
+| Revisiones (`bomrevision`) | **1448** | Sí, de la v3. La sonda leyó **2000 filas** por paginar sin `ORDER BY`: hay filas repetidas |
+| BOM con revisión | 803 distintos | Aproximado (la lectura trajo duplicados) |
+| BOM sin ninguna revisión | 392 | Aproximado por lo mismo |
+| Componentes (`bomrevisioncomponent`) | **2140** | Sí: el `GROUP BY` sumó exactamente el `COUNT(*)` de la v3 |
+| Revisiones con componentes | 1405 | Sí |
+| **Máximo de componentes por revisión** | **10** | **Sí: es la respuesta a la pregunta** |
+| Top 5 revisiones | 10, 9, 7, 7, 7 líneas | Sí |
+| BOM más grande (rev 678) | 10 líneas: una de 0.07083 y nueve de cantidad 1 | Sí |
+
+### La conclusión que importa
+
+**El BOM maestro de NetSuite está casi vacío**: 2140 líneas de componente para
+2123 BOM, un promedio de **1.5 líneas por revisión** y un máximo de **10**.
+
+Eso no describe un producto de planta. Y no es un dato aislado: el propio
+espejo lo confirma. Las OTs abiertas que hoy están en `materials` tienen **241
+líneas para 142 OTs** (1.7 por OT), y el reporte Faltantes ya explota ese mismo
+grafo. Las OTs no traen un BOM más rico que el maestro: en esta cuenta el BOM
+de cada OT es de una o dos líneas.
+
+Por eso **no se escribe el lector todavía**. Explotar este BOM daría un reporte
+de faltantes que subestima casi todo, y seria un reporte que se ve bien y miente.
+
+### Hallazgo técnico que sí sirve para el lector
+
+**Paginar con `offset` SI `ORDER BY` repite filas.** La lectura de `bom` trajo
+2123 filas pero solo ~1392 ids distintos, y la de `bomrevision` trajo 2000
+filas de 1448 reales. El lector del BOM tiene que paginar **con un `order`
+estable por id** (mismo motivo por el que `supabase-reader.readTableEntero`
+exige `order`). Queda anotado como regla al escribir el lector.
