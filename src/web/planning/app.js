@@ -11201,6 +11201,45 @@ function forecastEnsamblesParaAgregar() {
   return lista.sort(function (a, b) { return a.np.localeCompare(b.np, "es", { numeric: true }); });
 }
 
+/**
+ * Filtra los ensambles que se ofrecen al capturar, por codigo o descripcion.
+ * Se escribe en el campo y la lista se va reduciendo; lo que no salga de aqui
+ * no se puede capturar. Sin filtro se muestran los primeros 40.
+ */
+function forecastFiltrarEnsambles(lista, filtro) {
+  const buscado = String(filtro || "").trim().toUpperCase();
+  const filas = Array.isArray(lista) ? lista : [];
+  if (!buscado) return filas.slice(0, 40);
+  return filas.filter(function (fila) {
+    return String(fila.np || "").toUpperCase().indexOf(buscado) >= 0
+      || String(fila.descripcion || "").toUpperCase().indexOf(buscado) >= 0;
+  }).slice(0, 40);
+}
+
+/**
+ * Agrega un NP a la captura. Solo acepta ensambles activos del catalogo: si el
+ * codigo no esta en la lista, no se crea la fila y se avisa.
+ */
+function forecastAgregarNp(np) {
+  const codigo = String(np || "").trim().toUpperCase();
+  if (!codigo) return false;
+  const valido = forecastEnsamblesParaAgregar().some(function (fila) { return fila.np === codigo; });
+  if (!valido) {
+    showToast("Ese NP no esta en el catalogo de ensambles activos: no se puede capturar", 9000);
+    return false;
+  }
+  forecastCache.npActivo = codigo;
+  // El primer mes arranca en cero para que la fila exista desde ya; la cantidad
+  // se escribe en la celda.
+  forecastCache.cambios[codigo + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
+    np: codigo,
+    mes: forecastClaveMes(forecastCache.mesInicio),
+    cantidad: 0,
+  };
+  renderForecastPanel();
+  return true;
+}
+
 function forecastTieneBom(np) {
   for (let i = 0; i < forecastCache.bom.length; i++) {
     if (String(forecastCache.bom[i].np).toUpperCase() === np) return true;
@@ -11360,6 +11399,10 @@ function renderForecastAvisos() {
 }
 
 function renderForecastCaptura() {
+  // La lista de NP se cuelga del body (para que el scroll de la tabla no la
+  // recorte); si la tabla se repinta, la anterior se retira.
+  const panelViejo = document.getElementById("forecastNpSugerencias");
+  if (panelViejo) panelViejo.remove();
   const tabla = document.getElementById("forecastCaptura");
   if (!tabla || !forecastCache.mesInicio) return;
   const core = forecastModulo();
@@ -11402,20 +11445,16 @@ function renderForecastCaptura() {
     filas = '<tr><td colspan="' + (horizonte.length + 3) + '" class="report-empty-state">Sin NP todavia. Elige un ensamble abajo para capturarlo.</td></tr>';
   }
   const disponibles = forecastEnsamblesParaAgregar();
-  const opcionesNp = ['<option value="">Elige un NP...</option>'];
-  for (let i = 0; i < disponibles.length; i++) {
-    const opcion = disponibles[i];
-    opcionesNp.push('<option value="' + escapeHtml(opcion.np) + '">' + escapeHtml(opcion.np)
-      + (opcion.descripcion ? " - " + escapeHtml(opcion.descripcion) : "") + "</option>");
-  }
   const pistaAgregar = disponibles.length
-    ? "Solo ensambles activos del catalogo"
+    ? "Escribe el NP y elige de la lista: solo ensambles activos del catalogo"
     : (state.items || []).length
       ? "Todos los ensambles activos ya estan en la captura"
       : "El catalogo de articulos no esta cargado";
   const anchoAgregar = horizonte.length + 2;
-  filas += '<tr class="forecast-add"><td class="forecast-np"><select id="forecastNpNuevo" aria-label="NP a agregar"'
-    + (disponibles.length ? "" : " disabled") + ">" + opcionesNp.join("") + "</select></td>"
+  filas += '<tr class="forecast-add"><td class="forecast-np">'
+    + '<input id="forecastNpNuevo" type="text" placeholder="NP" aria-label="NP a agregar" autocomplete="off"'
+    + ' role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="forecastNpSugerencias"'
+    + (disponibles.length ? "" : " disabled") + " /></td>"
     + '<td colspan="' + anchoAgregar + '"><span class="forecast-hint">' + escapeHtml(pistaAgregar) + "</span></td></tr>";
 
   tabla.innerHTML = "<colgroup>" + new Array(horizonte.length + 3).fill("<col>").join("") + "</colgroup>"
@@ -11434,24 +11473,111 @@ function renderForecastCaptura() {
   });
   const agregarNp = document.getElementById("forecastNpNuevo");
   if (agregarNp) {
-    agregarNp.addEventListener("change", function () {
-      const np = String(agregarNp.value || "").trim().toUpperCase();
-      if (!np) return;
-      // Doble candado: el select solo trae ensambles activos, pero si el estado
-      // cambio entre el render y el clic, se rechaza igual. No hay NP libre.
-      const valido = forecastEnsamblesParaAgregar().some(function (fila) { return fila.np === np; });
-      if (!valido) {
-        agregarNp.value = "";
-        return showToast("Ese NP no es un ensamble activo del catalogo", 9000);
+    let panelNp = null;
+    let indiceActivo = -1;
+    let escuchando = false;
+
+    const alDesplazar = function (evento) {
+      if (panelNp && evento.target && panelNp.contains(evento.target)) return;
+      cerrar();
+    };
+    const enganchar = function () {
+      if (escuchando) return;
+      escuchando = true;
+      window.addEventListener("scroll", alDesplazar, true);
+      window.addEventListener("resize", alDesplazar);
+    };
+    const desenganchar = function () {
+      if (!escuchando) return;
+      escuchando = false;
+      window.removeEventListener("scroll", alDesplazar, true);
+      window.removeEventListener("resize", alDesplazar);
+    };
+    const cerrar = function () {
+      if (panelNp) panelNp.hidden = true;
+      agregarNp.setAttribute("aria-expanded", "false");
+      desenganchar();
+    };
+    const colocar = function () {
+      if (!panelNp) return;
+      const caja = agregarNp.getBoundingClientRect();
+      panelNp.style.left = Math.max(8, caja.left) + "px";
+      panelNp.style.top = caja.bottom + 2 + "px";
+      panelNp.style.minWidth = Math.max(260, caja.width) + "px";
+    };
+    const abrir = function () {
+      if (!disponibles.length) return;
+      if (!panelNp) {
+        panelNp = document.createElement("div");
+        panelNp.id = "forecastNpSugerencias";
+        panelNp.className = "forecast-np-sugerencias";
+        panelNp.setAttribute("role", "listbox");
+        panelNp.setAttribute("aria-label", "Ensambles disponibles");
+        // mousedown (no click) para que el blur del campo no se lleve la lista.
+        panelNp.addEventListener("mousedown", function (evento) {
+          const boton = evento.target && evento.target.closest ? evento.target.closest(".forecast-np-opcion") : null;
+          if (!boton) return;
+          evento.preventDefault();
+          forecastAgregarNp(boton.getAttribute("data-np"));
+        });
+        document.body.appendChild(panelNp);
       }
-      forecastCache.npActivo = np;
-      forecastCache.cambios[np + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
-        np: np,
-        mes: forecastClaveMes(forecastCache.mesInicio),
-        cantidad: 0,
-      };
-      renderForecastPanel();
+      const encontrados = forecastFiltrarEnsambles(disponibles, agregarNp.value);
+      indiceActivo = -1;
+      panelNp.innerHTML = encontrados.length
+        ? encontrados.map(function (fila) {
+          return '<button type="button" class="forecast-np-opcion" role="option" data-np="' + escapeHtml(fila.np) + '">'
+            + '<span class="forecast-np-codigo">' + escapeHtml(fila.np) + "</span>"
+            + (fila.descripcion ? '<span class="forecast-np-desc">' + escapeHtml(fila.descripcion) + "</span>" : "")
+            + "</button>";
+        }).join("")
+        : '<div class="forecast-np-vacio">Ningun ensamble activo coincide con "' + escapeHtml(String(agregarNp.value || "")) + '"</div>';
+      panelNp.hidden = false;
+      colocar();
+      agregarNp.setAttribute("aria-expanded", "true");
+      enganchar();
+    };
+    const moverActivo = function (paso) {
+      if (!panelNp || panelNp.hidden) return;
+      const botones = panelNp.querySelectorAll(".forecast-np-opcion");
+      if (!botones.length) return;
+      indiceActivo = (indiceActivo + paso + botones.length) % botones.length;
+      for (let i = 0; i < botones.length; i++) botones[i].classList.toggle("forecast-np-activo", i === indiceActivo);
+      botones[indiceActivo].scrollIntoView({ block: "nearest" });
+    };
+    const opcionElegida = function () {
+      if (!panelNp || panelNp.hidden) return "";
+      const botones = panelNp.querySelectorAll(".forecast-np-opcion");
+      return indiceActivo >= 0 && botones[indiceActivo] ? botones[indiceActivo].getAttribute("data-np") : "";
+    };
+
+    agregarNp.addEventListener("input", abrir);
+    agregarNp.addEventListener("focus", abrir);
+    agregarNp.addEventListener("keydown", function (evento) {
+      if (evento.key === "Escape") { cerrar(); return; }
+      if (evento.key === "ArrowDown") {
+        evento.preventDefault();
+        if (!panelNp || panelNp.hidden) abrir();
+        else moverActivo(1);
+        return;
+      }
+      if (evento.key === "ArrowUp") { evento.preventDefault(); moverActivo(-1); return; }
+      if (evento.key !== "Enter") return;
+      evento.preventDefault();
+      const elegido = opcionElegida();
+      if (elegido) return void forecastAgregarNp(elegido);
+      const escrito = String(agregarNp.value || "").trim().toUpperCase();
+      // Enter con el codigo completo tambien sirve, pero solo si es un ensamble
+      // del catalogo: lo que no esta en la lista no se captura.
+      const exacto = disponibles.filter(function (fila) { return fila.np === escrito; })[0];
+      if (exacto) return void forecastAgregarNp(exacto.np);
+      const visibles = panelNp && !panelNp.hidden ? panelNp.querySelectorAll(".forecast-np-opcion") : [];
+      if (visibles.length === 1) return void forecastAgregarNp(visibles[0].getAttribute("data-np"));
+      showToast(escrito
+        ? "Elige el NP de la lista: no se puede capturar un NP que no existe en el catalogo"
+        : "Escribe el NP y elige de la lista", 9000);
     });
+    agregarNp.addEventListener("blur", function () { window.setTimeout(cerrar, 120); });
   }
 }
 

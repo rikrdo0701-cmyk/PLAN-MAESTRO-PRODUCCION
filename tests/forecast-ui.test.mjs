@@ -47,14 +47,17 @@ test("la pestana lee Supabase al abrirse y no en cada clic", () => {
   assert.match(app, /if \(forecastCache\.cargado && !forzar\)/);
 });
 
-test("el NP se elige de una lista de ensambles activos y no se puede escribir libre", () => {
-  // Decision del usuario 2026-12-15: solo NP existentes (ensambles activos).
+test("el NP se escribe y se elige de una lista filtrada de ensambles activos", () => {
+  // Decision del usuario 2026-12-15: se escribe en el campo, aparece la lista
+  // filtrada y se elige; si el NP no esta en la lista, no se puede capturar.
   assert.match(app, /function forecastEnsamblesParaAgregar\(\) \{/);
   assert.match(app, /item\.isAssembly === true \|\| String\(item\.type \|\| ""\)\.toUpperCase\(\) === "ASSEMBLY"/);
   assert.match(app, /if \(!esEnsamble \|\| item\.inactive\) continue;/);
-  assert.match(app, /<select id="forecastNpNuevo"/);
-  assert.doesNotMatch(app, /<input id="forecastNpNuevo"/);
-  assert.match(app, /agregarNp\.addEventListener\("change"/);
+  assert.match(app, /<input id="forecastNpNuevo"[^>]*role="combobox"/);
+  assert.doesNotMatch(app, /<select id="forecastNpNuevo"/);
+  assert.match(app, /function forecastFiltrarEnsambles\(lista, filtro\)/);
+  assert.match(app, /document\.body\.appendChild\(panelNp\)/);
+  assert.match(app, /function forecastAgregarNp\(np\)/);
   // El NP recien agregado no tiene cantidad > 0: la fila tiene que salir de los
   // cambios, o no se puede escribir la primera cantidad.
   assert.match(app, /function forecastNpsDeCaptura\(\)[\s\S]*Object\.keys\(forecastCache\.cambios\)\.forEach/);
@@ -75,6 +78,21 @@ test("el NP se elige de una lista de ensambles activos y no se puede escribir li
     },
   });
   assert.equal(helper().map((fila) => fila.np).join(","), "NP2");
+
+  // Prueba real del filtro de la lista desplegable.
+  const bloqueFiltro = app.match(/function forecastFiltrarEnsambles\(lista, filtro\) \{[\s\S]*?\n\}/);
+  assert.ok(bloqueFiltro, "no se encontro forecastFiltrarEnsambles en app.js");
+  const filtrar = vm.runInNewContext(bloqueFiltro[0] + "\nforecastFiltrarEnsambles;", {});
+  const catalogo = [
+    { np: "MM-1001", descripcion: "Banda transportadora" },
+    { np: "MM-1002", descripcion: "Banda de salida" },
+    { np: "MM-2000", descripcion: "Rodillo" },
+  ];
+  assert.deepEqual(filtrar(catalogo, "100").map((f) => f.np), ["MM-1001", "MM-1002"]);
+  assert.deepEqual(filtrar(catalogo, "rodillo").map((f) => f.np), ["MM-2000"]);
+  assert.deepEqual(filtrar(catalogo, "mm-2000").map((f) => f.np), ["MM-2000"]);
+  assert.deepEqual(filtrar(catalogo, "no-existe"), []);
+  assert.equal(filtrar(catalogo, "").length, 3);
 });
 
 test("el mes inicial vuelve a la pagina como texto aaaa-mm-01, no como Date", () => {

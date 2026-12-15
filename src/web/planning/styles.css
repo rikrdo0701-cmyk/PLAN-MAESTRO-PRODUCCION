@@ -2423,8 +2423,40 @@ tr:last-child td { border-bottom: 0; }
 .forecast-capture-table input.forecast-cell:hover { border-color: var(--line); }
 .forecast-capture-table input.forecast-cell:focus { border-color: var(--teal); background: var(--surface); outline: none; }
 .forecast-capture-table input.forecast-cell.forecast-dirty { background: var(--blue-soft); }
-.forecast-capture-table tr.forecast-add select { max-width: 260px; font: inherit; }
+.forecast-capture-table tr.forecast-add input { width: 150px; font: inherit; }
 .forecast-capture-table .forecast-hint { color: var(--muted); font-size: 10px; }
+/* La lista de NP se cuelga del body con posicion fija: asi el scroll de la
+   tabla (max-height) no la recorta. */
+.forecast-np-sugerencias {
+  position: fixed;
+  z-index: 80;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  padding: 2px;
+  text-align: left;
+}
+.forecast-np-sugerencias .forecast-np-opcion {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.forecast-np-sugerencias .forecast-np-opcion:hover,
+.forecast-np-sugerencias .forecast-np-opcion.forecast-np-activo { background: var(--blue-soft); }
+.forecast-np-sugerencias .forecast-np-codigo { font-weight: 650; }
+.forecast-np-sugerencias .forecast-np-desc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forecast-np-sugerencias .forecast-np-vacio { padding: 6px 8px; color: var(--muted); font-size: 11px; }
 .forecast-capture-table tr.forecast-sin-bom td.forecast-np::after { content: " sin BOM"; color: var(--amber); font-size: 9px; font-weight: 500; }
 .forecast-bom-toolbar, .forecast-report-toolbar { margin-top: 14px; }
 .forecast-bom-toolbar .report-actions { flex-wrap: wrap; }
