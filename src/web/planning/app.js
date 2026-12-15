@@ -11085,7 +11085,19 @@ function forecastMensaje(texto, tono) {
 function forecastMesInicioDe(forecast) {
   const core = forecastModulo();
   const valor = String((forecast && (forecast.mesInicio || forecast.mes_inicio)) || "").trim();
-  if (core && typeof core.normalizarMesInicio === "function") return core.normalizarMesInicio(valor) || "";
+  if (core && typeof core.normalizarMesInicio === "function") {
+    const normalizado = core.normalizarMesInicio(valor);
+    if (!normalizado) return "";
+    // `normalizarMesInicio` devuelve un Date para que `construirHorizonte` lo use.
+    // La pagina, el escritor y el input type=month trabajan con texto "aaaa-mm-01":
+    // si el Date se colara, `mesDiaUno` lo rechaza y el forecast no se guarda.
+    // Se reconoce tambien cruzando realms (Object.prototype.toString), porque el
+    // motor puede venir de otro contexto y `instanceof` falla sin motivo.
+    const esFecha = normalizado instanceof Date || Object.prototype.toString.call(normalizado) === "[object Date]";
+    return esFecha
+      ? normalizado.toISOString().slice(0, 10)
+      : String(normalizado).slice(0, 10);
+  }
   const coincidencia = /^(\d{4})-(\d{2})/.exec(valor);
   return coincidencia ? coincidencia[1] + "-" + coincidencia[2] + "-01" : "";
 }
@@ -11147,6 +11159,13 @@ function forecastNpsDeCaptura() {
   }
   const lineas = forecastLineasEnMemoria();
   for (let i = 0; i < lineas.length; i++) agregar(lineas[i].np);
+  // Un NP recien agregado todavia no tiene cantidad (> 0), asi que no esta en
+  // `lineas`. Se toma de los cambios para que la fila aparezca al elegirlo y se
+  // pueda escribir la primera cantidad.
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    if (cambio && cambio.np) agregar(cambio.np);
+  });
   for (let i = 0; i < forecastCache.bom.length; i++) agregar(forecastCache.bom[i].np);
   return orden.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
 }
@@ -11157,6 +11176,29 @@ function forecastDescripcionDe(np) {
     if (String(items[i].code || "").toUpperCase() === np) return String(items[i].description || "");
   }
   return "";
+}
+
+/**
+ * Ensambles ACTIVOS del catalogo que todavia no estan en la cuadricula. Es la
+ * unica fuente para agregar un NP: si no esta aqui, no se puede capturar. Los
+ * NP que ya tienen cantidades o BOM se conservan aunque el catalogo cambie.
+ */
+function forecastEnsamblesParaAgregar() {
+  const yaEstan = new Set(forecastNpsDeCaptura());
+  const vistos = new Set();
+  const lista = [];
+  const items = state.items || [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item) continue;
+    const np = String(item.code || "").trim().toUpperCase();
+    if (!np || vistos.has(np) || yaEstan.has(np)) continue;
+    const esEnsamble = item.isAssembly === true || String(item.type || "").toUpperCase() === "ASSEMBLY";
+    if (!esEnsamble || item.inactive) continue;
+    vistos.add(np);
+    lista.push({ np: np, descripcion: String(item.description || "").trim() });
+  }
+  return lista.sort(function (a, b) { return a.np.localeCompare(b.np, "es", { numeric: true }); });
 }
 
 function forecastTieneBom(np) {
@@ -11357,12 +11399,24 @@ function renderForecastCaptura() {
     filas += "<tr" + sinBom + ">" + celdas.join("") + "</tr>";
   }
   if (!filas) {
-    filas = '<tr><td colspan="' + (horizonte.length + 3) + '" class="report-empty-state">Sin NP todavia. Escribe uno abajo y pulsa Agregar NP.</td></tr>';
+    filas = '<tr><td colspan="' + (horizonte.length + 3) + '" class="report-empty-state">Sin NP todavia. Elige un ensamble abajo para capturarlo.</td></tr>';
   }
+  const disponibles = forecastEnsamblesParaAgregar();
+  const opcionesNp = ['<option value="">Elige un NP...</option>'];
+  for (let i = 0; i < disponibles.length; i++) {
+    const opcion = disponibles[i];
+    opcionesNp.push('<option value="' + escapeHtml(opcion.np) + '">' + escapeHtml(opcion.np)
+      + (opcion.descripcion ? " - " + escapeHtml(opcion.descripcion) : "") + "</option>");
+  }
+  const pistaAgregar = disponibles.length
+    ? "Solo ensambles activos del catalogo"
+    : (state.items || []).length
+      ? "Todos los ensambles activos ya estan en la captura"
+      : "El catalogo de articulos no esta cargado";
   const anchoAgregar = horizonte.length + 2;
-  filas += '<tr class="forecast-add"><td class="forecast-np"><input id="forecastNpNuevo" type="text" placeholder="NP" aria-label="NP a agregar" style="width:110px" /></td>'
-    + '<td colspan="' + anchoAgregar + '"><button id="forecastNpAgregarBtn" class="button small secondary" type="button">Agregar NP</button>'
-    + ' <span class="forecast-hint">El NP agregado se puede capturar aunque no tenga BOM</span></td></tr>';
+  filas += '<tr class="forecast-add"><td class="forecast-np"><select id="forecastNpNuevo" aria-label="NP a agregar"'
+    + (disponibles.length ? "" : " disabled") + ">" + opcionesNp.join("") + "</select></td>"
+    + '<td colspan="' + anchoAgregar + '"><span class="forecast-hint">' + escapeHtml(pistaAgregar) + "</span></td></tr>";
 
   tabla.innerHTML = "<colgroup>" + new Array(horizonte.length + 3).fill("<col>").join("") + "</colgroup>"
     + "<thead><tr>" + cabecera.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
@@ -11378,12 +11432,18 @@ function renderForecastCaptura() {
       renderForecastPanel();
     });
   });
-  const agregarNp = document.getElementById("forecastNpAgregarBtn");
+  const agregarNp = document.getElementById("forecastNpNuevo");
   if (agregarNp) {
-    agregarNp.addEventListener("click", function () {
-      const entrada = document.getElementById("forecastNpNuevo");
-      const np = String((entrada && entrada.value) || "").trim().toUpperCase();
-      if (!np) return showToast("Escribe el NP que quieres capturar");
+    agregarNp.addEventListener("change", function () {
+      const np = String(agregarNp.value || "").trim().toUpperCase();
+      if (!np) return;
+      // Doble candado: el select solo trae ensambles activos, pero si el estado
+      // cambio entre el render y el clic, se rechaza igual. No hay NP libre.
+      const valido = forecastEnsamblesParaAgregar().some(function (fila) { return fila.np === np; });
+      if (!valido) {
+        agregarNp.value = "";
+        return showToast("Ese NP no es un ensamble activo del catalogo", 9000);
+      }
       forecastCache.npActivo = np;
       forecastCache.cambios[np + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
         np: np,

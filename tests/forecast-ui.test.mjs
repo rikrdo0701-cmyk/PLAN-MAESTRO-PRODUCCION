@@ -17,11 +17,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import vm from "node:vm";
 
 const template = await readFile(path.resolve("src/web/planning/index.template.html"), "utf8");
 const app = await readFile(path.resolve("src/web/planning/app.js"), "utf8");
 const estilos = await readFile(path.resolve("src/web/planning/styles.css"), "utf8");
 const build = await readFile(path.resolve("scripts/build-appscript.mjs"), "utf8");
+const coreFuente = await readFile(path.resolve("src/web/planning/forecast-core.js"), "utf8");
 
 test("el template trae la pestana Forecast con captura, BOM y reporte", () => {
   assert.match(template, /data-tab="forecast"[^>]*>Forecast</);
@@ -43,6 +45,56 @@ test("el horizonte ofrece 12 meses y deja llegar a 24", () => {
 test("la pestana lee Supabase al abrirse y no en cada clic", () => {
   assert.match(app, /if \(tab === "forecast"\) cargarForecast\(false\)/);
   assert.match(app, /if \(forecastCache\.cargado && !forzar\)/);
+});
+
+test("el NP se elige de una lista de ensambles activos y no se puede escribir libre", () => {
+  // Decision del usuario 2026-12-15: solo NP existentes (ensambles activos).
+  assert.match(app, /function forecastEnsamblesParaAgregar\(\) \{/);
+  assert.match(app, /item\.isAssembly === true \|\| String\(item\.type \|\| ""\)\.toUpperCase\(\) === "ASSEMBLY"/);
+  assert.match(app, /if \(!esEnsamble \|\| item\.inactive\) continue;/);
+  assert.match(app, /<select id="forecastNpNuevo"/);
+  assert.doesNotMatch(app, /<input id="forecastNpNuevo"/);
+  assert.match(app, /agregarNp\.addEventListener\("change"/);
+  // El NP recien agregado no tiene cantidad > 0: la fila tiene que salir de los
+  // cambios, o no se puede escribir la primera cantidad.
+  assert.match(app, /function forecastNpsDeCaptura\(\)[\s\S]*Object\.keys\(forecastCache\.cambios\)\.forEach/);
+
+  // Prueba real del filtro: solo ensambles activos y que no esten ya capturados.
+  const bloque = app.match(/function forecastEnsamblesParaAgregar\(\) \{[\s\S]*?\n\}/);
+  assert.ok(bloque, "no se encontro forecastEnsamblesParaAgregar en app.js");
+  const helper = vm.runInNewContext(bloque[0] + "\nforecastEnsamblesParaAgregar;", {
+    forecastNpsDeCaptura: () => ["NP1"],
+    state: {
+      items: [
+        { code: "NP1", isAssembly: true, inactive: false, description: "ya capturado" },
+        { code: "NP2", type: "Assembly", inactive: false, description: "disponible" },
+        { code: "np2", isAssembly: true, inactive: false, description: "duplicado" },
+        { code: "NP3", isAssembly: true, inactive: true, description: "inactivo" },
+        { code: "NP4", type: "InvtPart", isAssembly: false, inactive: false, description: "comprado" },
+      ],
+    },
+  });
+  assert.equal(helper().map((fila) => fila.np).join(","), "NP2");
+});
+
+test("el mes inicial vuelve a la pagina como texto aaaa-mm-01, no como Date", () => {
+  // MEDIDO 2026-12-15: normalizarMesInicio devuelve un Date; si se colaba, el
+  // escritor lo rechazaba ("el mes inicial ... aaaa-mm") y no se guardaba nada.
+  assert.match(app, /const normalizado = core\.normalizarMesInicio\(valor\);/);
+  assert.match(app, /normalizado instanceof Date/);
+  assert.match(app, /normalizado\.toISOString\(\)\.slice\(0, 10\)/);
+
+  // Prueba real del helper, aislado con el motor: "2026-12" tiene que salir
+  // como texto "2026-12-01", nunca como Date.
+  const contextoCore = { globalThis: {} };
+  vm.runInNewContext(coreFuente, contextoCore, { filename: "forecast-core.js" });
+  const core = contextoCore.globalThis.ForecastCore;
+  const bloque = app.match(/function forecastMesInicioDe\(forecast\) \{[\s\S]*?\n\}/);
+  assert.ok(bloque, "no se encontro forecastMesInicioDe en app.js");
+  const helper = vm.runInNewContext(bloque[0] + "\nforecastMesInicioDe;", { forecastModulo: () => core });
+  assert.equal(helper({ mesInicio: "2026-12" }), "2026-12-01");
+  assert.equal(helper({ mesInicio: "2026-12-15" }), "2026-12-01");
+  assert.equal(helper({}), "");
 });
 
 test("la captura guarda SOLO las celdas cambiadas", () => {

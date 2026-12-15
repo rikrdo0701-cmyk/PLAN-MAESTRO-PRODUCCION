@@ -2423,6 +2423,8 @@ tr:last-child td { border-bottom: 0; }
 .forecast-capture-table input.forecast-cell:hover { border-color: var(--line); }
 .forecast-capture-table input.forecast-cell:focus { border-color: var(--teal); background: var(--surface); outline: none; }
 .forecast-capture-table input.forecast-cell.forecast-dirty { background: var(--blue-soft); }
+.forecast-capture-table tr.forecast-add select { max-width: 260px; font: inherit; }
+.forecast-capture-table .forecast-hint { color: var(--muted); font-size: 10px; }
 .forecast-capture-table tr.forecast-sin-bom td.forecast-np::after { content: " sin BOM"; color: var(--amber); font-size: 9px; font-weight: 500; }
 .forecast-bom-toolbar, .forecast-report-toolbar { margin-top: 14px; }
 .forecast-bom-toolbar .report-actions { flex-wrap: wrap; }
