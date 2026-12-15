@@ -93,14 +93,16 @@ test("RLS encendido en las cuatro y ninguna politica para anon", () => {
   }
 });
 
-test("un solo escritor por tabla: el BOM es de Apps Script y no tiene policy de escritura", () => {
+test("un solo escritor por tabla: el BOM lo escribe la pagina desde 2026-12-15", () => {
   const todas = politicas();
   const delBom = todas.filter((p) => p.tabla === "forecast_bom" || p.tabla === "forecast_bom_estado");
   assert.ok(delBom.length >= 2, "faltan las policies de lectura del BOM");
+  // El DDL original dejaba el BOM en manos de Apps Script (solo select). La
+  // migracion del 2026-12-15 le da la escritura a la pagina, porque el maestro
+  // de NetSuite esta casi vacio: ver forecast-bom-editable y su prueba.
   for (const p of delBom) {
-    assert.equal(p.cmd, "select", p.tabla + " no puede tener policy de " + p.cmd + ": la escribe solo Apps Script");
+    assert.equal(p.cmd, "select", p.tabla + " solo puede tener select en este archivo");
   }
-  // Y la pagina SI escribe su mitad.
   const deForecasts = todas.filter((p) => p.tabla === "forecasts" || p.tabla === "forecast_lineas");
   assert.ok(deForecasts.some((p) => p.cmd === "all" || p.cmd === "insert"), "la pagina tiene que poder escribir sus tablas");
 });
@@ -119,6 +121,10 @@ test("borrar un forecast se lleva sus lineas (on delete cascade)", () => {
   assert.match(cuerpoTabla("forecast_lineas"), /unique \(forecast_id, np, mes\)/);
 });
 
-test("la whitelist del espejo trae las dos tablas del BOM", () => {
+test("la whitelist del espejo trae las dos tablas del BOM y la migracion las saca", async () => {
   assert.match(sql, /insert into public\.ingesta_mirror_whitelist[\s\S]*'forecast_bom'[\s\S]*'forecast_bom_estado'/);
+  // 2026-12-15: el BOM deja de ser espejo. Si siguiera en la whitelist, la
+  // siguiente sincronizacion de NetSuite borraria lo que capturo la planta.
+  const migracion = await readFile(path.resolve("docs/schema-forecast-bom-editable.sql"), "utf8");
+  assert.match(migracion, /delete from public\.ingesta_mirror_whitelist[\s\S]*where tabla in \('forecast_bom', 'forecast_bom_estado'\)/);
 });

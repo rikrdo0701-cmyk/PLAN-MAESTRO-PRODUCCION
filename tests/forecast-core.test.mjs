@@ -379,3 +379,91 @@ test("hojasDelReporte devuelve las tres, en orden, y con el mismo horizonte", ()
     assert.ok(Array.isArray(hoja.rows), hoja.nombre + " sin filas");
   }
 });
+
+// ---------------------------------------------------------------------------
+// SEMBRAR EL BOM DESDE EL HISTORICO DE OTs
+// ---------------------------------------------------------------------------
+// Decision del usuario 2026-12-15: el BOM maestro de NetSuite esta casi vacio
+// (2140 lineas / 2123 BOM, maximo 10), asi que `forecast_bom` pasa a ser un BOM
+// propio y se siembra con lo que las OTs ya consumieron.
+
+const OT = (ot, item, quantity) => ({ ot: ot, item: item, quantity: quantity, builtQuantity: 0 });
+const MAT = (ot, assembly, component, required, unit) => ({
+  ot: ot, assembly: assembly, component: component, required: required, unit: unit || "",
+});
+
+test("siembra: la cantidad es requerido entre las piezas de la OT", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("100", "NP1", 20)],
+    materiales: [MAT("100", "NP1", "MAT", 2.54, "KG")],
+  }));
+  assert.equal(s.filas.length, 1);
+  cerca(s.filas[0].cantidad, 0.127, "2.54 entre 20 piezas");
+  assert.equal(s.filas[0].origen, "historico");
+  assert.equal(s.filas[0].unidad, "KG");
+  assert.equal(s.filas[0].ots, 1);
+});
+
+test("siembra: con varias OTs se queda con el MAXIMO observado, no con el promedio", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("1", "NP1", 10), OT("2", "NP1", 10), OT("3", "NP1", 10)],
+    materiales: [
+      MAT("1", "NP1", "MAT", 10),
+      MAT("2", "NP1", "MAT", 12),
+      MAT("3", "NP1", "MAT", 11),
+    ],
+  }));
+  const fila = s.filas.find((f) => f.componente === "MAT");
+  cerca(fila.cantidad, 1.2, "el maximo: 12 entre 10");
+  cerca(fila.promedio, 1.1, "el promedio se guarda como referencia");
+  assert.equal(fila.muestras, 3);
+  assert.equal(fila.ots, 3);
+});
+
+test("siembra: una OT sin piezas no inventa el divisor, avisa y la salta", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("9", "NP1", 0)],
+    materiales: [MAT("9", "NP1", "MAT", 5)],
+  }));
+  assert.equal(s.filas.length, 0);
+  assert.ok(s.avisos.some((a) => a.tipo === "ot_sin_piezas"), "tiene que avisar");
+  assert.ok(s.avisos.some((a) => a.tipo === "sin_historico"), "sin filas avisa que el BOM quedaria vacio");
+});
+
+test("siembra: descarta el componente de costo, IVA/flete/servicio y la auto-referencia", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("5", "NP1", 10)],
+    materiales: [
+      MAT("5", "NP1", "COSTO 0 MANUFACTURA", 10),
+      MAT("5", "NP1", "IVA 16 %", 10),
+      MAT("5", "NP1", "FLETE", 10),
+      MAT("5", "NP1", "NP1", 10),
+      MAT("5", "NP1", "MAT", 10),
+    ],
+  }));
+  assert.deepEqual(s.filas.map((f) => f.componente), ["MAT"]);
+});
+
+test("siembra: el mismo componente en dos NPs son dos filas del BOM", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("1", "NP1", 10), OT("2", "NP2", 10)],
+    materiales: [MAT("1", "NP1", "MAT", 20), MAT("2", "NP2", "MAT", 5)],
+  }));
+  assert.equal(s.filas.length, 2);
+  assert.equal(s.nps, 2);
+  cerca(s.filas[0].cantidad, 2);
+  cerca(s.filas[1].cantidad, 0.5);
+});
+
+test("siembra: el BOM sembrado explota en el motor sin tocar nada", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("1", "NP1", 10)],
+    materiales: [MAT("1", "NP1", "MAT", 2, "KG")],
+  }));
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 100 }] },
+    bom: s.filas,
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+  });
+  cerca(fila(rep, "MAT").necesidad[0], 20, "100 piezas por 0.2 kg");
+});

@@ -1922,7 +1922,7 @@
 
   async function readForecastBom() {
     const filas = await readTableEntero("forecast_bom", {
-      select: "np,componente,cantidad,unidad,componente_es_ensamble,revision",
+      select: "np,componente,cantidad,unidad,componente_es_ensamble,revision,origen",
       order: FORECAST_BOM_ORDEN,
     });
     return mapForecastBom(filas);
@@ -1939,6 +1939,9 @@
         unidad: String(row.unidad == null ? "" : row.unidad).trim(),
         componente_es_ensamble: row.componente_es_ensamble === true,
         revision: String(row.revision == null ? "" : row.revision).trim(),
+        // De donde salio la linea: historico, manual o netsuite. La pantalla lo
+        // muestra y la siembra lo usa para no pisar lo manual.
+        origen: String(row.origen == null ? "" : row.origen).trim(),
       };
     });
   }

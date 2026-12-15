@@ -1688,6 +1688,211 @@
   }
 
   // ---------------------------------------------------------------------------
+  // EL BOM DEL FORECAST (forecast_bom), que desde 2026-12-15 es PROPIO
+  // ---------------------------------------------------------------------------
+  // Ya no es espejo de NetSuite: la cuenta tiene 2140 lineas de componente para
+  // 2123 BOM (maximo 10, promedio 1.5), asi que el maestro del ERP no describe
+  // el producto. El BOM se siembra del historico de OTs y se edita aqui.
+  //
+  // UN SOLO ESCRITOR: la pagina. `forecast_bom` salio de la whitelist del espejo
+  // (docs/schema-forecast-bom-editable.sql), porque el RPC reemplaza la tabla
+  // COMPLETA y habria borrado lo que capturo la planta.
+  //
+  // LA SIEMBRA NO PISA LO MANUAL. Ese es el contrato de `sembrarBom`: quien
+  // llama pasa las claves que ya son manuales y esas no se tocan. La base no
+  // puede expresar "upsert salvo estas filas", asi que la decision viaja desde
+  // la pantalla, que es la que acaba de leer el BOM.
+  const BOM_LOTE = 500;
+
+  /** El correo de la sesion, o "" si no se puede leer. Nunca inventa un nombre. */
+  function correoDeSesion() {
+    try {
+      const auth = root.PPSupabaseAuth;
+      if (auth && typeof auth.correoSesion === "function") return texto(auth.correoSesion());
+    } catch (error) {
+      // Sin correo la fila se guarda igual: es una marca de quien edito, no un
+      // requisito para escribir.
+    }
+    return "";
+  }
+
+  /** Alta o cambio de UNA linea del BOM. Siempre queda como manual. */
+  async function guardarBomLinea(linea) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", fila: null };
+    const np = texto(linea && linea.np).toUpperCase();
+    const componente = texto(linea && linea.componente).toUpperCase();
+    if (!np || !componente) return sinEscribir(informe, t0, "la linea del BOM necesita NP y componente");
+    if (np === componente) return sinEscribir(informe, t0, "un NP no puede contenerse a si mismo");
+    const cantidad = Number(linea && linea.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad < 0) {
+      return sinEscribir(informe, t0, "la cantidad por pieza tiene que ser un numero mayor o igual a 0");
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const fila = {
+      np: np,
+      componente: componente,
+      cantidad: cantidad,
+      unidad: texto(linea && linea.unidad),
+      origen: "manual",
+      actualizado_en: new Date().toISOString(),
+      actualizado_por: correoDeSesion(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "forecast_bom", {
+        cuerpo: fila,
+        onConflict: "np,componente",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 1, error: null };
+      informe.fila = fila;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, error: crudo };
+      if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(crudo)) {
+        informe.avisos.push(
+          "a forecast_bom le falta la clave (np, componente). Es un cambio de schema: "
+          + "aplica docs/schema-forecast.sql"
+        );
+      }
+      if (/forecast_bom_origen_valido/i.test(crudo)) {
+        informe.avisos.push(
+          "la columna origen de forecast_bom no acepta 'manual': aplica docs/schema-forecast-bom-editable.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra una linea del BOM. Se lleva la fila; el NP se queda sin ese componente. */
+  async function borrarBomLinea(np, componente) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", borradas: 0 };
+    const codigoNp = texto(np).toUpperCase();
+    const codigoComponente = texto(componente).toUpperCase();
+    if (!codigoNp || !codigoComponente) return sinEscribir(informe, t0, "faltan el NP y el componente de la linea a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecast_bom", {
+        condicion: "np=eq." + encodeURIComponent(codigoNp) + "&componente=eq." + encodeURIComponent(codigoComponente),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * SIEMBRA el BOM con lo que devuelve ForecastCore.sembrarBomDesdeOrdenes.
+   *
+   * `opciones.clavesManuales` son las claves "NP|COMPONENTE" que ya existen con
+   * origen manual: no se tocan. `opciones.avisos` es lo que el motor aviso al
+   * sembrar (OTs sin piezas, historico vacio) y se guarda tal cual en
+   * forecast_bom_estado para que la pantalla pueda explicar un BOM incompleto.
+   *
+   * Si no queda ninguna fila que escribir NO se llama al estado con 0 filas:
+   * un estado que dice "sembrado, 0 filas" se lee como "el BOM esta vacio a
+   * proposito", y no es lo mismo que "no habia de donde sembrar".
+   */
+  async function sembrarBom(lineas, opciones) {
+    const t0 = Date.now();
+    const opts = opciones || {};
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", escritas: 0, respetadas: 0, estado: false };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const manuales = new Set((opts.clavesManuales || []).map(function (clave) { return texto(clave).toUpperCase(); }));
+    const ahora = new Date().toISOString();
+    const correo = correoDeSesion();
+    const subir = [];
+    const lista = lineas || [];
+    for (let i = 0; i < lista.length; i++) {
+      const linea = lista[i];
+      if (!linea) continue;
+      const np = texto(linea.np).toUpperCase();
+      const componente = texto(linea.componente).toUpperCase();
+      if (!np || !componente || np === componente) continue;
+      const cantidad = Number(linea.cantidad);
+      if (!Number.isFinite(cantidad) || !(cantidad > 0)) continue;
+      if (manuales.has(np + "|" + componente)) { informe.respetadas += 1; continue; }
+      subir.push({
+        np: np,
+        componente: componente,
+        cantidad: cantidad,
+        unidad: texto(linea.unidad),
+        origen: "historico",
+        actualizado_en: ahora,
+        actualizado_por: null,
+      });
+    }
+
+    if (!subir.length) {
+      informe.tablas.forecast_bom = { insertadas: 0, error: null };
+      informe.avisos.push(
+        informe.respetadas
+          ? "No habia lineas nuevas que sembrar: las " + informe.respetadas + " del historico ya estan capturadas a mano."
+          : "No habia nada que sembrar. El estado del BOM no se toco."
+      );
+      return cerrar(informe, t0);
+    }
+
+    let error = null;
+    for (let desde = 0; desde < subir.length; desde += BOM_LOTE) {
+      const lote = subir.slice(desde, desde + BOM_LOTE);
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom", {
+          cuerpo: lote,
+          onConflict: "np,componente",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.escritas += lote.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_bom le falta la clave (np, componente): aplica docs/schema-forecast.sql"
+          );
+        }
+        break;
+      }
+    }
+    informe.tablas.forecast_bom = { insertadas: informe.escritas, error: error };
+
+    if (!error) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom_estado", {
+          cuerpo: {
+            id: "unico",
+            sincronizado_en: ahora,
+            filas: informe.escritas,
+            avisos: opts.avisos || [],
+            actualizado_por: correo,
+          },
+          onConflict: "id",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.tablas.forecast_bom_estado = { insertadas: 1, error: null };
+        informe.estado = true;
+      } catch (fallo) {
+        informe.tablas.forecast_bom_estado = {
+          insertadas: 0,
+          error: sano((fallo && fallo.message) || fallo, sesion.ctx.secretos),
+        };
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  // ---------------------------------------------------------------------------
   //
   // EL HISTORIAL DE IMPRESIONES. Es OTRA tabla (`inspection_history`,
   // docs/schema-inspection-history.sql) y otro escritor, y NO se mezcla con el de
@@ -3259,6 +3464,11 @@
     borrarForecast: borrarForecast,
     guardarLineasForecast: guardarLineasForecast,
     mesDiaUno: mesDiaUno,
+    // El BOM del forecast, que desde 2026-12-15 es PROPIO y no espejo: lo
+    // siembra el historico de OTs y lo edita la planta. Un solo escritor.
+    guardarBomLinea: guardarBomLinea,
+    borrarBomLinea: borrarBomLinea,
+    sembrarBom: sembrarBom,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace

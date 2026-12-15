@@ -469,6 +469,126 @@
   }
 
   // ===========================================================================
+  // SEMBRAR EL BOM DESDE EL HISTORICO DE OTs
+  // ===========================================================================
+  // DECISION DEL USUARIO 2026-12-15, despues de medir el BOM de NetSuite: el
+  // maestro de la cuenta esta casi vacio (2140 lineas para 2123 BOM, maximo 10
+  // y promedio 1.5 por revision). Un reporte que explote ese BOM se ve bien y
+  // subestima casi todo. Entonces `forecast_bom` deja de ser espejo y pasa a ser
+  // un BOM PROPIO, editable, que se siembra con lo que las OTs ya consumieron.
+  //
+  // LA CUENTA, y por que es esta:
+  //
+  //   porPieza(OT) = requerido / piezas de la OT
+  //
+  //   - `requerido` es lo que la OT dice que necesita (`materials.required`), y
+  //     `piezas` es `work_orders.quantity`: lo que la OT pide fabricar, no lo ya
+  //     ensamblado. La linea de material se calcula sobre la OT completa.
+  //   - Se toman TODAS las OTs del NP, no solo las abiertas: el historico es la
+  //     unica fuente y las cerradas son las que mas ensenaron.
+  //   - Si varias OTs del mismo NP piden el mismo componente, se guarda el
+  //     MAXIMO observado, no el promedio. Es una decision explicita: en compras,
+  //     quedarse corto cuesta mas que sobrar. El promedio se guarda como
+  //     referencia en `muestras` para que la pantalla lo pueda mostrar.
+  //   - Se descarta el componente de costo ("COSTO 0 MANUFACTURA"), las lineas de
+  //     IVA/flete/servicio y la auto-referencia (un NP que se contiene a si
+  //     mismo), igual que el reporte Faltantes (app.js ~10614).
+  //   - Una OT sin piezas (cantidad 0 o vacia) no puede normalizar nada: sus
+  //     lineas se saltan y se avisa. Inventar el divisor seria inventar el BOM.
+  const ORIGEN_HISTORICO = "historico";
+  const ORIGEN_MANUAL = "manual";
+
+  function sembrarBomDesdeOrdenes(entrada) {
+    const datos = entrada || {};
+    const ordenes = datos.ordenes || [];
+    const materiales = datos.materiales || [];
+    const avisos = [];
+
+    const piezasPorOt = new Map();
+    for (let i = 0; i < ordenes.length; i++) {
+      const ot = ordenes[i];
+      if (!ot) continue;
+      const folio = codigo(ot.ot);
+      if (!folio) continue;
+      const piezas = numero(ot.quantity != null ? ot.quantity : ot.cantidad);
+      if (piezas > 0) piezasPorOt.set(folio, piezas);
+    }
+
+    const mapa = new Map();
+    let lineasSinPiezas = 0;
+    for (let i = 0; i < materiales.length; i++) {
+      const fila = materiales[i];
+      if (!fila) continue;
+      const folio = codigo(fila.ot);
+      const np = codigo(fila.assembly != null ? fila.assembly : fila.ensamble);
+      const componente = codigo(fila.component != null ? fila.component : fila.componente);
+      if (!np || !componente || componente === np) continue;
+      if (componente === COMPONENTE_DUMMY || esLineaNoArticulo(componente)) continue;
+      const requerido = numero(fila.required != null ? fila.required : fila.requerido);
+      if (!(requerido > 0)) continue;
+      const piezas = piezasPorOt.get(folio) || 0;
+      if (!(piezas > 0)) { lineasSinPiezas += 1; continue; }
+      const clave = np + "|" + componente;
+      let actual = mapa.get(clave);
+      if (!actual) {
+        actual = {
+          np: np,
+          componente: componente,
+          cantidad: 0,
+          suma: 0,
+          muestras: 0,
+          unidad: "",
+          ots: new Set(),
+        };
+        mapa.set(clave, actual);
+      }
+      const porPieza = requerido / piezas;
+      actual.muestras += 1;
+      actual.suma += porPieza;
+      actual.ots.add(folio);
+      if (porPieza > actual.cantidad) actual.cantidad = porPieza;
+      if (!actual.unidad) {
+        actual.unidad = texto(fila.unit != null ? fila.unit : fila.unidad);
+      }
+    }
+
+    const filas = [];
+    mapa.forEach(function (valor) {
+      if (!(valor.cantidad > 0)) return;
+      filas.push({
+        np: valor.np,
+        componente: valor.componente,
+        cantidad: valor.cantidad,
+        promedio: valor.suma / valor.muestras,
+        muestras: valor.muestras,
+        ots: valor.ots.size,
+        unidad: valor.unidad,
+        origen: ORIGEN_HISTORICO,
+      });
+    });
+    filas.sort(function (a, b) {
+      if (a.np !== b.np) return a.np < b.np ? -1 : 1;
+      return a.componente < b.componente ? -1 : a.componente > b.componente ? 1 : 0;
+    });
+
+    if (lineasSinPiezas > 0) {
+      avisos.push({
+        tipo: "ot_sin_piezas",
+        cantidad: lineasSinPiezas,
+        mensaje: lineasSinPiezas + " linea(s) de material quedaron fuera: su OT no tiene cantidad de piezas para calcular el consumo por pieza.",
+      });
+    }
+    if (!filas.length) {
+      avisos.push({
+        tipo: "sin_historico",
+        mensaje: "No hay ninguna OT con materiales utilizables: el BOM quedaria vacio. No se escribe nada.",
+      });
+    }
+    const nps = new Set(filas.map(function (f) { return f.np; }));
+    return { filas: filas, nps: nps.size, avisos: avisos };
+  }
+
+  // ===========================================================================
   // LAS TRES HOJAS DEL EXCEL
   // ===========================================================================
   // Son funciones puras que devuelven `{nombre, headers, rows}` para
@@ -608,6 +728,9 @@
     hojaPorNp: hojaPorNp,
     hojaCaptura: hojaCaptura,
     hojasDelReporte: hojasDelReporte,
+    sembrarBomDesdeOrdenes: sembrarBomDesdeOrdenes,
+    ORIGEN_HISTORICO: ORIGEN_HISTORICO,
+    ORIGEN_MANUAL: ORIGEN_MANUAL,
     UBICACION_PLANTA: UBICACION_PLANTA,
     COMPONENTE_DUMMY: COMPONENTE_DUMMY,
   };
