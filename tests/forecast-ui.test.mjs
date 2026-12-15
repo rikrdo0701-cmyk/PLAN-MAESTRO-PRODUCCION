@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // LA PESTANA FORECAST (captura NP x mes, BOM propio y reporte exportable)
 // =============================================================================
 // Lo que se vigila aqui es el CONTRATO entre la pagina y lo que ya esta probado
@@ -11,7 +11,7 @@
 //   - el horizonte es 12 y se puede subir a 24;
 //   - se guardan SOLO las celdas cambiadas;
 //   - el BOM es propio (se siembra del historico) y la siembra no pisa lo manual;
-//   - el reporte es UNA tabla con dos columnas por mes: Nec. y Falta;
+//   - el reporte es UNA matriz: meses en filas y un material por columna;
 //   - el Excel son las tres hojas de ForecastCore.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -179,12 +179,17 @@ test("el reporte se calcula con el motor y no se guarda", () => {
   assert.match(app, /materiales: state\.materials/);
 });
 
-test("el reporte es una tabla con dos columnas por mes: Nec. y Falta", () => {
-  assert.match(app, /cabecera1\.push\('<th colspan="2">'/);
-  assert.match(app, /cabecera2\.push\("Nec\."\)/);
-  assert.match(app, /cabecera2\.push\("Falta"\)/);
+test("el reporte es una matriz: meses en filas y un material por columna", () => {
+  // Decision 2026-12-15: dos columnas por mes (Nec./Falta) se leian mal y ademas
+  // el encabezado quedaba desalineado (las 6 primeras cabeceras eran texto suelto).
+  assert.match(app, /let cabecera = '<th class="forecast-reporte-mes">Mes<\/th>';/);
+  assert.match(app, /'<span class="forecast-reporte-codigo">' \+ escapeHtml\(fila\.material\)/);
+  assert.match(app, /forecast-reporte-total/);
   assert.match(app, /fila\.primerMesFaltante/);
   assert.match(app, /fila\.faltanteTotal/);
+  assert.match(app, /Number\(materiales\[f\]\.necesidad\[m\]\) > 0/);
+  assert.doesNotMatch(app, /cabecera2\.push\("Falta"\)/);
+  assert.doesNotMatch(app, /<th colspan="2">/);
 });
 
 test("el Excel sale de las tres hojas del motor", () => {

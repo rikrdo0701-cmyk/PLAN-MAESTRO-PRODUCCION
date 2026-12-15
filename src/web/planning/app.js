@@ -11719,42 +11719,78 @@ function renderForecastReporte() {
     tabla.innerHTML = '<tbody><tr><td class="report-empty-state">Elige un forecast para ver el reporte.</td></tr></tbody>';
     return;
   }
+  const horizonte = reporte.horizonte;
+  const materiales = reporte.filas;
+
+  // MESES EN FILAS, MATERIALES EN COLUMNAS. Se lee como una lista de compra mes
+  // por mes, y la necesidad de cada material ya viene SUMADA de todos los NP que
+  // lo piden: un material compartido por dos NP es UNA columna con la suma, no
+  // dos columnas. Los meses que no piden nada se omiten porque solo alargan.
+  const meses = [];
+  for (let m = 0; m < horizonte.length; m++) {
+    for (let f = 0; f < materiales.length; f++) {
+      if (Number(materiales[f].necesidad[m]) > 0) { meses.push(m); break; }
+    }
+  }
   if (meta) {
-    meta.textContent = reporte.filas.length
-      ? reporte.filas.length + " material(es) del escenario · " + reporte.horizonte.length + " meses · Planta MM del Llano"
+    meta.textContent = materiales.length
+      ? materiales.length + " material(es) · " + meses.length + " de " + horizonte.length
+        + " meses con demanda · Planta MM del Llano"
       : "Sin demanda en este escenario: captura cantidades por NP arriba";
   }
-  const horizonte = reporte.horizonte;
-  const cabecera1 = ["Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante"];
-  for (let m = 0; m < horizonte.length; m++) cabecera1.push('<th colspan="2">' + escapeHtml(horizonte[m].etiqueta) + "</th>");
-  cabecera1.push("Faltante total");
-  const cabecera2 = ["", "", "", "", "", ""];
-  for (let m = 0; m < horizonte.length; m++) { cabecera2.push("Nec."); cabecera2.push("Falta"); }
-  cabecera2.push("");
+  if (!materiales.length || !meses.length) {
+    tabla.innerHTML = '<tbody><tr><td class="report-empty-state">Sin materiales para este escenario. Captura cantidades por NP y revisa que su BOM tenga componentes: si esta vacio, pulsa Sembrar BOM.</td></tr></tbody>';
+    return;
+  }
 
-  let filas = "";
-  for (let f = 0; f < reporte.filas.length; f++) {
-    const fila = reporte.filas[f];
-    const celdas = [
-      "<td>" + escapeHtml(fila.material) + "</td>",
-      "<td>" + escapeHtml(fila.descripcion || "") + "</td>",
-      "<td>" + escapeHtml(fila.unidad || "") + "</td>",
-      "<td>" + escapeHtml(fila.tipo || "") + (fila.aviso ? ' <span title="' + escapeHtml(fila.aviso) + '">*</span>' : "") + "</td>",
-      '<td class="report-num">' + formatMaterialQuantity(fila.libre) + "</td>",
-      "<td>" + (fila.primerMesFaltante ? escapeHtml(horizonte[fila.primerMesFaltante - 1].etiqueta) : "") + "</td>",
-    ];
-    for (let m = 0; m < horizonte.length; m++) {
-      celdas.push('<td class="report-num">' + formatMaterialQuantity(fila.necesidad[m]) + "</td>");
-      const falta = fila.faltante[m];
-      celdas.push('<td class="report-num"' + (falta > 0 ? ' style="font-weight:700;color:var(--red)"' : "") + ">" + formatMaterialQuantity(falta) + "</td>");
+  // Encabezado: una columna por material, con codigo, descripcion, unidad y tipo.
+  let cabecera = '<th class="forecast-reporte-mes">Mes</th>';
+  for (let f = 0; f < materiales.length; f++) {
+    const fila = materiales[f];
+    const tipo = String(fila.tipo || "");
+    cabecera += '<th class="forecast-reporte-material" title="'
+      + escapeHtml((fila.descripcion || "") + (fila.aviso ? " · " + fila.aviso : "")) + '">'
+      + '<span class="forecast-reporte-codigo">' + escapeHtml(fila.material) + "</span>"
+      + '<span class="forecast-reporte-desc">' + escapeHtml(fila.descripcion || "") + "</span>"
+      + '<span class="forecast-reporte-unidad">' + escapeHtml(fila.unidad || "")
+      + (fila.unidad ? " · " : "") + escapeHtml(tipo)
+      + (tipo === "Sin BOM" ? ' <span class="forecast-reporte-alerta">sin BOM</span>' : "")
+      + "</span></th>";
+  }
+
+  function filaDe(etiqueta, valores, clase) {
+    let celdas = '<td class="forecast-reporte-mes">' + escapeHtml(etiqueta) + "</td>";
+    for (let f = 0; f < valores.length; f++) {
+      celdas += '<td class="report-num ' + (clase || "") + '">' + valores[f] + "</td>";
     }
-    celdas.push('<td class="report-num"><strong>' + formatMaterialQuantity(fila.faltanteTotal) + "</strong></td>");
-    filas += "<tr>" + celdas.join("") + "</tr>";
+    return "<tr>" + celdas + "</tr>";
   }
-  if (!filas) {
-    filas = '<tr><td class="report-empty-state" colspan="' + (horizonte.length * 2 + 7) + '">Sin materiales para este escenario. Captura cantidades por NP y revisa que su BOM tenga componentes: si esta vacio, pulsa Sembrar BOM.</td></tr>';
+
+  let cuerpo = filaDe("Libre", materiales.map(function (fila) {
+    return formatMaterialQuantity(fila.libre);
+  }), "forecast-reporte-suave");
+  cuerpo += filaDe("Primer faltante", materiales.map(function (fila) {
+    return fila.primerMesFaltante ? escapeHtml(horizonte[fila.primerMesFaltante - 1].etiqueta) : "—";
+  }), "forecast-reporte-suave");
+
+  for (let i = 0; i < meses.length; i++) {
+    const m = meses[i];
+    cuerpo += filaDe(horizonte[m].etiqueta, materiales.map(function (fila) {
+      const valor = Number(fila.necesidad[m]) || 0;
+      return valor > 0 ? formatMaterialQuantity(valor) : '<span class="forecast-reporte-cero">—</span>';
+    }), "");
   }
-  tabla.innerHTML = "<thead><tr>" + cabecera1.join("") + "</tr><tr>" + cabecera2.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
+
+  const porPedir = materiales.map(function (fila) {
+    const total = Number(fila.faltanteTotal) || 0;
+    return '<span class="' + (total > 0 ? "forecast-reporte-falta" : "forecast-reporte-cero") + '">'
+      + formatMaterialQuantity(total) + "</span>";
+  });
+  cuerpo += '<tr class="forecast-reporte-total"><td class="forecast-reporte-mes">Por pedir</td>'
+    + porPedir.map(function (valor) { return '<td class="report-num">' + valor + "</td>"; }).join("")
+    + "</tr>";
+
+  tabla.innerHTML = "<thead><tr>" + cabecera + "</tr></thead><tbody>" + cuerpo + "</tbody>";
 }
 
 /** Elige un forecast del selector y relee sus lineas. */

@@ -3362,13 +3362,15 @@
     },
     {
       "rule_id": "RULE-FOR-007",
-      "name": "El reporte es UNA tabla de materiales y subensambles DEL ESCENARIO (solo NP capturados) con dos columnas por mes y no se guarda",
+      "name": "El reporte es UNA matriz mes x material DEL ESCENARIO (solo NP capturados), con materiales compartidos sumados, y no se guarda",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-14; ALCANCE ACLARADO POR EL USUARIO 2026-12-15 tras ver que con el forecast vacio el reporte mostraba las 156 lineas de OV y parecia una copia de Faltantes: el reporte del forecast solo incluye los NP capturados en ese escenario y lo que explota su BOM; la demanda de esos NP es max(forecast, OV) (RULE-FOR-005) y las OVs de NP no capturados no crean filas. Es una sola tabla: una fila por material; columnas Material, Descripcion, Unidad, Tipo, Libre, Primer mes con faltante y DOS columnas por mes del horizonte (`Nec. <mes>` y `Falta <mes>`), y Faltante total al final; en los meses con faltante > 0 el valor se destaca. Se calcula al vuelo con `ForecastCore.construirReporte` sobre el estado cargado (items, inventory, salesOrders, workOrders, materials) y el BOM capturado; no hay tabla de reporte en la base. Fuente unica de lectura: Supabase (RLS authenticated).",
-      "source": "decision del usuario 2026-12-14; src/web/planning/app.js (forecastReporteCalculado, renderForecastReporte); tests/forecast-ui.test.mjs",
+      "rule": "DECISION DEL USUARIO 2026-12-15: el reporte debe leerse como lista de compra por mes. Formato vigente: meses en filas y materiales en columnas (encabezado con codigo, descripcion, unidad y tipo; aviso sin BOM si aplica); filas fijas Libre y Primer faltante arriba y Por pedir (faltanteTotal) al cierre; los meses sin demanda se omiten; la columna Mes queda fija. Un material o subensamble compartido por varios NP se muestra en UNA sola columna con la necesidad SUMADA de todos los NP que lo piden (el motor construirReporte ya agrupa por material; la vista no crea columnas por NP). Solo incluye los NP capturados en el escenario y lo que explota su BOM; la demanda es max(forecast, OV) (RULE-FOR-005); OVs de NP no capturados no crean filas. Se calcula al vuelo con ForecastCore.construirReporte; no hay tabla de reporte en la base. Se reemplazo el formato anterior de dos columnas por mes (Nec./Falta), que ademas quedaba desalineado.",
+      "source": "decision del usuario 2026-12-15; src/web/planning/app.js (forecastReporteCalculado, renderForecastReporte); src/web/planning/index.template.html (forecastReport); src/web/planning/styles.css (forecast-report-table); tests/forecast-ui.test.mjs; tests/forecast-core.test.mjs",
       "applies_to": [
         "src/web/planning/app.js",
+        "src/web/planning/index.template.html",
+        "src/web/planning/styles.css",
         "tests/forecast-ui.test.mjs"
       ],
       "updated_at": "2026-12-15"
