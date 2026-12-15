@@ -67,11 +67,19 @@ test("el NP se escribe y se elige de una lista filtrada de ensambles activos", (
   const bloqueNps = app.match(/function forecastNpsDeCaptura\(\) \{[\s\S]*?\n\}/);
   assert.ok(bloqueNps, "no se encontro forecastNpsDeCaptura en app.js");
   assert.doesNotMatch(bloqueNps[0], /forecastCache\.bom/);
+  const cachePrueba = {
+    cambios: { "NP2|2026-12": { np: "NP2", mes: "2026-12", cantidad: 0 } },
+    quitados: {},
+    bom: [{ np: "NP9" }],
+  };
   const npsDeCaptura = vm.runInNewContext(bloqueNps[0] + "\nforecastNpsDeCaptura;", {
     forecastLineasEnMemoria: () => [{ np: "NP1", mes: "2026-12", cantidad: 5 }],
-    forecastCache: { cambios: { "NP2|2026-12": { np: "NP2", mes: "2026-12", cantidad: 0 } }, bom: [{ np: "NP9" }] },
+    forecastCache: cachePrueba,
   });
   assert.equal(npsDeCaptura().join(","), "NP1,NP2");
+  // Un NP quitado del escenario desaparece de la captura de inmediato.
+  cachePrueba.quitados.NP2 = true;
+  assert.equal(npsDeCaptura().join(","), "NP1");
 
   // Prueba real del filtro: solo ensambles activos y que no esten ya capturados.
   const bloque = app.match(/function forecastEnsamblesParaAgregar\(\) \{[\s\S]*?\n\}/);
@@ -104,6 +112,17 @@ test("el NP se escribe y se elige de una lista filtrada de ensambles activos", (
   assert.deepEqual(filtrar(catalogo, "mm-2000").map((f) => f.np), ["MM-2000"]);
   assert.deepEqual(filtrar(catalogo, "no-existe"), []);
   assert.equal(filtrar(catalogo, "").length, 3);
+});
+
+test("quitar un NP del escenario: sale de la captura y se borra al guardar", () => {
+  assert.match(app, /function forecastQuitarNp\(np\) \{/);
+  assert.match(app, /class="forecast-np-quitar"/);
+  assert.match(app, /forecastQuitarNp\(boton\.getAttribute\("data-np"\)\)/);
+  // Se marca como quitado y sus meses guardados viajan en cero para que el
+  // escritor borre las filas; el BOM (compartido) no se toca.
+  assert.match(app, /forecastCache\.quitados\[codigo\] = true/);
+  assert.match(app, /forecastCache\.cambios\[codigo \+ "\|" \+ mes\] = \{ np: codigo, mes: mes, cantidad: 0 \}/);
+  assert.match(app, /Object\.keys\(forecastCache\.quitados\)\.forEach\(function \(np\) \{/);
 });
 
 test("el mes inicial vuelve a la pagina como texto aaaa-mm-01, no como Date", () => {

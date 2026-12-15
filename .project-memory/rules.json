@@ -3408,7 +3408,7 @@
       "name": "Pestana Forecast en Reportes: captura NP x mes, BOM editable por NP y reporte; lee Supabase al abrirse y guarda solo celdas cambiadas",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "IMPLEMENTADA 2026-12-15 (entrega A del plan). La pestana `forecast` en Reportes (`src/web/planning/index.template.html`, `#forecastTab`) tiene selector de forecast, nombre para crear/renombrar, Borrar, mes inicial, horizonte (12/18/24), Sembrar BOM y Exportar. Al abrirse llama `cargarForecast(false)`: lee `forecasts`, `forecast_bom` y `forecast_bom_estado` y las lineas del forecast elegido; no relee en cada clic. La cuadricula NP x mes (solo los NP capturados: lineas con cantidad y filas recien agregadas; el BOM no crea filas) captura cantidades por celda (0 o vacio borra), marca celdas cambiadas (`forecastCache.cambios`) y `Guardar captura` manda SOLO esas celdas por `guardarLineasForecast`. El NP se escribe en un campo que despliega la lista de ensambles activos del catalogo, filtrada al teclear (RULE-FOR-011): si el NP no esta en la lista no se puede capturar. La tabla del BOM del NP elegido lista componente, descripcion, cantidad por pieza, unidad, origen y Quitar; Agregar guarda linea manual (siempre origen='manual'). Todas las escrituras pasan por `PPSupabaseWriter` (sin sesion no se escribe). El reporte se repinta al cambiar la captura sin guardar.",
+      "rule": "IMPLEMENTADA 2026-12-15 (entrega A del plan). La pestana `forecast` en Reportes (`src/web/planning/index.template.html`, `#forecastTab`) tiene selector de forecast, nombre para crear/renombrar, Borrar, mes inicial, horizonte (12/18/24), Sembrar BOM y Exportar. Al abrirse llama `cargarForecast(false)`: lee `forecasts`, `forecast_bom` y `forecast_bom_estado` y las lineas del forecast elegido; no relee en cada clic. La cuadricula NP x mes (solo los NP capturados: lineas con cantidad y filas recien agregadas; el BOM no crea filas) captura cantidades por celda (0 o vacio borra), marca celdas cambiadas (`forecastCache.cambios`) y `Guardar captura` manda SOLO esas celdas por `guardarLineasForecast`. El NP se escribe en un campo que despliega la lista de ensambles activos del catalogo, filtrada al teclear (RULE-FOR-011): si el NP no esta en la lista no se puede capturar. Cada fila tiene un boton x que saca el NP del escenario (RULE-FOR-012). La tabla del BOM del NP elegido lista componente, descripcion, cantidad por pieza, unidad, origen y Quitar; Agregar guarda linea manual (siempre origen='manual'). Todas las escrituras pasan por `PPSupabaseWriter` (sin sesion no se escribe). El reporte se repinta al cambiar la captura sin guardar.",
       "source": "src/web/planning/index.template.html (pestana Forecast); src/web/planning/styles.css (.forecast-capture-table, .forecast-dirty); src/web/planning/app.js (forecastCache, cargarForecast, forecastElegir, renderForecastPanel/Captura/Bom/Reporte, forecastGuardarNombre, forecastBorrar, forecastGuardarCaptura, forecastSembrarBom, forecastExportar, forecastBomAgregar); tests/forecast-ui.test.mjs",
       "applies_to": [
         "src/web/planning/index.template.html",
@@ -3425,6 +3425,20 @@
       "domain": "Forecast",
       "rule": "DECISION DEL USUARIO 2026-12-15. El NP de la cuadricula se escribe en el campo `#forecastNpNuevo`; debajo aparece una lista desplegable que se filtra al teclear (por codigo o descripcion) con los articulos del catalogo (`state.items`) que son ensamble (`isAssembly === true` o `type === 'ASSEMBLY'`) y no estan inactivos, excluyendo los que ya estan capturados en el escenario. Se elige con clic, con flechas + Enter, o escribiendo el codigo completo + Enter; al elegir se agrega la fila de inmediato (cambio en cero en el primer mes) y se abre su BOM. Si lo escrito no esta en la lista NO se crea la fila y se avisa con `showToast`: no hay ninguna via para capturar un NP que no exista en el catalogo. Los NP que ya tienen cantidades o BOM se conservan aunque el catalogo cambie. Si el catalogo no esta cargado, el campo queda deshabilitado y lo avisa.",
       "source": "decision del usuario 2026-12-15; src/web/planning/app.js (forecastEnsamblesParaAgregar, forecastFiltrarEnsambles, forecastAgregarNp, renderForecastCaptura); src/web/planning/styles.css (forecast-np-sugerencias); tests/forecast-ui.test.mjs",
+      "applies_to": [
+        "src/web/planning/app.js",
+        "src/web/planning/styles.css",
+        "tests/forecast-ui.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-012",
+      "name": "Quitar un NP del escenario sin tocar el BOM compartido",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-15. Cada fila de la cuadricula de captura trae un boton x (clase forecast-np-quitar) en la celda del NP que lo saca de ESTE forecast. No borra su BOM (forecast_bom es compartido entre escenarios) ni escribe en la base en ese momento: descarta los cambios sin guardar de ese NP, pone en cero los meses que tenian cantidad guardada en forecast_lineas y marca el NP en forecastCache.quitados para que desaparezca de la captura y del reporte de inmediato. El borrado real ocurre al pulsar Guardar captura: esas celdas en cero viajan en cambios y el escritor borra las filas (DELETE por forecast_id+np+mes). Si el NP se vuelve a agregar antes de guardar, forecastAgregarNp deshace el borrado pendiente, limpia los ceros de ese NP y sus cantidades guardadas vuelven a verse; si no tenia lineas guardadas, la fila nueva arranca con un cero en el primer mes.",
+      "source": "decision del usuario 2026-12-15; src/web/planning/app.js (forecastQuitarNp, forecastAgregarNp, forecastNpsDeCaptura, forecastLineasEnMemoria, forecastCache.quitados); src/web/planning/styles.css (forecast-np-quitar); tests/forecast-ui.test.mjs",
       "applies_to": [
         "src/web/planning/app.js",
         "src/web/planning/styles.css",

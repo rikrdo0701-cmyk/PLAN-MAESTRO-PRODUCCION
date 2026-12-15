@@ -1443,6 +1443,7 @@ function bindEvents() {
   els.forecastNuevoBtn?.addEventListener("click", () => {
     forecastCache.id = "";
     forecastCache.cambios = {};
+    forecastCache.quitados = {};
     forecastCache.lineas = [];
     if (els.forecastNombreInput) {
       els.forecastNombreInput.value = "";
@@ -1482,6 +1483,7 @@ function bindEvents() {
     if (!mesInicio) return;
     forecastCache.mesInicio = mesInicio;
     forecastCache.cambios = {};
+    forecastCache.quitados = {};
     if (forecastCache.id) {
       const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
       const elegido = forecastElegido();
@@ -11068,6 +11070,9 @@ var forecastCache = {
   meses: 12,
   avisos: [],
   cambios: {},
+  // NP que se sacaron del escenario en pantalla y todavia no se guardaron: el
+  // escritor los borra al guardar la captura (van como cantidad 0).
+  quitados: {},
   npActivo: "",
 };
 
@@ -11144,6 +11149,14 @@ function forecastLineasEnMemoria() {
       porClave.delete(llave);
     }
   });
+  // Un NP quitado del escenario sale de la captura y del reporte aunque sus
+  // lineas sigan en la base hasta que se guarde la captura.
+  Object.keys(forecastCache.quitados).forEach(function (np) {
+    const codigo = String(np).toUpperCase();
+    porClave.forEach(function (linea, llave) {
+      if (String(linea.np).toUpperCase() === codigo) porClave.delete(llave);
+    });
+  });
   return Array.from(porClave.values());
 }
 
@@ -11154,6 +11167,7 @@ function forecastNpsDeCaptura() {
   function agregar(np, motivo) {
     const codigo = String(np || "").trim().toUpperCase();
     if (!codigo || vistos.has(codigo)) return;
+    if (forecastCache.quitados && forecastCache.quitados[codigo]) return;
     vistos.add(codigo);
     orden.push(codigo);
   }
@@ -11218,6 +11232,37 @@ function forecastFiltrarEnsambles(lista, filtro) {
 }
 
 /**
+ * Saca un NP del escenario. No toca el BOM (es compartido) ni escribe en la base:
+ * deja en cero los meses que tenian cantidad guardada, marca el NP como quitado
+ * para que desaparezca de la captura y del reporte, y el borrado real ocurre al
+ * pulsar Guardar captura.
+ */
+function forecastQuitarNp(np) {
+  const core = forecastModulo();
+  const codigo = String(np || "").trim().toUpperCase();
+  if (!core || !codigo) return;
+  // Lo que se habia tecleado y no se guardo se descarta sin dejar rastro.
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    if (cambio && String(cambio.np).toUpperCase() === codigo) delete forecastCache.cambios[clave];
+  });
+  // Lo que SI esta guardado se borra con cantidad 0 mes por mes.
+  for (let i = 0; i < forecastCache.lineas.length; i++) {
+    const linea = forecastCache.lineas[i];
+    if (!linea || String(linea.np).toUpperCase() !== codigo) continue;
+    const mes = forecastClaveMes(linea.mes);
+    if (!mes) continue;
+    forecastCache.cambios[codigo + "|" + mes] = { np: codigo, mes: mes, cantidad: 0 };
+  }
+  forecastCache.quitados[codigo] = true;
+  if (forecastCache.npActivo === codigo) forecastCache.npActivo = "";
+  renderForecastPanel();
+  showToast(forecastCache.id
+    ? "NP " + codigo + " quitado del escenario: pulsa Guardar captura para borrarlo en Supabase"
+    : "NP " + codigo + " quitado del escenario", 9000);
+}
+
+/**
  * Agrega un NP a la captura. Solo acepta ensambles activos del catalogo: si el
  * codigo no esta en la lista, no se crea la fila y se avisa.
  */
@@ -11229,14 +11274,31 @@ function forecastAgregarNp(np) {
     showToast("Ese NP no esta en el catalogo de ensambles activos: no se puede capturar", 9000);
     return false;
   }
+  if (forecastCache.quitados[codigo]) {
+    // Volver a agregarlo deshace el borrado pendiente: sus lineas guardadas siguen.
+    delete forecastCache.quitados[codigo];
+    Object.keys(forecastCache.cambios).forEach(function (clave) {
+      const cambio = forecastCache.cambios[clave];
+      if (cambio && String(cambio.np).toUpperCase() === codigo && !(Number(cambio.cantidad) > 0)) {
+        delete forecastCache.cambios[clave];
+      }
+    });
+  }
   forecastCache.npActivo = codigo;
-  // El primer mes arranca en cero para que la fila exista desde ya; la cantidad
-  // se escribe en la celda.
-  forecastCache.cambios[codigo + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
-    np: codigo,
-    mes: forecastClaveMes(forecastCache.mesInicio),
-    cantidad: 0,
-  };
+  // Un NP con lineas YA guardadas vuelve con sus cantidades: no se inventa un
+  // cero en el primer mes, porque ese cero borraria lo que estaba capturado.
+  const teniaLineas = forecastCache.lineas.some(function (linea) {
+    return linea && String(linea.np).toUpperCase() === codigo && Number(linea.cantidad) > 0;
+  });
+  if (!teniaLineas) {
+    // El primer mes arranca en cero para que la fila exista desde ya; la cantidad
+    // se escribe en la celda.
+    forecastCache.cambios[codigo + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
+      np: codigo,
+      mes: forecastClaveMes(forecastCache.mesInicio),
+      cantidad: 0,
+    };
+  }
   renderForecastPanel();
   return true;
 }
@@ -11291,6 +11353,7 @@ async function cargarForecast(forzar) {
     forecastCache.estadoBom = leidos[2] || null;
     forecastCache.avisos = [];
     forecastCache.cambios = {};
+    forecastCache.quitados = {};
     forecastCache.cargado = true;
 
     // Si el elegido desaparecio (lo borro otra persona), se cae al primero.
@@ -11425,7 +11488,10 @@ function renderForecastCaptura() {
   for (let i = 0; i < nps.length; i++) {
     const np = nps[i];
     const sinBom = forecastTieneBom(np) ? "" : ' class="forecast-sin-bom"';
-    const celdas = ['<td class="forecast-np">' + escapeHtml(np) + "</td>", "<td>" + escapeHtml(forecastDescripcionDe(np)) + "</td>"];
+    const celdas = ['<td class="forecast-np"><span class="forecast-np-texto">' + escapeHtml(np) + "</span>"
+      + '<button class="forecast-np-quitar" type="button" data-np="' + escapeHtml(np) + '"'
+      + ' title="Quitar ' + escapeHtml(np) + ' del escenario" aria-label="Quitar ' + escapeHtml(np) + ' del escenario">&times;</button></td>',
+      "<td>" + escapeHtml(forecastDescripcionDe(np)) + "</td>"];
     let total = 0;
     for (let m = 0; m < horizonte.length; m++) {
       const mes = horizonte[m].clave;
@@ -11470,6 +11536,11 @@ function renderForecastCaptura() {
       forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
       input.classList.toggle("forecast-dirty", true);
       renderForecastPanel();
+    });
+  });
+  tabla.querySelectorAll(".forecast-np-quitar").forEach(function (boton) {
+    boton.addEventListener("click", function () {
+      forecastQuitarNp(boton.getAttribute("data-np"));
     });
   });
   const agregarNp = document.getElementById("forecastNpNuevo");
@@ -11690,6 +11761,7 @@ function renderForecastReporte() {
 async function forecastElegir(id) {
   forecastCache.id = String(id || "");
   forecastCache.cambios = {};
+  forecastCache.quitados = {};
   forecastCache.npActivo = "";
   const elegido = forecastElegido();
   if (elegido) {
