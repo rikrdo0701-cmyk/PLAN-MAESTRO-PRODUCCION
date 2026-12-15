@@ -1,76 +1,101 @@
-# Sonda de solo lectura: BOM maestro en NetSuite (paso 1 del forecast)
+# Sonda de solo lectura: BOM maestro en NetSuite (v2)
 
 Pedido del usuario (2026-12-14). Antes de escribir el lector del BOM hay que
-medir en la cuenta real tres cosas que **no se pueden verificar desde el repo**:
-
-1. Si el BOM maestro es consultable por SuiteQL (tablas `bom`, `bomrevision`,
-   `bomrevisioncomponent`) y con que nombres exactos de columna.
-2. Como se distingue la **revision vigente** de un ensamble (campo de inactiva,
-   fecha efectiva, nombre "% REV %").
-3. Cuantas filas hay en total (para el tope de 5000 por consulta y para saber
-   si cabe en una corrida).
+medir en la cuenta real **cómo se llega del artículo ensamble (NP) a su BOM**. La
+v1 ya confirmó que las tablas existen y trajo sus columnas; lo que falta es el
+mapeo NP -> BOM, que es el dato sin el cual el lector no se puede escribir.
 
 **Esta sonda no escribe nada**: ni en NetSuite (solo `SELECT`), ni en Supabase,
 ni en hojas. No toca `CF3557`. No es parte del build ni se despliega: se pega
-temporalmente en el editor de Apps Script y se borra despues.
+temporalmente en el editor de Apps Script y se borra después.
 
-## Como se corre
+## Lo que ya midió la v1 (no se vuelve a preguntar)
+
+| Tabla | Filas | Columnas que devolvió |
+|---|---|---|
+| `bom` | 2123 | `id`, `name`, `bomrevision`, `isinactive`, `usedonassembly`, `restricttoassemblies`, `subsidiary` |
+| `bomrevision` | 1448 | `id`, `billofmaterials`, `name`, `isinactive`, `effectivestartdate`, `effectiveenddate` |
+| `bomrevisioncomponent` | 2140 | `id`, `bomrevision`, `item`, `quantity`, `bomquantity`, `units`, `componentyield`, `description`, `displayname`, `lineid`, `itemsource` |
+| `item` tipo `Assembly` | 2115 | — |
+
+Y dos cosas que **no** funcionan, ya comprobadas:
+
+- `bomrevision` se une a `bom` por **`billofmaterials`**, no por `bom`.
+- SuiteQL **no** soporta `COUNT(DISTINCT ...)`.
+
+## Lo que falta y por qué
+
+1. **NP -> BOM.** La tabla `bom` no trae una columna de artículo. Hay que
+   descubrir por dónde se une: `item.billofmaterials` (o similar) o la lista
+   `bom.restricttoassemblies`. Sin esto el reporte no sabe qué BOM explotar para
+   un NP.
+2. **Revisión vigente.** `bom.bomrevision` parece ser la revisión por defecto
+   (un id). Hay que ver si alcanza con ella o si hay que elegir por
+   `isinactive` / `effectivestartdate` / `effectiveenddate`.
+3. **Cantidad por pieza.** La v1 mostró fraccionarios (`0.127`, `0.49742`, `1.3`)
+   y `bomquantity` distinto de 1. Falta confirmar si `quantity / bomquantity` es
+   la cantidad por pieza y si hay `bomquantity = 0` (división por cero).
+
+## Cómo se corre
 
 1. En el proyecto de Apps Script ya desplegado, crear un archivo nuevo
-   (`sonda-bom.js`) y pegar el codigo de abajo. Reusa `PP_netSuiteConfig_()` y
+   (`sonda-bom.js`) y pegar el código de abajo. Reusa `PP_netSuiteConfig_()` y
    `PP_oauthHeader_()` que ya viven en `src/server/08-netsuite.js`.
-2. Ejecutar la funcion **`probarSondaBomForecast`** desde el editor.
-3. Copiar el JSON que sale en el registro de ejecucion (tambien se guarda en
-   `console.log`).
-4. **Vocear `sonda-bom.js`** del proyecto al terminar (no es codigo de
-   produccion).
+2. Ejecutar **`probarSondaBomForecastV2`** desde el editor.
+3. Copiar el JSON completo del registro de ejecución.
+4. **Borrar `sonda-bom.js`** del proyecto al terminar (no es código de
+   producción).
 
-## Codigo de la sonda
+Cada sonda se ejecuta aparte y, si falla, devuelve el texto del error: un
+"column not found" también es una respuesta, porque dice qué nombre no existe.
+No hace falta que todas pasen.
+
+## Código de la sonda
 
 ```js
-function probarSondaBomForecast() {
+function probarSondaBomForecastV2() {
   const config = PP_netSuiteConfig_();
-  const salida = {
-    inicio: new Date().toISOString(),
-    tablas: {},
-    conteos: {},
-    revisiones: null,
-    componentes: null,
-    cobertura: null
+
+  const sondas = {
+    // --- A. Forma real de las filas y valores de los campos de control ---
+    bom_muestra: 'SELECT * FROM bom',
+    bom_restricto: 'SELECT id, name, restricttoassemblies FROM bom',
+    bom_usedonassembly: 'SELECT usedonassembly, COUNT(*) AS n FROM bom GROUP BY usedonassembly',
+    bom_isinactive: 'SELECT isinactive, COUNT(*) AS n FROM bom GROUP BY isinactive',
+    bom_revision_por_defecto: 'SELECT b.id AS bom_id, b.name, b.bomrevision, r.name AS rev_nombre, r.isinactive AS rev_inactiva FROM bom b JOIN bomrevision r ON r.id = b.bomrevision',
+
+    // --- B. Por donde se une el NP con su BOM (el dato que falta) ---
+    item_4421: 'SELECT id, itemid, itemtype, displayname FROM item WHERE id = 4421',
+    item_por_itemid: "SELECT id, itemid, itemtype, displayname FROM item WHERE itemid = 'A CHASIS'",
+    item_por_displayname: "SELECT id, itemid, itemtype, displayname FROM item WHERE displayname = 'A CHASIS'",
+    item_col_billofmaterials: "SELECT id, itemid, billofmaterials FROM item WHERE itemtype = 'Assembly'",
+    item_col_bom: "SELECT id, itemid, bom FROM item WHERE itemtype = 'Assembly'",
+    item_col_billofmaterialsrevision: "SELECT id, itemid, billofmaterialsrevision FROM item WHERE itemtype = 'Assembly'",
+    tabla_bomassembly: 'SELECT * FROM bomassembly',
+    tabla_assemblyitem: 'SELECT * FROM assemblyitem',
+    join_bom_item: 'SELECT b.id AS bom_id, i.itemid AS np FROM bom b JOIN item i ON i.billofmaterials = b.id',
+    cobertura_bom_item: 'SELECT COUNT(*) AS n FROM bom b JOIN item i ON i.billofmaterials = b.id',
+
+    // --- C. Revisiones: cuantas por BOM y como se marca la vigente ---
+    revisiones: 'SELECT id, billofmaterials, name, isinactive, effectivestartdate, effectiveenddate FROM bomrevision',
+    revisiones_multiples: 'SELECT billofmaterials, COUNT(*) AS n FROM bomrevision GROUP BY billofmaterials HAVING COUNT(*) > 1',
+
+    // --- D. Cantidad por pieza ---
+    componentes_fraccionarios: 'SELECT bomrevision, item, quantity, bomquantity, componentyield, units FROM bomrevisioncomponent WHERE bomquantity IS NOT NULL AND bomquantity <> 1',
+    bomquantity_cero: 'SELECT COUNT(*) AS n FROM bomrevisioncomponent WHERE bomquantity = 0',
+    componentes_muestra: 'SELECT bomrevision, item, quantity, bomquantity, units FROM bomrevisioncomponent',
+
+    // --- E. Volumen (para el tope de 5000 por consulta y las paginas) ---
+    bom_total: 'SELECT COUNT(*) AS n FROM bom',
+    revisiones_total: 'SELECT COUNT(*) AS n FROM bomrevision',
+    componentes_total: 'SELECT COUNT(*) AS n FROM bomrevisioncomponent',
+    ensambles_catalogo: "SELECT COUNT(*) AS n FROM item WHERE itemtype = 'Assembly'"
   };
 
-  // 1. Que tablas existen y que columnas traen (SELECT * con limit 1: si la
-  //    tabla no existe, el error de SuiteQL dice el motivo; si existe, las
-  //    llaves de la fila son las columnas reales).
-  ['bom', 'bomrevision', 'bomrevisioncomponent'].forEach(function (tabla) {
-    salida.tablas[tabla] = ppSondaSuiteQL_('SELECT * FROM ' + tabla, 1, config);
+  const salida = { inicio: new Date().toISOString(), resultados: {} };
+  Object.keys(sondas).forEach(function (nombre) {
+    salida.resultados[nombre] = ppSondaSuiteQL_(sondas[nombre], 5, config);
   });
-
-  // 2. Tamano.
-  salida.conteos.bom = ppSondaSuiteQL_('SELECT COUNT(*) AS total FROM bom', 1, config);
-  salida.conteos.bomrevision = ppSondaSuiteQL_('SELECT COUNT(*) AS total FROM bomrevision', 1, config);
-  salida.conteos.bomrevisioncomponent = ppSondaSuiteQL_('SELECT COUNT(*) AS total FROM bomrevisioncomponent', 1, config);
-  salida.conteos.ensambles_catalogo = ppSondaSuiteQL_("SELECT COUNT(*) AS total FROM item WHERE itemtype = 'Assembly'", 1, config);
-
-  // 3. Revisiones de un BOM: para ver como se marca la vigente. Si alguna
-  //    columna no existe, el paso devuelve el error y se corrige con lo que
-  //    haya revelado el paso 1.
-  salida.revisiones = ppSondaSuiteQL_([
-    'SELECT b.id AS bom_id, b.item AS np, BUILTIN.DF(b.item) AS np_nombre,',
-    '  r.id AS revision_id, r.name AS revision, r.isinactive AS inactiva,',
-    '  r.effectivedate AS vigente_desde',
-    'FROM bom b JOIN bomrevision r ON r.bom = b.id'
-  ].join(' '), 5, config);
-
-  // 4. Muestra de componentes con su cantidad por pieza y unidad.
-  salida.componentes = ppSondaSuiteQL_([
-    'SELECT r.id AS revision_id, c.item AS componente, BUILTIN.DF(c.item) AS componente_nombre,',
-    '  c.quantity AS cantidad, BUILTIN.DF(c.units) AS unidad',
-    'FROM bomrevisioncomponent c JOIN bomrevision r ON r.id = c.bomrevision'
-  ].join(' '), 5, config);
-
-  // 5. Cuantos NP distintos tienen BOM (cubertuta contra el catalogo).
-  salida.cobertura = ppSondaSuiteQL_('SELECT COUNT(DISTINCT b.item) AS ensambles FROM bom b', 1, config);
 
   console.log(JSON.stringify(salida, null, 2));
   return salida;
@@ -106,7 +131,7 @@ function ppSondaSuiteQL_(sql, limit, config) {
       total: json && json.totalResults,
       hasMore: json && json.hasMore,
       columnas: filas.length ? Object.keys(filas[0]) : [],
-      fila: filas[0] || null
+      filas: filas.slice(0, 5)
     };
   } catch (error) {
     return { ok: false, status: 0, error: String(error && error.message || error).slice(0, 400) };
@@ -114,21 +139,25 @@ function ppSondaSuiteQL_(sql, limit, config) {
 }
 ```
 
-## Como leer el resultado (y que hago con el)
+## Cómo se lee el resultado (y qué hago con él)
 
-- **`tablas.bom.ok === true` con columnas**: SuiteQL expone el BOM. El lector se
-  arma con esos nombres exactos, paginando con `?limit=1000&offset=N` (el mismo
-  patrón que `PP_fetchNetSuiteOperationCatalog_`, que ya se usa y esta probado).
-  Hay que confirmar en `conteos` si el total de componentes pasa de 5000 y
-  cuantas páginas son.
-- **`ok === false` con error de tabla o columna**: se anota el texto exacto y se
-  ajustan los nombres; si ninguna de las tres tablas existe en el modelo de la
-  cuenta, se cambia al **REST Record API** (el camino que ya usa
-  `MATERIALES FINAL.js`: `billOfMaterialsRevision` y su `/component`). Eso es
-  otra decisión de tiempo y hay que avisarle al usuario antes de tomarla.
-- **`revisiones`**: dice si la revisión vigente es la que tiene
-  `isinactive = 'F'` (o `N`) y si hay varias; con eso se fija la regla de
-  elección y se deja escrita en `docs/REGLAS.md` junto al lector.
-- **`cobertura`**: `ensambles` con BOM contra `ensambles_catalogo`. Los NPs sin
-  BOM son los que el reporte va a marcar "sin BOM en NetSuite". Se espera que
-  los `Kit` no entren (decisión 2026-09-28: solo `Assembly` es ensamble padre).
+- **`join_bom_item` y `cobertura_bom_item` con `ok: true`**: el mapeo es
+  `item.billofmaterials = bom.id`. El lector se arma con ese join y la cobertura
+  dice cuántos de los 2115 ensambles tienen BOM.
+- **Si ese join falla con "column not found"**: la columna se llama de otra
+  forma; los `item_col_*` dicen cuál existe. Si ninguna existe, el mapeo está en
+  `bom.restricttoassemblies` (lista de ensambles permitidos) y hay que decidir
+  con `bom_restricto` si sirve para todos o solo para algunos BOM.
+- **`revisiones_multiples`**: si devuelve filas, un BOM tiene más de una
+  revisión y hay que fijar la regla. `bom_revision_por_defecto` dice si
+  `bom.bomrevision` apunta a una revisión concreta; si es así, se usa esa y la
+  regla queda escrita en `docs/REGLAS.md`.
+- **`componentes_fraccionarios` y `bomquantity_cero`**: confirman si
+  `quantity / bomquantity` es la cantidad por pieza y si hay que proteger la
+  división por cero. `componentyield` (rendimiento) se mira antes de decidir si
+  entra en la fórmula.
+- **`*_total`**: si los componentes pasan de 5000, el lector pagina con
+  `?limit=1000&offset=N` (mismo patrón que `PP_fetchNetSuiteOperationCatalog_`).
+
+Con ese JSON escribo el lector (paso 4), el motor (paso 6) y dejo la regla de
+revisión escrita al lado del código.
