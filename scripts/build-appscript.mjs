@@ -127,7 +127,7 @@ export function resolverCredencialesSupabase(opciones = {}) {
   };
 }
 
-function renderPlanningPage(template, styles, inspectionStyles, backendBridge, plannerCore, workflowCore, inspectionCore, app, inspectionApp, performanceClient, generatedComment, pwaHead = "", xlsxReader = "") {
+function renderPlanningPage(template, styles, inspectionStyles, backendBridge, plannerCore, workflowCore, inspectionCore, app, inspectionApp, performanceClient, generatedComment, pwaHead = "", xlsxReader = "", forecastCore = "") {
   const templateWithHead = pwaHead
     ? template.replace('    <link rel="icon" href="data:," />', '    <link rel="icon" href="data:," />\n' + pwaHead)
     : template;
@@ -141,6 +141,7 @@ function renderPlanningPage(template, styles, inspectionStyles, backendBridge, p
     .replace("{{PLANNING_STYLES}}", styles.trimEnd())
     .replace("{{INSPECTION_STYLES}}", inspectionStyles.trimEnd())
     .replace("{{PLANNER_CORE}}", plannerCore.trimEnd())
+    .replace("{{FORECAST_CORE}}", () => forecastCore.trimEnd())
     // Funcion y no cadena: si el codigo reemplazado trae "$'" o "$&", String.replace los
     // interpreta como patrones y reinyecta parte del texto (dejaba {{XLSX_READER}} sin
     // reemplazar). Con una funcion el valor entra literal.
@@ -683,7 +684,7 @@ export async function buildProject(opciones = {}) {
     mkdir(siteDir, { recursive: true }),
   ]);
 
-  const [template, styles, bridgeSource, plannerCore, workflowCore, inspectionCore, appSource, inspectionApp, performanceClient, fluidClient, inspectionStyles, skillsSource, supabaseReaderRaw, supabaseAuthRaw, catalogBootRaw, catalogApplyRaw, supabaseWriterRaw, eventLogRaw, supabaseBridgeReplacementRaw, ingestaTriggerRaw, prdTemplate, prdStyles, prdCore, prdAppSource, xlsxReader] = await Promise.all([
+  const [template, styles, bridgeSource, plannerCore, workflowCore, inspectionCore, appSource, inspectionApp, performanceClient, fluidClient, inspectionStyles, skillsSource, supabaseReaderRaw, supabaseAuthRaw, catalogBootRaw, catalogApplyRaw, supabaseWriterRaw, eventLogRaw, supabaseBridgeReplacementRaw, ingestaTriggerRaw, prdTemplate, prdStyles, prdCore, prdAppSource, xlsxReader, forecastCore] = await Promise.all([
     read("src/web/planning/index.template.html"),
     read("src/web/planning/styles.css"),
     read("src/web/shared/apps-script-bridge-client.js"),
@@ -709,6 +710,7 @@ export async function buildProject(opciones = {}) {
     read("src/web/prd/prd-core.js"),
     read("src/web/prd/prd-app.js"),
     read("src/web/planning/xlsx-reader.js"),
+    read("src/web/planning/forecast-core.js"),
   ]);
   const backendBridge = bridgeSource.replace("__PP_APPS_SCRIPT_WEB_APP_URL__", appsScriptWebAppUrl);
   // La URL y la clave PUBLICABLE (cliente) de Supabase nunca estan en el repo. Se resuelven UNA sola
@@ -802,6 +804,7 @@ export async function buildProject(opciones = {}) {
     "<!-- Generado para Apps Script por npm run build. No editar directamente. -->",
     "",
     xlsxReader,
+    forecastCore,
   );
   const pagesIndex = renderPlanningPage(
     template,
@@ -817,6 +820,7 @@ export async function buildProject(opciones = {}) {
     "<!-- Generado para GitHub Pages por npm run build. No editar directamente. -->",
     '    <link rel="manifest" href="./manifest.webmanifest" />',
     xlsxReader,
+    forecastCore,
   );
   const pagesBuildId = createHash("sha256").update(pagesIndex).digest("hex").slice(0, 12);
 

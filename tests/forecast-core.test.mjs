@@ -1,0 +1,288 @@
+// =============================================================================
+// MOTOR DEL FORECAST DE MATERIALES (forecast-core.js)
+// =============================================================================
+// Cada caso es una regla del plan aprobado (2026-12-14). No hay red ni DOM: el
+// motor recibe datos y devuelve el reporte, y aqui se comprueba con fixtures.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import vm from "node:vm";
+
+const fuente = await readFile(path.resolve("src/web/planning/forecast-core.js"), "utf8");
+
+function cargar() {
+  const contexto = { globalThis: {} };
+  vm.runInNewContext(fuente, contexto, { filename: "forecast-core.js" });
+  return contexto.globalThis.ForecastCore;
+}
+
+const core = cargar();
+
+/** Convierte lo que nace dentro del vm a objetos del host para comparar. */
+const plano = (v) => JSON.parse(JSON.stringify(v));
+
+function reporte(extra) {
+  return plano(core.construirReporte(Object.assign({
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [] },
+    bom: [],
+    items: [],
+    inventario: [],
+    ordenesVenta: [],
+    ordenes: [],
+    materiales: [],
+  }, extra || {})));
+}
+
+const fila = (rep, material) => rep.filas.find((f) => f.material === material);
+
+/** Compara numeros con tolerancia: hay cantidades fraccionarias. */
+function cerca(actual, esperado, mensaje) {
+  assert.ok(Math.abs(Number(actual) - Number(esperado)) < 1e-9,
+    (mensaje || "numero") + ": se esperaba " + esperado + " y llego " + actual);
+}
+
+function cercaLista(actual, esperado, mensaje) {
+  assert.equal(actual.length, esperado.length, (mensaje || "") + ": largo");
+  for (let i = 0; i < esperado.length; i++) cerca(actual[i], esperado[i], (mensaje || "") + " mes " + (i + 1));
+}
+
+const PLASTA = "PLANTA MM DEL LLANO";
+
+const ART = (code, type) => ({ code: code, description: "Desc " + code, type: type || "InvtPart" });
+
+test("NP sin OTs ni OV: la necesidad es forecast x cantidad y el faltante se arrastra", () => {
+  const rep = reporte({
+    forecast: {
+      mesInicio: "2027-01-01",
+      meses: 3,
+      lineas: [
+        { np: "NP1", mes: "2027-01-01", cantidad: 10 },
+        { np: "NP1", mes: "2027-02-01", cantidad: 10 },
+        { np: "NP1", mes: "2027-03-01", cantidad: 10 },
+      ],
+    },
+    bom: [
+      { np: "NP1", componente: "MAT", cantidad: 0.127, unidad: "KG" },
+      { np: "NP1", componente: "MAT2", cantidad: 0.49742, unidad: "KG" },
+    ],
+    items: [ART("NP1", "Assembly"), ART("MAT"), ART("MAT2")],
+  });
+  const mat = fila(rep, "MAT");
+  cercaLista(mat.necesidad, [1.27, 1.27, 1.27], "necesidad MAT");
+  cercaLista(mat.faltante, [1.27, 2.54, 3.81], "faltante acumulado MAT");
+  assert.equal(mat.primerMesFaltante, 1);
+  cerca(mat.faltanteTotal, 3.81, "faltante total");
+  assert.equal(mat.tipo, "Comprado");
+  assert.equal(mat.unidad, "KG");
+  // El fraccionario no se redondea (RULE-SUP-046).
+  const mat2 = fila(rep, "MAT2");
+  cerca(mat2.necesidad[0], 4.9742, "0.49742 x 10");
+  // El NP terminado tambien es una fila: lo que hay que fabricar.
+  const np = fila(rep, "NP1");
+  assert.equal(np.tipo, "Subensamble");
+  cercaLista(np.necesidad, [10, 10, 10], "necesidad NP");
+});
+
+test("la OV es techo, nunca suma: forecast 100 con OV 100 da 100; con OV 150 da 150", () => {
+  const ov = (cantidad) => [{
+    date: "2027-01-10", status: "Abierta",
+    lines: [{ item: "NP1", cantidad: cantidad, pendiente: cantidad }],
+  }];
+  const base = {
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 100 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+  };
+  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(100) })), "MAT").necesidad[0], 100, "OV igual al forecast");
+  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(150) })), "MAT").necesidad[0], 150, "OV mayor que el forecast");
+});
+
+test("una OV anterior al horizonte cae al mes 1; una posterior queda fuera y se avisa", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenesVenta: [
+      { date: "2026-12-20", status: "Abierta", lines: [{ item: "NP1", cantidad: 7, pendiente: 7 }] },
+      { date: "2027-09-01", status: "Abierta", lines: [{ item: "NP1", cantidad: 4, pendiente: 4 }] },
+    ],
+  });
+  cercaLista(fila(rep, "MAT").necesidad, [7, 0, 0], "OV de diciembre");
+  assert.ok(rep.avisos.some((a) => a.tipo === "ov_fuera_horizonte"), "tiene que avisar de la OV fuera del horizonte");
+});
+
+test("las OTs abiertas del NP cubren primero los meses mas proximos", () => {
+  const rep = reporte({
+    forecast: {
+      mesInicio: "2027-01-01", meses: 3,
+      lineas: [1, 2, 3].map((m) => ({ np: "NP1", mes: "2027-0" + m + "-01", cantidad: 10 })),
+    },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenes: [{ ot: "100", item: "NP1", quantity: 20, builtQuantity: 5, cerrada: false }],
+  });
+  cercaLista(fila(rep, "MAT").necesidad, [0, 5, 10], "OT de 15 cubre enero y parte de febrero");
+});
+
+test("una OT cerrada no cubre demanda, y sus materiales pendientes no consumen inventario", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    inventario: [{ item: "MAT", location: PLASTA, available: 10 }],
+    ordenes: [{ ot: "900", item: "NP1", quantity: 10, builtQuantity: 0, status: "Orden de trabajo : Cerrada" }],
+    materiales: [{ ot: "900", component: "MAT", pending: 10 }],
+  });
+  cercaLista(fila(rep, "MAT").necesidad, [10], "la OT cerrada no cubre");
+  cerca(fila(rep, "MAT").libre, 10, "el material de una OT cerrada no consume");
+});
+
+test("el inventario del NP terminado tambien netea la demanda", () => {
+  const rep = reporte({
+    forecast: {
+      mesInicio: "2027-01-01", meses: 2,
+      lineas: [
+        { np: "NP1", mes: "2027-01-01", cantidad: 10 },
+        { np: "NP1", mes: "2027-02-01", cantidad: 10 },
+      ],
+    },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    inventario: [{ item: "NP1", location: PLASTA, available: 10 }],
+  });
+  cercaLista(fila(rep, "MAT").necesidad, [0, 10], "las piezas terminadas cubren el primer mes");
+});
+
+test("subensamble: su inventario netea y su OT resta su salida", () => {
+  const base = {
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [
+      { np: "NP1", componente: "SUB", cantidad: 2 },
+      { np: "SUB", componente: "MAT", cantidad: 3 },
+    ],
+    items: [ART("NP1", "Assembly"), ART("SUB", "Assembly"), ART("MAT")],
+    inventario: [{ item: "SUB", location: PLASTA, available: 10 }],
+  };
+  cerca(fila(reporte(base), "MAT").necesidad[0], 30, "20 de SUB menos 10 de inventario");
+  const conOt = Object.assign({}, base, {
+    ordenes: [{ ot: "77", item: "SUB", quantity: 5, builtQuantity: 0, cerrada: false }],
+  });
+  cerca(fila(reporte(conOt), "MAT").necesidad[0], 15, "la OT de SUB resta 5");
+});
+
+test("multinivel de tres niveles multiplica las cantidades", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 5 }] },
+    bom: [
+      { np: "NP1", componente: "SUB1", cantidad: 2 },
+      { np: "SUB1", componente: "SUB2", cantidad: 3 },
+      { np: "SUB2", componente: "MAT", cantidad: 4 },
+    ],
+    items: [ART("NP1", "Assembly"), ART("SUB1", "Assembly"), ART("SUB2", "Assembly"), ART("MAT")],
+  });
+  cerca(fila(rep, "MAT").necesidad[0], 120, "5 x 2 x 3 x 4");
+});
+
+test("un ciclo no recursa infinito y deja aviso", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "A", mes: "2027-01-01", cantidad: 1 }] },
+    bom: [
+      { np: "A", componente: "B", cantidad: 1 },
+      { np: "B", componente: "A", cantidad: 1 },
+    ],
+    items: [ART("A", "Assembly"), ART("B", "Assembly")],
+  });
+  assert.ok(rep.avisos.some((a) => a.tipo === "ciclo"), "tiene que avisar del ciclo");
+  assert.ok(rep.filas.length >= 1, "el reporte sigue saliendo");
+});
+
+test("un NP sin BOM se trata como material y se avisa", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 4 }] },
+    bom: [],
+    items: [ART("NP1", "Assembly")],
+  });
+  const np = fila(rep, "NP1");
+  assert.equal(np.tipo, "Sin BOM");
+  assert.equal(np.aviso, "sin BOM en NetSuite");
+  cerca(np.necesidad[0], 4, "se muestra como material");
+  assert.ok(rep.avisos.some((a) => a.tipo === "sin_bom"));
+});
+
+test("libre = disponible - material pendiente de OTs abiertas, y nunca negativo", () => {
+  const base = {
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    // La OT 55 produce OTRO articulo y consume MAT: asi el libre se mide sin
+    // que la OT cubra la demanda del NP1 (que es lo que prueba el caso de arriba).
+    ordenes: [{ ot: "55", item: "NP2", quantity: 10, builtQuantity: 0, cerrada: false }],
+  };
+  const rep = reporte(Object.assign({}, base, {
+    inventario: [{ item: "MAT", location: PLASTA, available: 5 }],
+    materiales: [{ ot: "55", component: "MAT", pending: 3 }],
+  }));
+  cerca(fila(rep, "MAT").libre, 2, "5 disponibles menos 3 pendientes de la OT");
+  const rep2 = reporte(Object.assign({}, base, {
+    inventario: [{ item: "MAT", location: PLASTA, available: 2 }],
+    materiales: [{ ot: "55", component: "MAT", pending: 5 }],
+  }));
+  cerca(fila(rep2, "MAT").libre, 0, "no queda negativo");
+});
+
+test("el mismo material en dos NPs: una fila, suma y desglose por NP", () => {
+  const rep = reporte({
+    forecast: {
+      mesInicio: "2027-01-01", meses: 1,
+      lineas: [
+        { np: "NP1", mes: "2027-01-01", cantidad: 10 },
+        { np: "NP2", mes: "2027-01-01", cantidad: 10 },
+      ],
+    },
+    bom: [
+      { np: "NP1", componente: "MAT", cantidad: 1 },
+      { np: "NP2", componente: "MAT", cantidad: 2 },
+    ],
+    items: [ART("NP1", "Assembly"), ART("NP2", "Assembly"), ART("MAT")],
+  });
+  const mats = rep.filas.filter((f) => f.material === "MAT");
+  assert.equal(mats.length, 1, "el material va una sola vez");
+  cerca(mats[0].necesidad[0], 30, "10 + 20");
+  const origen = Object.fromEntries(mats[0].desglose.map((d) => [d.np, d.cantidad]));
+  cerca(origen.NP1, 10, "desglose NP1");
+  cerca(origen.NP2, 20, "desglose NP2");
+  const suma = mats[0].desglose.reduce((t, d) => t + d.cantidad, 0);
+  cerca(suma, 30, "el desglose cuadra con la necesidad");
+});
+
+test("el horizonte llega a 24 meses y no inventa meses fuera del rango", () => {
+  const h = plano(core.construirHorizonte("2027-01-01", 24));
+  assert.equal(h.length, 24);
+  assert.equal(h[0].clave, "2027-01");
+  assert.equal(h[23].clave, "2028-12");
+  assert.equal(h[0].etiqueta, "ene-27");
+  const rep = reporte({
+    forecast: {
+      mesInicio: "2027-01-01", meses: 2,
+      lineas: [
+        { np: "NP1", mes: "2027-01-01", cantidad: 5 },
+        { np: "NP1", mes: "2027-06-01", cantidad: 99 },
+      ],
+    },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+  });
+  assert.equal(rep.filas[0].necesidad.length, 2, "el horizonte manda: 2 meses");
+  cerca(fila(rep, "MAT").necesidad[0], 5, "la linea de junio queda fuera");
+});
+
+test("la OV de un mes posterior al horizonte no se cuenta ni se mueve al ultimo mes", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 2, lineas: [] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenesVenta: [{ date: "2027-05-01", status: "Abierta", lines: [{ item: "NP1", cantidad: 9, pendiente: 9 }] }],
+  });
+  assert.equal(fila(rep, "MAT"), undefined, "sin demanda no hay fila");
+});

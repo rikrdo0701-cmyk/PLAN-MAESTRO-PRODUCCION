@@ -1,0 +1,479 @@
+// =============================================================================
+// MOTOR DEL FORECAST DE MATERIALES (funcion pura, sin DOM ni red)
+// =============================================================================
+// QUE HACE. Recibe el forecast capturado (cantidades por NP y mes), el BOM
+// maestro espejo de NetSuite, el inventario de Planta MM del Llano, las OVs
+// abiertas, las OTs abiertas y sus materiales pendientes, y devuelve el reporte
+// de que material falta mes a mes. No lee nada por su cuenta: todo entra por
+// argumento, para poder probarlo con fixtures.
+//
+// REGLAS (decision del usuario 2026-12-14, plan del forecast):
+//
+//   1. El forecast es un TECHO, no una suma. La demanda del mes es
+//      max(forecast, OV del mes). Una OV nunca se suma encima del forecast: si
+//      el forecast ya la cubre, la OV no agrega demanda.
+//   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
+//      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
+//   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
+//      primero (FIFO). Lo ya ensamblado no cuenta: solo `cantidad - ensamblada`.
+//   4. Libre(X) = max(0, disponible(X) - material pendiente de las OTs abiertas
+//      que consumen X). El inventario libre se consume FIFO mes a mes.
+//   5. La explosion es multinivel y netea en CADA nivel: un subensamble primero
+//      usa su inventario y sus OTs, y solo lo que hay que producir se abre a sus
+//      componentes. El inventario del NP terminado tambien netea.
+//   6. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
+//   7. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
+//      libre). Una necesidad de marzo que no se cubre sigue faltando en abril.
+//
+// Mismo patron de modulo que planner-core.js: `window.ForecastCore` en la
+// pagina y `module.exports` en las pruebas.
+(function initForecastCore(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.ForecastCore = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function createForecastCore() {
+  "use strict";
+
+  const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const MAX_MESES = 24;
+  // Literal de la ubicacion, igual que el reporte Faltantes (app.js ~10598). Si
+  // NetSuite la renombra, el inventario sale en 0; ya es asi hoy.
+  const UBICACION_PLANTA = "PLANTA MM DEL LLANO";
+  // Componente de costo, no material (medido: 1930 de 2376 filas de materials).
+  const COMPONENTE_DUMMY = "COSTO 0 MANUFACTURA";
+
+  function texto(valor) {
+    return String(valor == null ? "" : valor).trim();
+  }
+
+  function codigo(valor) {
+    return texto(valor).toUpperCase();
+  }
+
+  function numero(valor) {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function noNegativo(valor) {
+    return Math.max(0, numero(valor));
+  }
+
+  function dosDigitos(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  /** Primer dia del mes de `valor`, o null si no se reconoce. */
+  function normalizarMesInicio(valor) {
+    if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+      return new Date(Date.UTC(valor.getUTCFullYear(), valor.getUTCMonth(), 1));
+    }
+    const s = texto(valor);
+    const iso = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(s);
+    if (iso) {
+      const anio = Number(iso[1]);
+      const mes = Number(iso[2]);
+      if (mes >= 1 && mes <= 12) return new Date(Date.UTC(anio, mes - 1, 1));
+    }
+    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (dmy) {
+      const dia = Number(dmy[1]);
+      const mes = Number(dmy[2]);
+      const anio = Number(dmy[3]);
+      if (mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31) return new Date(Date.UTC(anio, mes - 1, 1));
+    }
+    return null;
+  }
+
+  /**
+   * Los meses consecutivos del horizonte, con su clave `aaaa-mm`, su etiqueta
+   * corta (`ene-27`) y su fecha de dia 1. `meses` se acota a 1..24, que es el
+   * mismo rango del check de `forecasts.meses` en la base.
+   */
+  function construirHorizonte(mesInicio, meses) {
+    const inicio = normalizarMesInicio(mesInicio);
+    if (!inicio) throw new Error("mesInicio invalido: " + texto(mesInicio));
+    const total = Math.max(1, Math.min(MAX_MESES, Math.trunc(numero(meses)) || 12));
+    const salida = [];
+    for (let i = 0; i < total; i++) {
+      const fecha = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + i, 1));
+      const anio = fecha.getUTCFullYear();
+      const mes = fecha.getUTCMonth() + 1;
+      salida.push({
+        clave: anio + "-" + dosDigitos(mes),
+        etiqueta: MESES_CORTOS[mes - 1] + "-" + String(anio).slice(-2),
+        fecha: anio + "-" + dosDigitos(mes) + "-01",
+        anio: anio,
+        mes: mes,
+      });
+    }
+    return salida;
+  }
+
+  /** Clave `aaaa-mm` de una fecha (ISO, dd/mm/aaaa o Date). "" si no se reconoce. */
+  function claveDeFecha(valor) {
+    if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+      return valor.getUTCFullYear() + "-" + dosDigitos(valor.getUTCMonth() + 1);
+    }
+    const s = texto(valor);
+    const iso = /^(\d{4})-(\d{1,2})/.exec(s);
+    if (iso) return iso[1] + "-" + dosDigitos(Number(iso[2]));
+    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (dmy) return dmy[3] + "-" + dosDigitos(Number(dmy[2]));
+    return "";
+  }
+
+  function mapaItems(lista) {
+    const mapa = new Map();
+    for (let i = 0; i < (lista || []).length; i++) {
+      const it = lista[i];
+      if (!it) continue;
+      const clave = codigo(it.code != null ? it.code : it.codigo);
+      if (!clave) continue;
+      const tipo = codigo(it.type != null ? it.type : it.tipo);
+      mapa.set(clave, {
+        descripcion: texto(it.description != null ? it.description : it.descripcion),
+        esEnsamble: it.isAssembly === true || Boolean(it.es_ensamblaje) || tipo === "ASSEMBLY",
+      });
+    }
+    return mapa;
+  }
+
+  /** Existencia DISPONIBLE por articulo, solo de Planta MM del Llano. */
+  function mapaInventario(lista) {
+    const mapa = new Map();
+    for (let i = 0; i < (lista || []).length; i++) {
+      const fila = lista[i];
+      if (!fila) continue;
+      const ubicacion = codigo(fila.location != null ? fila.location : fila.ubicacion);
+      if (ubicacion !== UBICACION_PLANTA) continue;
+      const item = codigo(fila.item);
+      if (!item) continue;
+      const disponible = fila.available != null ? numero(fila.available) : numero(fila.disponible);
+      mapa.set(item, (mapa.get(item) || 0) + disponible);
+    }
+    return mapa;
+  }
+
+  function otCerrada(ot) {
+    if (!ot) return true;
+    if (typeof ot.cerrada === "boolean") return ot.cerrada;
+    const estatus = codigo(ot.status != null ? ot.status : ot.estatus);
+    if (!estatus) return false;
+    return estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0
+      || estatus.indexOf("COMPLET") >= 0 || estatus.indexOf("CANCEL") >= 0;
+  }
+
+  // Lineas de impuesto, flete y servicio: no son articulos (app.js ~10614).
+  function esLineaNoArticulo(np) {
+    if (/^IVA\b/.test(np) || /\bIVA\b/.test(np)) return true;
+    if (/^IMPUESTO\b/.test(np)) return true;
+    if (/\bFLETE\b/.test(np) || /\bSERVICIO\b/.test(np)) return true;
+    return false;
+  }
+
+  function pendienteDeLineaOV(linea) {
+    const cantidad = noNegativo(linea.cantidad);
+    if (linea.pendiente != null && String(linea.pendiente) !== "" && Number.isFinite(Number(linea.pendiente))) {
+      return Math.abs(Number(linea.pendiente));
+    }
+    if (linea.enviado != null && String(linea.enviado) !== "" && Number.isFinite(Number(linea.enviado))) {
+      return Math.max(0, cantidad - numero(linea.enviado));
+    }
+    return cantidad;
+  }
+
+  /**
+   * El reporte completo. Ver el encabezado del archivo para las reglas.
+   *
+   * @param {object} entrada
+   *   forecast      { mesInicio, meses, lineas:[{np, mes, cantidad}] }
+   *   bom           filas de `forecast_bom` ({np, componente, cantidad, unidad, componente_es_ensamble})
+   *   items         catalogo mapeado ({code, description, type, isAssembly}) o filas crudas
+   *   inventario    filas de `inventory` ({item, location, available})
+   *   ordenesVenta  filas de `sales_orders` ({date, status, lines:[{item, cantidad, enviado, pendiente}]})
+   *   ordenes       filas de `work_orders` ({ot, item, quantity, builtQuantity, cerrada})
+   *   materiales    filas de `materials` ({ot, component, pending})
+   * @returns {{horizonte: object[], filas: object[], avisos: object[]}}
+   */
+  function construirReporte(entrada) {
+    const datos = entrada || {};
+    const pronostico = datos.forecast || {};
+    const horizonte = construirHorizonte(pronostico.mesInicio, pronostico.meses);
+    const totalMeses = horizonte.length;
+    const indiceMes = {};
+    for (let i = 0; i < totalMeses; i++) indiceMes[horizonte[i].clave] = i + 1;
+
+    const items = mapaItems(datos.items);
+    const inventario = mapaInventario(datos.inventario);
+    const avisos = [];
+
+    // --- OTs abiertas: lo que todavia producen y lo que todavia consumen ----
+    const otsAbiertas = new Set();
+    const otsProducen = new Map();
+    const ordenes = datos.ordenes || [];
+    for (let i = 0; i < ordenes.length; i++) {
+      const ot = ordenes[i];
+      if (!ot || otCerrada(ot)) continue;
+      const folio = codigo(ot.ot);
+      if (folio) otsAbiertas.add(folio);
+      const np = codigo(ot.item);
+      if (!np) continue;
+      const pendiente = Math.max(0, numero(ot.quantity) - numero(ot.builtQuantity));
+      otsProducen.set(np, (otsProducen.get(np) || 0) + pendiente);
+    }
+    const consumoPendiente = new Map();
+    const materiales = datos.materiales || [];
+    for (let i = 0; i < materiales.length; i++) {
+      const fila = materiales[i];
+      if (!fila) continue;
+      if (!otsAbiertas.has(codigo(fila.ot))) continue;
+      const componente = codigo(fila.component != null ? fila.component : fila.componente);
+      if (!componente || componente === COMPONENTE_DUMMY) continue;
+      consumoPendiente.set(componente, (consumoPendiente.get(componente) || 0) + noNegativo(fila.pending != null ? fila.pending : fila.pendiente));
+    }
+
+    // --- BOM maestro: una lista de hijos por NP ------------------------------
+    const bomPorNp = new Map();
+    const ensambleDeclarado = new Set();
+    const bom = datos.bom || [];
+    for (let i = 0; i < bom.length; i++) {
+      const fila = bom[i];
+      if (!fila) continue;
+      const np = codigo(fila.np);
+      const componente = codigo(fila.componente);
+      const cantidad = numero(fila.cantidad);
+      if (!np || !componente || componente === COMPONENTE_DUMMY || !(cantidad > 0)) continue;
+      if (!bomPorNp.has(np)) bomPorNp.set(np, []);
+      bomPorNp.get(np).push({ componente: componente, cantidad: cantidad, unidad: texto(fila.unidad) });
+      if (fila.componente_es_ensamble === true || String(fila.componente_es_ensamble).toLowerCase() === "true") {
+        ensambleDeclarado.add(componente);
+      }
+    }
+
+    // --- Nodos: los que tienen demanda propia (forecast u OV) ----------------
+    const nodos = new Map();
+    function nodoDe(np) {
+      let nodo = nodos.get(np);
+      if (!nodo) {
+        nodo = {
+          np: np,
+          forecast: new Array(totalMeses + 1).fill(0),
+          ov: new Array(totalMeses + 1).fill(0),
+          heredada: new Array(totalMeses + 1).fill(0),
+          demanda: new Array(totalMeses + 1).fill(0),
+          demandaNeta: new Array(totalMeses + 1).fill(0),
+          aProducir: new Array(totalMeses + 1).fill(0),
+          fuentes: [],
+          unidad: "",
+          libre: 0,
+        };
+        for (let m = 0; m <= totalMeses; m++) nodo.fuentes.push(new Map());
+        nodos.set(np, nodo);
+      }
+      return nodo;
+    }
+
+    const lineas = pronostico.lineas || [];
+    for (let i = 0; i < lineas.length; i++) {
+      const linea = lineas[i];
+      if (!linea) continue;
+      const np = codigo(linea.np);
+      const mes = indiceMes[claveDeFecha(linea.mes)];
+      const cantidad = numero(linea.cantidad);
+      if (!np || !mes || !(cantidad > 0)) continue;
+      const nodo = nodoDe(np);
+      nodo.forecast[mes] += cantidad;
+    }
+
+    let ovFueraDeHorizonte = 0;
+    const ordenesVenta = datos.ordenesVenta || [];
+    for (let i = 0; i < ordenesVenta.length; i++) {
+      const ov = ordenesVenta[i];
+      if (!ov) continue;
+      const estatus = codigo(ov.status != null ? ov.status : ov.estatus);
+      if (estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0 || estatus.indexOf("FACTURAD") >= 0) continue;
+      const clave = claveDeFecha(ov.date != null ? ov.date : ov.fecha);
+      let mes = indiceMes[clave] || 0;
+      if (!mes && clave && clave < horizonte[0].clave) mes = 1;
+      const detalle = ov.lines || [];
+      for (let l = 0; l < detalle.length; l++) {
+        const linea = detalle[l];
+        if (!linea) continue;
+        const np = codigo(linea.item);
+        if (!np || esLineaNoArticulo(np)) continue;
+        const pendiente = pendienteDeLineaOV(linea);
+        if (!(pendiente > 0)) continue;
+        if (!mes) { ovFueraDeHorizonte++; continue; }
+        nodoDe(np).ov[mes] += pendiente;
+      }
+    }
+
+    // --- Orden topologico seguro para ciclos ---------------------------------
+    // Los nodos se visitan desde los que tienen demanda propia. Una arista que
+    // vuelve a un ancestro (ciclo) se corta y se avisa: ni recursion infinita ni
+    // un reporte mudo.
+    const estado = new Map();
+    const orden = [];
+    const aristasRotas = new Set();
+    function visitar(np) {
+      const e = estado.get(np) || 0;
+      if (e === 1 || e === 2) return;
+      estado.set(np, 1);
+      const hijos = bomPorNp.get(np) || [];
+      for (let i = 0; i < hijos.length; i++) {
+        const hijo = hijos[i].componente;
+        if (estado.get(hijo) === 1) {
+          aristasRotas.add(np + "|" + hijo);
+          avisos.push({
+            tipo: "ciclo",
+            np: np,
+            componente: hijo,
+            mensaje: "El BOM tiene un ciclo: " + np + " contiene a " + hijo + " y " + hijo + " lo vuelve a contener. Esa arista se ignora.",
+          });
+          continue;
+        }
+        visitar(hijo);
+      }
+      estado.set(np, 2);
+      orden.push(np);
+    }
+    nodos.forEach(function (_nodo, np) { visitar(np); });
+    const procesar = orden.slice().reverse(); // padres antes que hijos
+
+    function procesarNodo(nodo) {
+      // 1. Demanda: heredada de los padres + techo propio (max(forecast, OV)).
+      for (let m = 1; m <= totalMeses; m++) {
+        const propia = Math.max(nodo.forecast[m], nodo.ov[m]);
+        nodo.demanda[m] = nodo.heredada[m] + propia;
+        if (propia > 0) {
+          nodo.fuentes[m].set(nodo.np, (nodo.fuentes[m].get(nodo.np) || 0) + propia);
+        }
+      }
+      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos.
+      let restanteOts = otsProducen.get(nodo.np) || 0;
+      for (let m = 1; m <= totalMeses; m++) {
+        const cubre = Math.min(restanteOts, nodo.demanda[m]);
+        restanteOts -= cubre;
+        nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+      }
+      // 3. Inventario libre, FIFO mes a mes.
+      const disponible = inventario.get(nodo.np) || 0;
+      const consumo = consumoPendiente.get(nodo.np) || 0;
+      nodo.libre = Math.max(0, disponible - consumo);
+      let restanteLibre = nodo.libre;
+      for (let m = 1; m <= totalMeses; m++) {
+        const cubre = Math.min(restanteLibre, nodo.demandaNeta[m]);
+        restanteLibre -= cubre;
+        nodo.aProducir[m] = Math.max(0, nodo.demandaNeta[m] - cubre);
+      }
+      // 4. Explosion multinivel: solo lo que hay que producir se abre.
+      const hijos = bomPorNp.get(nodo.np);
+      if (!hijos || !hijos.length) return;
+      for (let i = 0; i < hijos.length; i++) {
+        const hijoBom = hijos[i];
+        if (aristasRotas.has(nodo.np + "|" + hijoBom.componente)) continue;
+        for (let m = 1; m <= totalMeses; m++) {
+          if (!(nodo.aProducir[m] > 0)) continue;
+          const cantidad = nodo.aProducir[m] * hijoBom.cantidad;
+          if (!(cantidad > 0)) continue;
+          const hijo = nodoDe(hijoBom.componente);
+          if (!hijo.unidad) hijo.unidad = hijoBom.unidad;
+          hijo.heredada[m] += cantidad;
+          hijo.fuentes[m].set(nodo.np, (hijo.fuentes[m].get(nodo.np) || 0) + cantidad);
+        }
+      }
+    }
+
+    for (let i = 0; i < procesar.length; i++) {
+      const nodo = nodos.get(procesar[i]);
+      if (nodo) procesarNodo(nodo);
+    }
+
+    // --- Filas del reporte ---------------------------------------------------
+    const filas = [];
+    nodos.forEach(function (nodo) {
+      const tieneBom = bomPorNp.has(nodo.np);
+      const hayDemanda = nodo.demandaNeta.some(function (v) { return v > 0; });
+      if (!hayDemanda) return;
+      if (tieneBom && !nodo.aProducir.some(function (v) { return v > 0; })) return;
+
+      const info = items.get(nodo.np);
+      const esEnsamble = Boolean(info && info.esEnsamble) || ensambleDeclarado.has(nodo.np);
+      let tipo = "Comprado";
+      let aviso = "";
+      if (tieneBom) tipo = "Subensamble";
+      else if (esEnsamble) {
+        tipo = "Sin BOM";
+        aviso = "sin BOM en NetSuite";
+        avisos.push({ tipo: "sin_bom", np: nodo.np, mensaje: nodo.np + ": no tiene BOM en NetSuite; se trata como material." });
+      }
+
+      const necesidad = [];
+      const faltante = [];
+      let acumuladoNecesidad = 0;
+      let primerMesFaltante = 0;
+      for (let m = 1; m <= totalMeses; m++) {
+        acumuladoNecesidad += nodo.demandaNeta[m];
+        const falta = Math.max(0, acumuladoNecesidad - nodo.libre);
+        necesidad.push(nodo.demandaNeta[m]);
+        faltante.push(falta);
+        if (!primerMesFaltante && falta > 0) primerMesFaltante = m;
+      }
+
+      // Desglose por NP: reparte la necesidad neta del mes en proporcion a lo que
+      // cada padre aporto, para que la hoja "Por NP" cuadre con "Materiales".
+      const desglose = [];
+      for (let m = 1; m <= totalMeses; m++) {
+        const neto = nodo.demandaNeta[m];
+        if (!(neto > 0)) continue;
+        const factor = nodo.demanda[m] > 0 ? neto / nodo.demanda[m] : 0;
+        nodo.fuentes[m].forEach(function (bruto, origen) {
+          const cantidad = bruto * factor;
+          if (cantidad > 0) desglose.push({ np: origen, mes: horizonte[m - 1].clave, cantidad: cantidad });
+        });
+      }
+
+      filas.push({
+        material: nodo.np,
+        descripcion: info ? info.descripcion : "",
+        unidad: nodo.unidad,
+        tipo: tipo,
+        libre: nodo.libre,
+        necesidad: necesidad,
+        faltante: faltante,
+        primerMesFaltante: primerMesFaltante,
+        faltanteTotal: faltante.length ? faltante[faltante.length - 1] : 0,
+        desglose: desglose,
+        aviso: aviso,
+      });
+    });
+
+    filas.sort(function (a, b) {
+      const pa = a.primerMesFaltante || 9999;
+      const pb = b.primerMesFaltante || 9999;
+      if (pa !== pb) return pa - pb;
+      if (b.faltanteTotal !== a.faltanteTotal) return b.faltanteTotal - a.faltanteTotal;
+      return a.material < b.material ? -1 : a.material > b.material ? 1 : 0;
+    });
+
+    if (ovFueraDeHorizonte > 0) {
+      avisos.push({
+        tipo: "ov_fuera_horizonte",
+        cantidad: ovFueraDeHorizonte,
+        mensaje: ovFueraDeHorizonte + " linea(s) de OV con fecha posterior al horizonte no se contaron: no son demanda de estos meses.",
+      });
+    }
+
+    return { horizonte: horizonte, filas: filas, avisos: avisos };
+  }
+
+  return {
+    construirReporte: construirReporte,
+    construirHorizonte: construirHorizonte,
+    normalizarMesInicio: normalizarMesInicio,
+    claveDeFecha: claveDeFecha,
+    UBICACION_PLANTA: UBICACION_PLANTA,
+    COMPONENTE_DUMMY: COMPONENTE_DUMMY,
+  };
+});
