@@ -483,6 +483,29 @@ test("siembra: el mismo componente en dos NPs son dos filas del BOM", () => {
   cerca(s.filas[1].cantidad, 0.5);
 });
 
+test("siembra: con `nps` solo arma el BOM del escenario, no el de todo el historico", () => {
+  // Bug 2026-12-15: sin filtro, sembrar metia al BOM (y a la cuadricula) los NP
+  // de todas las OTs, partes que nadie habia capturado.
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("1", "NP1", 10), OT("2", "NP2", 10)],
+    materiales: [MAT("1", "NP1", "MAT", 20), MAT("2", "NP2", "MAT", 5)],
+    nps: ["NP1"],
+  }));
+  assert.equal(s.filas.length, 1);
+  assert.equal(s.filas[0].np, "NP1");
+  assert.equal(s.nps, 1);
+});
+
+test("siembra: si ningun NP del escenario tiene historia, avisa y no escribe nada", () => {
+  const s = plano(core.sembrarBomDesdeOrdenes({
+    ordenes: [OT("1", "NP2", 10)],
+    materiales: [MAT("1", "NP2", "MAT", 20)],
+    nps: ["NP1"],
+  }));
+  assert.equal(s.filas.length, 0);
+  assert.ok(s.avisos.some((a) => a.tipo === "sin_historico" && /escenario/.test(a.mensaje)));
+});
+
 test("siembra: el BOM sembrado explota en el motor sin tocar nada", () => {
   const s = plano(core.sembrarBomDesdeOrdenes({
     ordenes: [OT("1", "NP1", 10)],

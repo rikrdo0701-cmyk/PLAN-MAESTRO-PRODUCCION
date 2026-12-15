@@ -11147,7 +11147,7 @@ function forecastLineasEnMemoria() {
   return Array.from(porClave.values());
 }
 
-/** Los NP de la cuadricula: los que tienen captura y los que tienen BOM. */
+/** Los NP del ESCENARIO: los que tienen cantidades capturadas o se acaban de agregar. */
 function forecastNpsDeCaptura() {
   const vistos = new Set();
   const orden = [];
@@ -11166,7 +11166,8 @@ function forecastNpsDeCaptura() {
     const cambio = forecastCache.cambios[clave];
     if (cambio && cambio.np) agregar(cambio.np);
   });
-  for (let i = 0; i < forecastCache.bom.length; i++) agregar(forecastCache.bom[i].np);
+  // El BOM NO crea filas: si se tomara de las filas del BOM, sembrar el BOM
+  // llenaria la cuadricula con todos los NP que tienen historia de OTs.
   return orden.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
 }
 
@@ -11792,9 +11793,17 @@ async function forecastSembrarBom() {
   const core = forecastModulo();
   const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
   if (!core || !writer) return showToast("Este build no trae el motor o el escritor del forecast");
+  // La siembra es DEL ESCENARIO: solo los NP capturados en este forecast. Antes
+  // se sembraba el historico completo y la cuadricula se llenaba de NP que nadie
+  // habia capturado.
+  const npsEscenario = forecastNpsDeCaptura();
+  if (!npsEscenario.length) {
+    return showToast("Captura primero un NP: la siembra arma el BOM solo de los NP del escenario", 9000);
+  }
   const sembrado = core.sembrarBomDesdeOrdenes({
     ordenes: state.workOrders || [],
     materiales: state.materials || [],
+    nps: npsEscenario,
   });
   const manuales = forecastCache.bom.filter(function (fila) {
     return String(fila.origen || "") === "manual";
@@ -11808,7 +11817,7 @@ async function forecastSembrarBom() {
   if (!informe.ok) return showToast("No se sembro el BOM: " + (informe.motivo || "sin detalle"), 9000);
   forecastCache.cargado = false;
   await cargarForecast(true);
-  showToast("BOM sembrado: " + informe.escritas + " linea(s) de " + sembrado.nps + " NP");
+  showToast("BOM sembrado: " + informe.escritas + " linea(s) de " + sembrado.nps + " NP del escenario");
 }
 
 async function forecastExportar() {

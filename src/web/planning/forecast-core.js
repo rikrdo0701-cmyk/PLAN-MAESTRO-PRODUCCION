@@ -517,6 +517,19 @@
     const materiales = datos.materiales || [];
     const avisos = [];
 
+    // LA SIEMBRA ES DEL ESCENARIO, NO DE TODO EL HISTORICO. Si llega `nps`, solo
+    // se arman las filas de esos NP: sembrar los de todas las OTs metia al BOM
+    // (y a la cuadricula) partes que nadie habia capturado.
+    const hayFiltro = datos.nps != null;
+    const filtroNps = new Set();
+    if (hayFiltro) {
+      const pedidos = datos.nps instanceof Set ? Array.from(datos.nps) : datos.nps;
+      for (let i = 0; i < (pedidos || []).length; i++) {
+        const codigoNp = codigo(pedidos[i]);
+        if (codigoNp) filtroNps.add(codigoNp);
+      }
+    }
+
     const piezasPorOt = new Map();
     for (let i = 0; i < ordenes.length; i++) {
       const ot = ordenes[i];
@@ -536,6 +549,7 @@
       const np = codigo(fila.assembly != null ? fila.assembly : fila.ensamble);
       const componente = codigo(fila.component != null ? fila.component : fila.componente);
       if (!np || !componente || componente === np) continue;
+      if (hayFiltro && !filtroNps.has(np)) continue;
       if (componente === COMPONENTE_DUMMY || esLineaNoArticulo(componente)) continue;
       const requerido = numero(fila.required != null ? fila.required : fila.requerido);
       if (!(requerido > 0)) continue;
@@ -592,10 +606,15 @@
       });
     }
     if (!filas.length) {
-      avisos.push({
-        tipo: "sin_historico",
-        mensaje: "No hay ninguna OT con materiales utilizables: el BOM quedaria vacio. No se escribe nada.",
-      });
+      avisos.push(hayFiltro
+        ? {
+          tipo: "sin_historico",
+          mensaje: "Ninguno de los NP del escenario tiene OTs con materiales utilizables: su BOM quedaria vacio. No se escribe nada.",
+        }
+        : {
+          tipo: "sin_historico",
+          mensaje: "No hay ninguna OT con materiales utilizables: el BOM quedaria vacio. No se escribe nada.",
+        });
     }
     const nps = new Set(filas.map(function (f) { return f.np; }));
     return { filas: filas, nps: nps.size, avisos: avisos };

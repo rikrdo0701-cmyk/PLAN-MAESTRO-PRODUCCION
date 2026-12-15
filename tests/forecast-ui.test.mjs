@@ -62,6 +62,17 @@ test("el NP se escribe y se elige de una lista filtrada de ensambles activos", (
   // cambios, o no se puede escribir la primera cantidad.
   assert.match(app, /function forecastNpsDeCaptura\(\)[\s\S]*Object\.keys\(forecastCache\.cambios\)\.forEach/);
 
+  // La cuadricula es del ESCENARIO: el BOM no crea filas. Si las creara, sembrar
+  // el BOM metia a la captura todos los NP con historia de OTs.
+  const bloqueNps = app.match(/function forecastNpsDeCaptura\(\) \{[\s\S]*?\n\}/);
+  assert.ok(bloqueNps, "no se encontro forecastNpsDeCaptura en app.js");
+  assert.doesNotMatch(bloqueNps[0], /forecastCache\.bom/);
+  const npsDeCaptura = vm.runInNewContext(bloqueNps[0] + "\nforecastNpsDeCaptura;", {
+    forecastLineasEnMemoria: () => [{ np: "NP1", mes: "2026-12", cantidad: 5 }],
+    forecastCache: { cambios: { "NP2|2026-12": { np: "NP2", mes: "2026-12", cantidad: 0 } }, bom: [{ np: "NP9" }] },
+  });
+  assert.equal(npsDeCaptura().join(","), "NP1,NP2");
+
   // Prueba real del filtro: solo ensambles activos y que no esten ya capturados.
   const bloque = app.match(/function forecastEnsamblesParaAgregar\(\) \{[\s\S]*?\n\}/);
   assert.ok(bloque, "no se encontro forecastEnsamblesParaAgregar en app.js");
@@ -130,6 +141,10 @@ test("la siembra del BOM usa el historico y manda las claves manuales", () => {
   assert.match(app, /core\.sembrarBomDesdeOrdenes\(\{/);
   assert.match(app, /ordenes: state\.workOrders/);
   assert.match(app, /materiales: state\.materials/);
+  // La siembra es del ESCENARIO: si no se limita a los NP capturados, mete al
+  // BOM (y a la cuadricula) partes que nadie capturo.
+  assert.match(app, /const npsEscenario = forecastNpsDeCaptura\(\);/);
+  assert.match(app, /nps: npsEscenario/);
   // La siembra no puede pisar lo que capturo una persona: la decision viaja a la base.
   assert.match(app, /clavesManuales: manuales/);
   assert.match(app, /String\(fila\.origen \|\| ""\) === "manual"/);
