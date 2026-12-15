@@ -3336,10 +3336,10 @@
     },
     {
       "rule_id": "RULE-FOR-005",
-      "name": "Demanda del mes: el forecast es techo, max(forecast, OVs del mes), nunca la suma; OV anterior al horizonte va al mes 1 y posterior queda fuera",
+      "name": "Demanda del mes: solo los NP capturados en el forecast; el forecast es techo y max(forecast, OVs del mes), nunca la suma",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-14. La demanda propia de un NP en el mes m es `max(forecast_m, OV_m)` (el forecast es techo; nunca la suma). Las OVs salen de `sales_orders`: se ignoran estados con CERRAD/CLOSED/FACTURAD; la fecha del mes es `sales_orders.fecha` (`date`); la cantidad pendiente de una linea es `pendiente` si viene finito, si no `cantidad - enviado`; las lineas no-articulo (IVA/impuesto/flete/servicio) se descartan. Una OV anterior al horizonte suma al mes 1; una posterior queda fuera del horizonte (se cuenta en `ovFueraDeHorizonte`, no se mueve al ultimo mes).",
+      "rule": "DECISION DEL USUARIO 2026-12-14; ALCANCE ACLARADO POR EL USUARIO 2026-12-15. El reporte contesta 'que necesito para ESTE forecast', no 'que falta hoy': **solo los NP capturados en el forecast tienen demanda**. Una OV de un NP que no esta en el escenario NO entra al reporte (esa demanda es la de la pestana Faltantes); con el forecast vacio el reporte queda vacio. Para un NP capturado, la demanda propia del mes m es `max(forecast_m, OV_m)` (el forecast es techo; nunca la suma). Las OVs salen de `sales_orders`: se ignoran estados con CERRAD/CLOSED/FACTURAD; la fecha del mes es `sales_orders.fecha` (`date`); la cantidad pendiente de una linea es `pendiente` si viene finito, si no `cantidad - enviado`; las lineas no-articulo (IVA/impuesto/flete/servicio) se descartan. Una OV anterior al horizonte suma al mes 1; una posterior queda fuera del horizonte (se cuenta en `ovFueraDeHorizonte`, no se mueve al ultimo mes).",
       "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, pendienteDeLineaOV, esLineaNoArticulo); tests/forecast-core.test.mjs",
       "applies_to": [
         "src/web/planning/forecast-core.js",
@@ -3362,10 +3362,10 @@
     },
     {
       "rule_id": "RULE-FOR-007",
-      "name": "El reporte de faltantes es UNA tabla de materiales con dos columnas por mes (Nec. y Falta) y no se guarda",
+      "name": "El reporte es UNA tabla de materiales y subensambles DEL ESCENARIO (solo NP capturados) con dos columnas por mes y no se guarda",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-14. El reporte es una sola tabla: una fila por material; columnas Material, Descripcion, Unidad, Tipo, Libre, Primer mes con faltante y DOS columnas por mes del horizonte (`Nec. <mes>` y `Falta <mes>`), y Faltante total al final; en los meses con faltante > 0 el valor se destaca. Se calcula al vuelo con `ForecastCore.construirReporte` sobre el estado cargado (items, inventory, salesOrders, workOrders, materials) y el BOM capturado; no hay tabla de reporte en la base. Fuente unica de lectura: Supabase (RLS authenticated).",
+      "rule": "DECISION DEL USUARIO 2026-12-14; ALCANCE ACLARADO POR EL USUARIO 2026-12-15 tras ver que con el forecast vacio el reporte mostraba las 156 lineas de OV y parecia una copia de Faltantes: el reporte del forecast solo incluye los NP capturados en ese escenario y lo que explota su BOM; la demanda de esos NP es max(forecast, OV) (RULE-FOR-005) y las OVs de NP no capturados no crean filas. Es una sola tabla: una fila por material; columnas Material, Descripcion, Unidad, Tipo, Libre, Primer mes con faltante y DOS columnas por mes del horizonte (`Nec. <mes>` y `Falta <mes>`), y Faltante total al final; en los meses con faltante > 0 el valor se destaca. Se calcula al vuelo con `ForecastCore.construirReporte` sobre el estado cargado (items, inventory, salesOrders, workOrders, materials) y el BOM capturado; no hay tabla de reporte en la base. Fuente unica de lectura: Supabase (RLS authenticated).",
       "source": "decision del usuario 2026-12-14; src/web/planning/app.js (forecastReporteCalculado, renderForecastReporte); tests/forecast-ui.test.mjs",
       "applies_to": [
         "src/web/planning/app.js",

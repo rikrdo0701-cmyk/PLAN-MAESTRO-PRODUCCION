@@ -100,7 +100,8 @@ test("la OV es techo, nunca suma: forecast 100 con OV 100 da 100; con OV 150 da 
 
 test("una OV anterior al horizonte cae al mes 1; una posterior queda fuera y se avisa", () => {
   const rep = reporte({
-    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [] },
+    // El escenario tiene que existir: las OVs solo refuerzan un NP capturado.
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }] },
     bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
     items: [ART("NP1", "Assembly"), ART("MAT")],
     ordenesVenta: [
@@ -110,6 +111,33 @@ test("una OV anterior al horizonte cae al mes 1; una posterior queda fuera y se 
   });
   cercaLista(fila(rep, "MAT").necesidad, [7, 0, 0], "OV de diciembre");
   assert.ok(rep.avisos.some((a) => a.tipo === "ov_fuera_horizonte"), "tiene que avisar de la OV fuera del horizonte");
+});
+
+test("las OVs no crean filas por su cuenta: solo refuerzan un NP capturado en el forecast", () => {
+  const conForecast = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }] },
+    bom: [
+      { np: "NP1", componente: "MAT", cantidad: 1 },
+      { np: "NP2", componente: "MAT2", cantidad: 1 },
+    ],
+    items: [ART("NP1", "Assembly"), ART("NP2", "Assembly"), ART("MAT"), ART("MAT2")],
+    ordenesVenta: [
+      { date: "2027-01-10", status: "Abierta", lines: [{ item: "NP1", cantidad: 2, pendiente: 2 }] },
+      { date: "2027-01-10", status: "Abierta", lines: [{ item: "NP2", cantidad: 50, pendiente: 50 }] },
+    ],
+  });
+  assert.ok(fila(conForecast, "NP1"), "el NP capturado si sale");
+  assert.equal(fila(conForecast, "NP2"), undefined, "el NP no capturado no sale");
+  assert.equal(fila(conForecast, "MAT2"), undefined, "su componente tampoco sale");
+  cerca(fila(conForecast, "MAT").necesidad[0], 2, "la OV del NP capturado si refuerza");
+
+  const sinForecast = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenesVenta: [{ date: "2027-01-10", status: "Abierta", lines: [{ item: "NP1", cantidad: 50, pendiente: 50 }] }],
+  });
+  assert.equal(sinForecast.filas.length, 0, "sin captura el reporte queda vacio y no duplica la pestana Faltantes");
 });
 
 test("las OTs abiertas del NP cubren primero los meses mas proximos", () => {

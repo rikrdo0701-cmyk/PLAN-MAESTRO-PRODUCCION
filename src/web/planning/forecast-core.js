@@ -2,16 +2,20 @@
 // MOTOR DEL FORECAST DE MATERIALES (funcion pura, sin DOM ni red)
 // =============================================================================
 // QUE HACE. Recibe el forecast capturado (cantidades por NP y mes), el BOM
-// maestro espejo de NetSuite, el inventario de Planta MM del Llano, las OVs
-// abiertas, las OTs abiertas y sus materiales pendientes, y devuelve el reporte
-// de que material falta mes a mes. No lee nada por su cuenta: todo entra por
+// propio del forecast, el inventario de Planta MM del Llano, las OVs abiertas,
+// las OTs abiertas y sus materiales pendientes, y devuelve el reporte de que
+// material falta mes a mes. No lee nada por su cuenta: todo entra por
 // argumento, para poder probarlo con fixtures.
 //
 // REGLAS (decision del usuario 2026-12-14, plan del forecast):
 //
-//   1. El forecast es un TECHO, no una suma. La demanda del mes es
-//      max(forecast, OV del mes). Una OV nunca se suma encima del forecast: si
-//      el forecast ya la cubre, la OV no agrega demanda.
+//   0. El ESCENARIO manda. Solo los NP capturados en el forecast tienen
+//      demanda; las OVs de un NP que no esta en el escenario no entran (esas
+//      son las de la pestana Faltantes). Con el forecast vacio, el reporte
+//      queda vacio.
+//   1. El forecast es un TECHO, no una suma. La demanda del mes de un NP
+//      capturado es max(forecast, OV del mes). Una OV nunca se suma encima del
+//      forecast: si el forecast ya la cubre, la OV no agrega demanda.
 //   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
 //      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
 //   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
@@ -274,6 +278,13 @@
       return nodo;
     }
 
+    // EL ESCENARIO MANDA. Este reporte contesta "que necesito para ESTE forecast",
+    // no "que falta hoy": los NP con demanda son SOLO los que se capturaron en el
+    // forecast. Las OVs no crean filas por su cuenta (si lo hicieran, con el
+    // forecast vacio el reporte seria una copia de la pestana Faltantes); solo
+    // refuerzan la demanda de un NP que ya esta en el escenario, por la regla
+    // max(forecast, OV). Una OV de un NP no capturado pertenece a Faltantes.
+    const npsDelForecast = new Set();
     const lineas = pronostico.lineas || [];
     for (let i = 0; i < lineas.length; i++) {
       const linea = lineas[i];
@@ -282,6 +293,7 @@
       const mes = indiceMes[claveDeFecha(linea.mes)];
       const cantidad = numero(linea.cantidad);
       if (!np || !mes || !(cantidad > 0)) continue;
+      npsDelForecast.add(np);
       const nodo = nodoDe(np);
       nodo.forecast[mes] += cantidad;
     }
@@ -302,6 +314,7 @@
         if (!linea) continue;
         const np = codigo(linea.item);
         if (!np || esLineaNoArticulo(np)) continue;
+        if (!npsDelForecast.has(np)) continue;
         const pendiente = pendienteDeLineaOV(linea);
         if (!(pendiente > 0)) continue;
         if (!mes) { ovFueraDeHorizonte++; continue; }

@@ -11463,8 +11463,8 @@ function renderForecastReporte() {
   }
   if (meta) {
     meta.textContent = reporte.filas.length
-      ? reporte.filas.length + " material(es) con demanda · " + reporte.horizonte.length + " meses · Planta MM del Llano"
-      : "Sin demanda: captura cantidades por NP o revisa las OVs abiertas";
+      ? reporte.filas.length + " material(es) del escenario · " + reporte.horizonte.length + " meses · Planta MM del Llano"
+      : "Sin demanda en este escenario: captura cantidades por NP arriba";
   }
   const horizonte = reporte.horizonte;
   const cabecera1 = ["Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante"];
@@ -11494,7 +11494,7 @@ function renderForecastReporte() {
     filas += "<tr>" + celdas.join("") + "</tr>";
   }
   if (!filas) {
-    filas = '<tr><td class="report-empty-state" colspan="' + (horizonte.length * 2 + 7) + '">Sin materiales con faltante. Captura cantidades o revisa que el BOM del NP tenga componentes.</td></tr>';
+    filas = '<tr><td class="report-empty-state" colspan="' + (horizonte.length * 2 + 7) + '">Sin materiales para este escenario. Captura cantidades por NP y revisa que su BOM tenga componentes: si esta vacio, pulsa Sembrar BOM.</td></tr>';
   }
   tabla.innerHTML = "<thead><tr>" + cabecera1.join("") + "</tr><tr>" + cabecera2.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
 }
