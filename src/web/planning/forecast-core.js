@@ -468,11 +468,146 @@
     return { horizonte: horizonte, filas: filas, avisos: avisos };
   }
 
+  // ===========================================================================
+  // LAS TRES HOJAS DEL EXCEL
+  // ===========================================================================
+  // Son funciones puras que devuelven `{nombre, headers, rows}` para
+  // `buildMultiSheetXlsxBytes` (app.js). Se arman aqui, y no en app.js, para
+  // poder probarlas sin DOM y para que el ancho de las columnas de mes salga
+  // SIEMPRE del mismo horizonte que uso el motor: si el reporte tiene 12 meses,
+  // el Excel tiene 12 parejas, ni una mas.
+  //
+  // LAS CANTIDADES VAN COMO NUMERO, no como texto: el que abre el archivo suma,
+  // ordena y hace tablas dinamicas. Un "1,270.5" de texto solo se ve.
+  //
+  // NO HAY FILA DE TITULO. El nombre de la hoja ya dice que es, y una fila de
+  // titulo obliga a mover el rango de la tabla dinamica a mano en cada descarga.
+
+  /** Hoja "Materiales": una fila por articulo, dos columnas por mes. */
+  function hojaMateriales(reporte) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const headers = ["Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante"];
+    for (let i = 0; i < horizonte.length; i++) {
+      headers.push("Nec. " + horizonte[i].etiqueta);
+      headers.push("Falta " + horizonte[i].etiqueta);
+    }
+    headers.push("Faltante total");
+
+    const rows = [];
+    const filas = (reporte && reporte.filas) || [];
+    for (let f = 0; f < filas.length; f++) {
+      const fila = filas[f];
+      const renglon = [
+        fila.material,
+        fila.descripcion || "",
+        fila.unidad || "",
+        fila.tipo || "",
+        numero(fila.libre),
+        fila.primerMesFaltante ? horizonte[fila.primerMesFaltante - 1].etiqueta : "",
+      ];
+      for (let m = 0; m < horizonte.length; m++) {
+        renglon.push(numero(fila.necesidad && fila.necesidad[m]));
+        renglon.push(numero(fila.faltante && fila.faltante[m]));
+      }
+      renglon.push(numero(fila.faltanteTotal));
+      rows.push(renglon);
+    }
+    return { nombre: "Materiales", headers: headers, rows: rows };
+  }
+
+  /**
+   * Hoja "Por NP": de donde sale cada material, para poder reclamarle a un NP
+   * concreto. Una fila por material + NP + mes.
+   */
+  function hojaPorNp(reporte) {
+    const headers = ["Material", "Descripcion", "NP", "Mes", "Cantidad"];
+    const rows = [];
+    const filas = (reporte && reporte.filas) || [];
+    for (let f = 0; f < filas.length; f++) {
+      const fila = filas[f];
+      const desglose = fila.desglose || [];
+      for (let d = 0; d < desglose.length; d++) {
+        rows.push([
+          fila.material,
+          fila.descripcion || "",
+          desglose[d].np,
+          desglose[d].mes,
+          numero(desglose[d].cantidad),
+        ]);
+      }
+    }
+    // Orden legible: primero el material, despues el mes, despues el NP.
+    rows.sort(function (a, b) {
+      if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+      if (a[3] !== b[3]) return a[3] < b[3] ? -1 : 1;
+      return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
+    });
+    return { nombre: "Por NP", headers: headers, rows: rows };
+  }
+
+  /**
+   * Hoja "Captura": la cuadricula tal como se capturo, para que el archivo se
+   * pueda revisar contra la pantalla. Una fila por NP con demanda, una columna
+   * por mes; los meses sin captura quedan en 0 y no como celda vacia, porque
+   * aqui el 0 SI significa "no se pidio nada" (la fila solo existe si el NP
+   * tiene alguna cantidad).
+   */
+  function hojaCaptura(reporte, lineas) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const headers = ["NP", "Descripcion"];
+    for (let i = 0; i < horizonte.length; i++) headers.push(horizonte[i].etiqueta);
+    headers.push("Total");
+
+    const indiceMes = {};
+    for (let i = 0; i < horizonte.length; i++) indiceMes[horizonte[i].clave] = i;
+    const porNp = new Map();
+    const lista = lineas || [];
+    for (let i = 0; i < lista.length; i++) {
+      const linea = lista[i];
+      if (!linea) continue;
+      const np = codigo(linea.np);
+      const clave = claveDeFecha(linea.mes);
+      const posicion = indiceMes[clave];
+      const cantidad = numero(linea.cantidad);
+      if (!np || posicion === undefined || !(cantidad > 0)) continue;
+      if (!porNp.has(np)) porNp.set(np, new Array(horizonte.length).fill(0));
+      porNp.get(np)[posicion] += cantidad;
+    }
+    // La descripcion ya la trae el reporte para los NP que llegan al BOM.
+    const descripcion = new Map();
+    const filas = (reporte && reporte.filas) || [];
+    for (let i = 0; i < filas.length; i++) descripcion.set(filas[i].material, filas[i].descripcion || "");
+
+    const codigos = Array.from(porNp.keys()).sort();
+    const rows = [];
+    for (let i = 0; i < codigos.length; i++) {
+      const valores = porNp.get(codigos[i]);
+      let total = 0;
+      const renglon = [codigos[i], descripcion.get(codigos[i]) || ""];
+      for (let m = 0; m < valores.length; m++) {
+        renglon.push(numero(valores[m]));
+        total += valores[m];
+      }
+      renglon.push(total);
+      rows.push(renglon);
+    }
+    return { nombre: "Captura", headers: headers, rows: rows };
+  }
+
+  /** Las tres hojas, en el orden en que se leen. */
+  function hojasDelReporte(reporte, lineas) {
+    return [hojaMateriales(reporte), hojaPorNp(reporte), hojaCaptura(reporte, lineas)];
+  }
+
   return {
     construirReporte: construirReporte,
     construirHorizonte: construirHorizonte,
     normalizarMesInicio: normalizarMesInicio,
     claveDeFecha: claveDeFecha,
+    hojaMateriales: hojaMateriales,
+    hojaPorNp: hojaPorNp,
+    hojaCaptura: hojaCaptura,
+    hojasDelReporte: hojasDelReporte,
     UBICACION_PLANTA: UBICACION_PLANTA,
     COMPONENTE_DUMMY: COMPONENTE_DUMMY,
   };

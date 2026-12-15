@@ -286,3 +286,96 @@ test("la OV de un mes posterior al horizonte no se cuenta ni se mueve al ultimo 
   });
   assert.equal(fila(rep, "MAT"), undefined, "sin demanda no hay fila");
 });
+
+// ---------------------------------------------------------------------------
+// LAS TRES HOJAS DEL EXCEL
+// ---------------------------------------------------------------------------
+// El Excel se arma con estas funciones puras y lo escribe buildMultiSheetXlsxBytes
+// (app.js). Aqui se comprueba el contrato: cuantas columnas por mes, que las
+// cantidades sean NUMEROS y que "Por NP" cuadre con "Materiales".
+
+const reporteDeHojas = reporte({
+  forecast: {
+    mesInicio: "2027-01-01",
+    meses: 2,
+    lineas: [
+      { np: "NP1", mes: "2027-01-01", cantidad: 10 },
+      { np: "NP1", mes: "2027-02-01", cantidad: 4 },
+      { np: "NP2", mes: "2027-01-01", cantidad: 5 },
+    ],
+  },
+  bom: [
+    { np: "NP1", componente: "MAT", cantidad: 2, unidad: "KG" },
+    { np: "NP2", componente: "MAT", cantidad: 1, unidad: "KG" },
+  ],
+  items: [ART("NP1", "Assembly"), ART("NP2", "Assembly"), ART("MAT")],
+  inventario: [{ item: "MAT", location: PLASTA, available: 5 }],
+});
+
+test("hoja Materiales: dos columnas por mes, cantidad numerica y total al final", () => {
+  const hoja = plano(core.hojaMateriales(reporteDeHojas));
+  assert.equal(hoja.nombre, "Materiales");
+  assert.deepEqual(hoja.headers.slice(0, 6), [
+    "Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante",
+  ]);
+  assert.equal(hoja.headers[6], "Nec. ene-27");
+  assert.equal(hoja.headers[7], "Falta ene-27");
+  assert.equal(hoja.headers[8], "Nec. feb-27");
+  assert.equal(hoja.headers[9], "Falta feb-27");
+  assert.equal(hoja.headers[10], "Faltante total");
+  assert.equal(hoja.headers.length, 11, "6 fijas + 2 x 2 meses + total");
+
+  const mat = hoja.rows.find((r) => r[0] === "MAT");
+  assert.equal(typeof mat[4], "number", "Libre va como numero");
+  assert.equal(mat[5], "ene-27", "el primer mes con faltante va con etiqueta");
+  assert.deepEqual(mat.slice(6), [25, 20, 8, 28, 28]);
+  for (const valor of mat.slice(6)) assert.equal(typeof valor, "number", "los meses van como numero");
+});
+
+test("hoja Materiales: un articulo sin faltante deja la etiqueta vacia", () => {
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 2 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    inventario: [{ item: "MAT", location: PLASTA, available: 100 }],
+  });
+  const hoja = plano(core.hojaMateriales(rep));
+  const mat = hoja.rows.find((r) => r[0] === "MAT");
+  assert.equal(mat[5], "", "sin faltante no hay mes que anunciar");
+  assert.equal(mat[mat.length - 1], 0, "el faltante total es 0");
+});
+
+test("hoja Por NP: el desglose suma lo mismo que la fila del material", () => {
+  const hoja = plano(core.hojaPorNp(reporteDeHojas));
+  assert.equal(hoja.nombre, "Por NP");
+  assert.deepEqual(hoja.headers, ["Material", "Descripcion", "NP", "Mes", "Cantidad"]);
+  const deEnero = hoja.rows.filter((r) => r[0] === "MAT" && r[3] === "2027-01");
+  assert.equal(deEnero.length, 2, "enero se reparte entre los dos NP");
+  const suma = deEnero.reduce((t, r) => t + r[4], 0);
+  const materiales = plano(core.hojaMateriales(reporteDeHojas));
+  const filaMat = materiales.rows.find((r) => r[0] === "MAT");
+  cerca(suma, filaMat[6], "el desglose de enero cuadra con la necesidad de enero");
+  for (const r of hoja.rows) assert.equal(typeof r[4], "number");
+});
+
+test("hoja Captura: la cuadricula del forecast, con 0 donde no se capturo", () => {
+  const hoja = plano(core.hojaCaptura(reporteDeHojas, [
+    { np: "NP1", mes: "2027-01-01", cantidad: 10 },
+    { np: "NP1", mes: "2027-02-01", cantidad: 4 },
+  ]));
+  assert.equal(hoja.nombre, "Captura");
+  assert.deepEqual(hoja.headers, ["NP", "Descripcion", "ene-27", "feb-27", "Total"]);
+  assert.equal(hoja.rows.length, 1);
+  assert.deepEqual(hoja.rows[0].slice(2), [10, 4, 14]);
+  const sinCaptura = plano(core.hojaCaptura(reporteDeHojas, []));
+  assert.equal(sinCaptura.rows.length, 0, "sin captura no se inventan filas");
+});
+
+test("hojasDelReporte devuelve las tres, en orden, y con el mismo horizonte", () => {
+  const hojas = plano(core.hojasDelReporte(reporteDeHojas, [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }]));
+  assert.deepEqual(hojas.map((h) => h.nombre), ["Materiales", "Por NP", "Captura"]);
+  for (const hoja of hojas) {
+    assert.ok(Array.isArray(hoja.headers) && hoja.headers.length > 0, hoja.nombre + " sin encabezados");
+    assert.ok(Array.isArray(hoja.rows), hoja.nombre + " sin filas");
+  }
+});
