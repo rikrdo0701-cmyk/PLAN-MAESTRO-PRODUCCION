@@ -415,6 +415,7 @@
             <button data-tab="release" type="button">Liberación final</button>
             <button data-tab="releaseReal" type="button">Liberación real</button>
             <button data-tab="faltantes" type="button">Faltantes</button>
+            <button data-tab="forecast" type="button">Forecast</button>
           </div>
           <section id="weekTab" class="tab-panel">
 <div class="report-toolbar">
@@ -524,6 +525,46 @@
               </div>
             </div>
             <div class="table-wrap"><table id="faltantesReport" class="production-report-table report-page-table"></table></div>
+          </section>
+
+          <!-- FORECAST DE MATERIALES (decision del usuario 2026-12-14 y 2026-12-15).
+               Tres bloques: la captura NP x mes, el BOM propio del NP elegido y el
+               reporte de faltantes que sale de explotar ese BOM contra el inventario
+               libre y las OTs abiertas. El reporte NO se guarda: se calcula con
+               ForecastCore a partir de lo que hay en Supabase. -->
+          <section id="forecastTab" class="tab-panel">
+            <div class="report-toolbar">
+              <div><h2>Forecast de materiales</h2><span id="forecastMeta">Leyendo forecasts…</span></div>
+              <div class="report-actions">
+                <label class="compact-control"><span>Forecast</span><select id="forecastSelect" aria-label="Forecast"></select></label>
+                <label class="compact-control"><span>Nombre</span><input id="forecastNombreInput" type="text" maxlength="80" placeholder="Ej. Plan 2027" aria-label="Nombre del forecast" /></label>
+                <button id="forecastNuevoBtn" class="button small secondary" type="button" title="Empezar un forecast nuevo">Nuevo</button>
+                <button id="forecastGuardarNombreBtn" class="button small" type="button" title="Crea el forecast nuevo o renombra el elegido">Guardar nombre</button>
+                <button id="forecastBorrarBtn" class="button small secondary" type="button" title="Borra el forecast elegido y sus cantidades">Borrar</button>
+                <label class="compact-control"><span>Desde</span><input id="forecastMesInicioInput" type="month" aria-label="Mes inicial del forecast" /></label>
+                <label class="compact-control"><span>Meses</span><select id="forecastMesesSelect" aria-label="Meses del horizonte"><option>12</option><option>18</option><option>24</option></select></label>
+                <button id="forecastSembrarBtn" class="button small secondary" type="button" title="Arma el BOM con lo que ya consumieron las OTs; no pisa las lineas capturadas a mano">Sembrar BOM</button>
+                <button id="forecastExportBtn" class="button small" type="button" title="Descargar captura y reporte en Excel (.xlsx)">Exportar</button>
+              </div>
+            </div>
+            <output id="forecastEstado" class="report-row-count" aria-live="polite"></output>
+            <div class="table-wrap forecast-capture-wrap"><table id="forecastCaptura" class="forecast-capture-table"></table></div>
+            <div class="report-toolbar forecast-bom-toolbar">
+              <div><h2>BOM del NP</h2><span id="forecastBomMeta">Elige un NP de la captura para ver y editar su BOM</span></div>
+              <div class="report-actions">
+                <select id="forecastBomNp" aria-label="NP del BOM"></select>
+                <input id="forecastBomComponente" type="text" placeholder="Componente" aria-label="Componente del BOM" />
+                <input id="forecastBomCantidad" type="number" min="0" step="0.00001" placeholder="Por pieza" aria-label="Cantidad por pieza" />
+                <input id="forecastBomUnidad" type="text" placeholder="Unidad" aria-label="Unidad del componente" />
+                <button id="forecastBomAgregarBtn" class="button small" type="button">Agregar</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table id="forecastBomTabla" class="production-report-table"></table></div>
+            <div class="report-toolbar forecast-report-toolbar">
+              <div><h2>Reporte de faltantes</h2><span id="forecastReporteMeta">Se calcula con el BOM de arriba, el inventario libre de Planta MM del Llano y las OTs abiertas</span></div>
+            </div>
+            <div class="table-wrap"><table id="forecastReport" class="production-report-table report-page-table"></table></div>
+            <p id="forecastAvisos" class="calendar-form-hint" role="status"></p>
           </section>
         </section>
 

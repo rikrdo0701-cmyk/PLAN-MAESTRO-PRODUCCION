@@ -881,3 +881,18 @@ siguiente sincronización (RULE-PRD-001).
    `docs/schema-supabase-sync-netsuite.sql`; hasta que se aplique, `accion:'diagnostico'` del RESTlet
    lo declara en `tablasFaltantes`. (c) El delta **también cambió de forma** el 2026-09-28 al medir contra el ERP: `items.tipo` pasó de `integer` a `text`, porque `item.itemtype` es un enum de texto (`Assembly`, `InvtPart`, …) y con `num()` las 2522 filas quedarían en 0 **sin dar error** (`RULE-SUP-009`); la columna `inventory.pickeado` se documentó **sin fuente** en lugar de salir de `ail.quantitypicked`, que no existe; y `machines.tipo` **se retiró del delta** porque `workcentertype` no tiene fuente y el usuario decidió que no se necesita (2026-09-28, `RULE-SUP-010`). Quien aplique el delta debe tomar estas versiones, no las anteriores. Ver `docs/plan-migracion-supabase.md` §3.3.1 y
    `docs/integrations/netsuite-supabase-sync.md`.
+
+
+## Forecast de materiales — Supabase (2026-12-15)
+
+Decisiones del usuario del 2026-12-14 y 2026-12-15. DDL: `docs/schema-forecast.sql` (4 tablas) y `docs/schema-forecast-bom-editable.sql` (el BOM pasa a ser propio). Las dos migraciones estan APLICADAS en el proyecto Supabase del forecast (verificado: policies solo `authenticated`, whitelist sin `forecast_bom` ni `forecast_bom_estado`, check de `origen`).
+
+| Tabla | Que es | Escribe (unico escritor) | Lee (unico lector) | Reglas |
+|---|---|---|---|---|
+| `forecasts` | Cabecera: `nombre` unico (1..80), `mes_inicio` dia 1, `meses` 1..24 (12 por defecto), `creado_por`, `creado_en`, `actualizado_en`. Un forecast no se duplica. | La pagina: `PPSupabaseWriter.guardarForecast` / `borrarForecast`. | `PPSupabaseReader.readForecasts`. | RULE-FOR-001 |
+| `forecast_lineas` | Cantidades mensuales por NP: `forecast_id` (FK a `forecasts`, `on delete cascade`), `np`, `mes` dia 1, `cantidad` >= 0. UNIQUE `(forecast_id, np, mes)`. | La pagina: `guardarLineasForecast`, SOLO celdas cambiadas (merge si > 0; DELETE si 0 o vacio). | `PPSupabaseReader.readForecastLineas(forecastId)`. | RULE-FOR-001, RULE-FOR-010 |
+| `forecast_bom` | BOM PROPIO: una fila por `(np, componente)`, `cantidad` POR UNA PIEZA (fraccionaria), `unidad`, `componente_es_ensamble`, `revision`, `origen` (`manual` default, `historico`, `netsuite`), `actualizado_por`. | La pagina: `guardarBomLinea` / `borrarBomLinea` / `sembrarBom`. Salio de `ingesta_mirror_whitelist`. La siembra del historico no pisa filas `manual`. | `PPSupabaseReader.readForecastBom` -> `ForecastCore.construirReporte`. | RULE-FOR-002, RULE-FOR-003, RULE-FOR-004 |
+| `forecast_bom_estado` | Fila unica `id='unico'`: `sincronizado_en` (ultima siembra/edicion), `filas`, `avisos` (jsonb de la siembra), `actualizado_por`. | La pagina: `sembrarBom`, SOLO si escribio al menos una fila del BOM. | `PPSupabaseReader.readForecastBomEstado`. | RULE-FOR-002, RULE-FOR-003 |
+
+- **Origen del BOM**: no sale del BOM maestro de NetSuite. Medido el 2026-12-15 (sonda v4): `bom` 2123, `bomrevision` 1448, `bomrevisioncomponent` 2140 (1.5 lineas por revision, maximo 10; 392 BOM sin revision; 999 nombres repetidos). Se siembra del historico de OTs: `requerido / piezas de la OT`, maximo observado por NP+componente (RULE-FOR-003). Detalle y trampas de SuiteQL en `docs/sonda-bom-suiteql-v4.md` y RULE-FOR-009.
+- **Reporte**: `ForecastCore.construirReporte` explota el BOM multinivel, netea inventario disponible de Planta MM del Llano y consumo pendiente de OTs abiertas, usa `max(forecast, OVs del mes)` como demanda (RULE-FOR-005) y calcula el faltante por saldo acumulado (RULE-FOR-006). Es una tabla con dos columnas por mes (`Nec.` / `Falta`) y no se guarda (RULE-FOR-007). Excel: hojas Materiales, Por NP y Captura (RULE-FOR-008).

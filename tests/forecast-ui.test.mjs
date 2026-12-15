@@ -1,0 +1,103 @@
+// =============================================================================
+// LA PESTANA FORECAST (captura NP x mes, BOM propio y reporte exportable)
+// =============================================================================
+// Lo que se vigila aqui es el CONTRATO entre la pagina y lo que ya esta probado
+// por separado: `forecast-core.js` (motor y hojas) y `supabase-*.js` (lectura y
+// escritura). La pagina es la que decide QUE se manda y CUANDO; si eso cambia,
+// el reporte puede seguir "funcionando" con datos de otro forecast o con una
+// captura que se pierde sin avisar.
+//
+// Decisiones del usuario 2026-12-14 y 2026-12-15 que se comprueban:
+//   - el horizonte es 12 y se puede subir a 24;
+//   - se guardan SOLO las celdas cambiadas;
+//   - el BOM es propio (se siembra del historico) y la siembra no pisa lo manual;
+//   - el reporte es UNA tabla con dos columnas por mes: Nec. y Falta;
+//   - el Excel son las tres hojas de ForecastCore.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const template = await readFile(path.resolve("src/web/planning/index.template.html"), "utf8");
+const app = await readFile(path.resolve("src/web/planning/app.js"), "utf8");
+const estilos = await readFile(path.resolve("src/web/planning/styles.css"), "utf8");
+const build = await readFile(path.resolve("scripts/build-appscript.mjs"), "utf8");
+
+test("el template trae la pestana Forecast con captura, BOM y reporte", () => {
+  assert.match(template, /data-tab="forecast"[^>]*>Forecast</);
+  assert.match(template, /id="forecastTab" class="tab-panel"/);
+  assert.match(template, /id="forecastCaptura"/);
+  assert.match(template, /id="forecastBomTabla"/);
+  assert.match(template, /id="forecastReport"/);
+  assert.match(template, /id="forecastExportBtn"/);
+  assert.match(template, /id="forecastSembrarBtn"/);
+});
+
+test("el horizonte ofrece 12 meses y deja llegar a 24", () => {
+  assert.match(template, /id="forecastMesesSelect"[^>]*><option>12<\/option><option>18<\/option><option>24<\/option>/);
+  // La pagina acota 1..24 igual que la base (forecasts_meses_rango) y el core (MAX_MESES).
+  assert.match(app, /function forecastMesesDe\(forecast\) \{/);
+  assert.match(app, /return Math\.max\(1, Math\.min\(24, Math\.trunc\(pedidos\)\)\);/);
+});
+
+test("la pestana lee Supabase al abrirse y no en cada clic", () => {
+  assert.match(app, /if \(tab === "forecast"\) cargarForecast\(false\)/);
+  assert.match(app, /if \(forecastCache\.cargado && !forzar\)/);
+});
+
+test("la captura guarda SOLO las celdas cambiadas", () => {
+  // El escritor documenta que mandar la cuadricula entera dispararia un DELETE
+  // por celda en cero. La pagina tiene que mandar `cambios`, no `lineas`.
+  assert.match(app, /const claves = Object\.keys\(forecastCache\.cambios\)/);
+  assert.match(app, /guardarLineasForecast\(forecastCache\.id, cambios\)/);
+});
+
+test("una celda en cero se marca como cambio para que el escritor la borre", () => {
+  assert.match(app, /forecastCache\.cambios\[np \+ "\|" \+ mes\] = \{ np: np, mes: mes, cantidad:/);
+});
+
+test("la siembra del BOM usa el historico y manda las claves manuales", () => {
+  assert.match(app, /core\.sembrarBomDesdeOrdenes\(\{/);
+  assert.match(app, /ordenes: state\.workOrders/);
+  assert.match(app, /materiales: state\.materials/);
+  // La siembra no puede pisar lo que capturo una persona: la decision viaja a la base.
+  assert.match(app, /clavesManuales: manuales/);
+  assert.match(app, /String\(fila\.origen \|\| ""\) === "manual"/);
+});
+
+test("el reporte se calcula con el motor y no se guarda", () => {
+  assert.match(app, /core\.construirReporte\(\{/);
+  assert.match(app, /forecast: \{\s*mesInicio: forecastCache\.mesInicio,/);
+  assert.match(app, /bom: forecastCache\.bom/);
+  assert.match(app, /inventario: state\.inventory/);
+  assert.match(app, /ordenesVenta: state\.salesOrders/);
+  assert.match(app, /ordenes: state\.workOrders/);
+  assert.match(app, /materiales: state\.materials/);
+});
+
+test("el reporte es una tabla con dos columnas por mes: Nec. y Falta", () => {
+  assert.match(app, /cabecera1\.push\('<th colspan="2">'/);
+  assert.match(app, /cabecera2\.push\("Nec\."\)/);
+  assert.match(app, /cabecera2\.push\("Falta"\)/);
+  assert.match(app, /fila\.primerMesFaltante/);
+  assert.match(app, /fila\.faltanteTotal/);
+});
+
+test("el Excel sale de las tres hojas del motor", () => {
+  assert.match(app, /core\.hojasDelReporte\(reporte, lineas\)/);
+  assert.match(app, /buildMultiSheetXlsxBytes\(hojas\)/);
+  assert.match(app, /downloadBlob\(bytes, "forecast-"/);
+});
+
+test("el build inyecta ForecastCore antes de la app y no deja marcadores", () => {
+  assert.match(build, /\.replace\("\{\{FORECAST_CORE\}\}", \(\) => forecastCore\.trimEnd\(\)\)/);
+  const posicionCore = template.indexOf("{{FORECAST_CORE}}");
+  const posicionApp = template.indexOf("{{PLANNING_APP}}");
+  assert.ok(posicionCore >= 0 && posicionApp > posicionCore, "el motor tiene que cargar antes de la app");
+});
+
+test("la cuadricula tiene estilos propios y no rompe el ancho de la pagina", () => {
+  assert.match(estilos, /\.forecast-capture-table input\.forecast-cell/);
+  assert.match(estilos, /\.forecast-capture-table th \{ position: sticky; top: 0;/);
+  assert.match(estilos, /\.forecast-dirty/);
+});

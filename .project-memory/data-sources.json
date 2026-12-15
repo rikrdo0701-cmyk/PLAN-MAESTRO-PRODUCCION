@@ -1627,7 +1627,97 @@
         "tests/prd-core.test.mjs"
       ],
       "updated_at": "2026-11-12"
+    },
+    {
+      "source_id": "SUPABASE-FORECAST_BOM",
+      "type": "supabase_postgrest",
+      "name": "forecast_bom (BOM PROPIO del forecast, una fila por NP+componente con la cantidad por pieza)",
+      "location/origin": "Proyecto Supabase xtgtfjcwxcoxvixholpj. DDL: docs/schema-forecast.sql (tabla original) y docs/schema-forecast-bom-editable.sql (migracion 2026-12-15, aplicada y verificada). DESDE 2026-12-15 NO es espejo de NetSuite: el BOM maestro del ERP tiene 2140 lineas para 2123 BOM (maximo 10, promedio 1.5), asi que se siembra del historico de OTs y se edita en la pagina.",
+      "columns": "np text not null, componente text not null, cantidad numeric not null default 0 (por UNA PIEZA del NP, fraccionaria sin redondear, RULE-SUP-046), unidad text, componente_es_ensamble boolean not null default false, revision text (solo origen netsuite), actualizado_en timestamptz not null default now(), origen text not null default 'manual' check in ('manual','historico','netsuite'), actualizado_por text. PK (np, componente). Indice por componente.",
+      "readers": "UNO: la pagina, PPSupabaseReader.readForecastBom (select np,componente,cantidad,unidad,componente_es_ensamble,revision,origen; orden np.asc,componente.asc; paginado). Consumidor: ForecastCore.construirReporte via forecastCache.bom.",
+      "writers": "UNO SOLO: la pagina (PPSupabaseWriter.guardarBomLinea, borrarBomLinea, sembrarBom) con RLS for all to authenticated. SALIO de ingesta_mirror_whitelist (el RPC reemplaza la tabla COMPLETA y borraria lo capturado). La siembra no pisa filas origen='manual'.",
+      "rules": [
+        "RULE-FOR-002",
+        "RULE-FOR-003",
+        "RULE-FOR-004"
+      ],
+      "status": "en_produccion",
+      "references": [
+        "docs/schema-forecast.sql",
+        "docs/schema-forecast-bom-editable.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/forecast-core.js",
+        "src/web/planning/app.js",
+        "tests/forecast-bom-editable.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "source_id": "SUPABASE-FORECAST_BOM_ESTADO",
+      "type": "supabase_postgrest",
+      "name": "forecast_bom_estado (estado de la ultima siembra/edicion del BOM; una sola fila id='unico')",
+      "location/origin": "Proyecto Supabase xtgtfjcwxcoxvixholpj. DDL docs/schema-forecast.sql + docs/schema-forecast-bom-editable.sql (aplicado 2026-12-15).",
+      "columns": "id text primary key default 'unico' check (id='unico'), sincronizado_en timestamptz not null (ahora significa ultima siembra o edicion del BOM), filas integer not null default 0, avisos jsonb not null default '[]' (avisos de la siembra: ot_sin_piezas, sin_historico), actualizado_por text.",
+      "readers": "UNO: PPSupabaseReader.readForecastBomEstado (id,sincronizado_en,filas,avisos; orden sincronizado_en.desc, limit 1).",
+      "writers": "UNO SOLO: la pagina por PPSupabaseWriter.sembrarBom, y solo cuando escribio al menos una fila del BOM. RLS for all to authenticated; fuera de ingesta_mirror_whitelist.",
+      "rules": [
+        "RULE-FOR-002",
+        "RULE-FOR-003"
+      ],
+      "status": "en_produccion",
+      "references": [
+        "docs/schema-forecast.sql",
+        "docs/schema-forecast-bom-editable.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/app.js"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "source_id": "SUPABASE-FORECASTS",
+      "type": "supabase_postgrest",
+      "name": "forecasts (cabecera de cada forecast de materiales: nombre unico, mes inicial, horizonte)",
+      "location/origin": "Proyecto Supabase xtgtfjcwxcoxvixholpj. DDL docs/schema-forecast.sql (aplicado y verificado 2026-12-15).",
+      "columns": "id uuid primary key default gen_random_uuid(), nombre text not null UNIQUE (1..80), mes_inicio date not null (dia 1), meses integer not null default 12 check 1..24, creado_por text, creado_en timestamptz not null default now(), actualizado_en timestamptz not null default now().",
+      "readers": "UNO: PPSupabaseReader.readForecasts (id,nombre,mes_inicio,meses,creado_por,creado_en,actualizado_en; orden nombre.asc).",
+      "writers": "UNO SOLO: la pagina por PPSupabaseWriter.guardarForecast (POST crea / PATCH cambia nombre, mes_inicio o meses) y borrarForecast (DELETE; las lineas se van por ON DELETE CASCADE). RLS for all to authenticated. No se duplica.",
+      "rules": [
+        "RULE-FOR-001"
+      ],
+      "status": "en_produccion",
+      "references": [
+        "docs/schema-forecast.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/app.js",
+        "tests/forecast-supabase.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "source_id": "SUPABASE-FORECAST_LINEAS",
+      "type": "supabase_postgrest",
+      "name": "forecast_lineas (cantidades mensuales por NP de cada forecast)",
+      "location/origin": "Proyecto Supabase xtgtfjcwxcoxvixholpj. DDL docs/schema-forecast.sql (aplicado y verificado 2026-12-15).",
+      "columns": "id uuid primary key default gen_random_uuid(), forecast_id uuid not null references forecasts(id) on delete cascade, np text not null, mes date not null (dia 1), cantidad numeric not null default 0 (>=0; 0 es ausencia de fila), actualizado_en timestamptz not null default now(). UNIQUE (forecast_id, np, mes).",
+      "readers": "UNO: PPSupabaseReader.readForecastLineas(forecastId) (np,mes,cantidad; filtro forecast_id; orden mes.asc,np.asc).",
+      "writers": "UNO SOLO: la pagina por PPSupabaseWriter.guardarLineasForecast, que manda solo las celdas cambiadas: cantidad > 0 hace merge (on_conflict forecast_id,np,mes) y 0 o vacio hace DELETE por forecast_id+np+mes. RLS for all to authenticated.",
+      "rules": [
+        "RULE-FOR-001",
+        "RULE-FOR-010"
+      ],
+      "status": "en_produccion",
+      "references": [
+        "docs/schema-forecast.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/app.js",
+        "tests/forecast-supabase.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
     }
   ],
-  "updated_at": "2026-12-02"
+  "updated_at": "2026-12-15"
 }

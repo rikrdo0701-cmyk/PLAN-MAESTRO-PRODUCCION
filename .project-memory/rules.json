@@ -3270,6 +3270,153 @@
       "source": "scripts/check-project.mjs (runTestSuite, reportFailures); .github/workflows/deploy-appscript.yml y deploy-pages.yml; run 49046393965; docs/REBUILD.md",
       "domain": "TST",
       "updated_at": "2026-12-12"
+    },
+    {
+      "rule_id": "RULE-FOR-001",
+      "name": "Forecast de materiales: captura NP x mes en forecasts/forecast_lineas, nombre unico y sin duplicar",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. Un forecast es una cabecera en `public.forecasts` (id uuid, nombre obligatorio y unico, mes_inicio dia 1, meses 12 por defecto ajustable hasta 24) con sus cantidades en `public.forecast_lineas` (forecast_id, np, mes dia 1, cantidad >= 0; UNIQUE forecast_id+np+mes; ON DELETE CASCADE). Compartido en Supabase, RLS solo `authenticated` en lectura y escritura (nada para anon, RULE-SUP-015). Cada forecast es independiente: no comparten filas ni configuracion. NO se duplica (no hay columna ni funcion de copia; una copia se captura de cero). Cualquier persona con sesion puede borrar un forecast y sus lineas se van por cascade. Escritor unico: la pagina por PPSupabaseWriter (guardarForecast, borrarForecast, guardarLineasForecast), que manda SOLO las celdas cambiadas; cantidad > 0 sube (merge por forecast_id,np,mes), 0 o vacio borra la fila por DELETE. El nombre duplicado devuelve 409/23505 y se avisa sin escribir.",
+      "source": "decision del usuario 2026-12-14; docs/schema-forecast.sql (aplicado y verificado en Supabase: 4 tablas, policies solo authenticated); src/web/shared/supabase-writer.js; src/web/shared/supabase-reader.js; tests/forecast-supabase.test.mjs; tests/forecast-schema.test.mjs; tests/forecast-bom-editable.test.mjs",
+      "applies_to": [
+        "docs/schema-forecast.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/app.js",
+        "tests/forecast-supabase.test.mjs",
+        "tests/forecast-schema.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-002",
+      "name": "El BOM del forecast es PROPIO (no espejo de NetSuite): editable en la pagina, sembrado del historico, fuera de la whitelist del espejo",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-15 tras medir que el BOM maestro de NetSuite esta casi vacio (RULE-FOR-009). `public.forecast_bom` deja de ser espejo: (1) sale de `public.ingesta_mirror_whitelist` junto con `forecast_bom_estado`, porque `ingesta_mirror` reemplaza la tabla COMPLETA y la siguiente sincronizacion de NetSuite borraria el BOM de la planta; (2) la pagina tiene policy `for all to authenticated` sobre `forecast_bom` y sobre `forecast_bom_estado` (escritor unico; nunca anon); (3) `forecast_bom` gana `origen` text not null default 'manual' con check (origen in ('manual','historico','netsuite')) y `actualizado_por` text; `forecast_bom_estado` gana `actualizado_por`; (4) `sincronizado_en` conserva el nombre y ahora significa ultima siembra o edicion del BOM. La siembra NUNCA pisa una linea con origen 'manual': la pagina pasa las claves NP|COMPONENTE manuales a `sembrarBom` y las salta; toda edicion manual deja origen='manual' y actualizado_por con el correo de la sesion. Cambio aplicado en Supabase y verificado (policies y whitelist).",
+      "source": "decision del usuario 2026-12-15; docs/schema-forecast-bom-editable.sql; src/web/shared/supabase-writer.js (guardarBomLinea, borrarBomLinea, sembrarBom); src/web/shared/supabase-reader.js (mapForecastBom lee origen); tests/forecast-bom-editable.test.mjs; verificacion en Supabase 2026-12-15 (pg_policies, ingesta_mirror_whitelist)",
+      "applies_to": [
+        "docs/schema-forecast-bom-editable.sql",
+        "src/web/shared/supabase-writer.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/planning/app.js",
+        "tests/forecast-bom-editable.test.mjs",
+        "tests/forecast-schema.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-003",
+      "name": "Siembra del BOM: cantidad por pieza = requerido / piezas de la OT, maximo observado por NP+componente, nunca pisa lo manual",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-15. `ForecastCore.sembrarBomDesdeOrdenes({ordenes, materiales})` arma filas de BOM desde el historico de OTs: cantidad por pieza = `required` de la linea de material / `work_orders.quantity` de esa OT (lo que la OT pide fabricar, NO lo ensamblado). Toma TODAS las OTs del NP, no solo las abiertas. Si varias OTs del mismo NP piden el mismo componente, guarda el MAXIMO observado (no el promedio; el promedio y las muestras quedan como referencia: decision explicita, en compras quedarse corto cuesta mas que sobrar). Descarta 'COSTO 0 MANUFACTURA', lineas de IVA/impuesto/flete/servicio y la auto-referencia NP->NP. Una OT sin piezas (cantidad 0 o vacia) no inventa divisor: salta sus lineas y avisa `ot_sin_piezas`. Si no queda ninguna fila avisa `sin_historico` y NO se escribe nada (tampoco el estado). `sembrarBom` manda lotes de 500 filas con origen='historico' y actualizado_por=null, respeta las claves manuales recibidas y escribe `forecast_bom_estado` (id 'unico', sincronizado_en, filas, avisos, actualizado_por) SOLO si escribio al menos una fila.",
+      "source": "decision del usuario 2026-12-15; src/web/planning/forecast-core.js (sembrarBomDesdeOrdenes); src/web/shared/supabase-writer.js (sembrarBom); src/web/planning/app.js (forecastSembrarBom); tests/forecast-core.test.mjs (6 casos de siembra); tests/forecast-bom-editable.test.mjs",
+      "applies_to": [
+        "src/web/planning/forecast-core.js",
+        "src/web/shared/supabase-writer.js",
+        "src/web/planning/app.js",
+        "tests/forecast-core.test.mjs",
+        "tests/forecast-bom-editable.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-004",
+      "name": "Explosion multinivel del BOM neteando en cada nivel: inventario disponible de Planta MM del Llano, el NP terminado tambien netea y sin BOM se trata como material",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. `ForecastCore.construirReporte` explota `forecast_bom` multinivel (recorrido con orden topologico seguro: un ciclo se corta y se avisa). En cada nivel se netea: libre = inventario disponible de Planta MM del Llano (`inventory.available`, UBICACION_PLANTA, sumado por articulo) menos el consumo pendiente de OTs abiertas (`materials.pending` de filas cuyo `ot` es de una OT abierta). El inventario del NP terminado TAMBIEN netea. Un NP con BOM y algo que producir (`aProducir > 0`) se explota y su padre queda tipo Subensamble; un NP o subensamble SIN BOM se trata como material (tipo 'Sin BOM' si el catalogo lo marca ASSEMBLY, con aviso `sin_bom` 'sin BOM en NetSuite'). Tipo in {Comprado, Subensamble, Sin BOM}. Cantidades fraccionarias sin redondear (RULE-SUP-046).",
+      "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, mapaInventario, mapaItems, otCerrada); tests/forecast-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/forecast-core.js",
+        "tests/forecast-core.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-005",
+      "name": "Demanda del mes: el forecast es techo, max(forecast, OVs del mes), nunca la suma; OV anterior al horizonte va al mes 1 y posterior queda fuera",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. La demanda propia de un NP en el mes m es `max(forecast_m, OV_m)` (el forecast es techo; nunca la suma). Las OVs salen de `sales_orders`: se ignoran estados con CERRAD/CLOSED/FACTURAD; la fecha del mes es `sales_orders.fecha` (`date`); la cantidad pendiente de una linea es `pendiente` si viene finito, si no `cantidad - enviado`; las lineas no-articulo (IVA/impuesto/flete/servicio) se descartan. Una OV anterior al horizonte suma al mes 1; una posterior queda fuera del horizonte (se cuenta en `ovFueraDeHorizonte`, no se mueve al ultimo mes).",
+      "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, pendienteDeLineaOV, esLineaNoArticulo); tests/forecast-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/forecast-core.js",
+        "tests/forecast-core.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-006",
+      "name": "OTs abiertas del NP restan FIFO a los meses proximos; el faltante es por saldo acumulado que se arrastra",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. Las OTs abiertas que fabrican un NP (`quantity - builtQuantity`; si no viene `cerrada` se deriva de `status`/`estatus` con CERRAD/CLOSED/COMPLET/CANCEL) restan FIFO a los meses mas proximos. El faltante de cada mes es `max(0, acumuladoNecesidad - libre)`: el saldo acumulado se arrastra de un mes al siguiente. `primerMesFaltante` = primer mes con faltante > 0 (0 si nunca); `faltanteTotal` = faltante del ultimo mes del horizonte. El desglose 'Por NP' reparte la necesidad neta del mes en proporcion a las fuentes para que su suma cuadre con Materiales.",
+      "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, otCerrada); tests/forecast-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/forecast-core.js",
+        "tests/forecast-core.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-007",
+      "name": "El reporte de faltantes es UNA tabla de materiales con dos columnas por mes (Nec. y Falta) y no se guarda",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. El reporte es una sola tabla: una fila por material; columnas Material, Descripcion, Unidad, Tipo, Libre, Primer mes con faltante y DOS columnas por mes del horizonte (`Nec. <mes>` y `Falta <mes>`), y Faltante total al final; en los meses con faltante > 0 el valor se destaca. Se calcula al vuelo con `ForecastCore.construirReporte` sobre el estado cargado (items, inventory, salesOrders, workOrders, materials) y el BOM capturado; no hay tabla de reporte en la base. Fuente unica de lectura: Supabase (RLS authenticated).",
+      "source": "decision del usuario 2026-12-14; src/web/planning/app.js (forecastReporteCalculado, renderForecastReporte); tests/forecast-ui.test.mjs",
+      "applies_to": [
+        "src/web/planning/app.js",
+        "tests/forecast-ui.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-008",
+      "name": "Exportacion del forecast a Excel: 3 hojas (Materiales, Por NP, Captura), sin fila de titulo, cantidades numericas",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "DECISION DEL USUARIO 2026-12-14. `ForecastCore.hojasDelReporte(reporte, lineas)` produce tres hojas en orden: Materiales (una fila por material, headers con Nec./Falta por mes, Libre, Primer mes con faltante, Faltante total), Por NP (una fila por material+NP+mes con su cantidad, suma igual a Materiales) y Captura (una fila por NP con demanda, una columna por mes con 0 donde no se capturo y Total). Sin fila de titulo; cantidades como numero. La pagina las pasa a `buildMultiSheetXlsxBytes` y descarga `forecast-<nombre>.xlsx`.",
+      "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (hojaMateriales, hojaPorNp, hojaCaptura, hojasDelReporte); src/web/planning/app.js (forecastExportar); tests/forecast-core.test.mjs; tests/forecast-ui.test.mjs",
+      "applies_to": [
+        "src/web/planning/forecast-core.js",
+        "src/web/planning/app.js",
+        "tests/forecast-core.test.mjs",
+        "tests/forecast-ui.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-009",
+      "name": "El BOM maestro de NetSuite no sirve como fuente del reporte (medido: 2140 lineas / 2123 BOM, maximo 10, 999 nombres repetidos)",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "MEDIDO 2026-12-15 (sonda v4, solo lectura, cuenta real): bom 2123, bomrevision 1448, bomrevisioncomponent 2140 -> 1.5 lineas por revision y MAXIMO 10 (revision 678; le siguen 9, 7, 7, 7); 589 BOM sin campo bomrevision, 392 BOM sin ninguna revision, 731 con varias y 999 nombres de BOM repetidos; el espejo lo confirma (materials de las 142 OTs abiertas: 241 lineas, 1.7 por OT). Un reporte que explotara ese BOM subestimaria casi todo: por eso no se escribio el lector del BOM en Apps Script y `forecast_bom` es BOM propio (RULE-FOR-002). Mapeo NP->BOM medido: item.itemid = bom.name (cobertura 2111/2123), bom.restricttoassemblies = item.id del ensamble (0 nulos), bom.bomrevision apunta a bomrevision.id; item.billofmaterials y bomassembly NO existen; cantidad por pieza = quantity / bomquantity (4 filas con bomquantity = 0: proteger la division). Trampas de SuiteQL medidas para cualquier lector: limit maximo 1000; GROUP BY + ORDER BY sobre el alias del COUNT(*) da 'Busqueda invalida o no compatible'; COUNT(DISTINCT ...) no existe; joins con alias `b b`/`r` dieron 400; HAVING si funciono; paginar con `offset` SIN `ORDER BY` REPITE filas (bom trajo 2123 filas pero ~1392 ids distintos; bomrevision 2000 filas de 1448 reales): paginar siempre con ORDER BY estable por id.",
+      "source": "docs/sonda-bom-suiteql-v4.md; docs/sonda-bom-suiteql-v3.md; docs/sonda-bom-suiteql.md; decision del usuario 2026-12-15",
+      "applies_to": [
+        "docs/sonda-bom-suiteql-v4.md",
+        "docs/sonda-bom-suiteql-v3.md",
+        "docs/sonda-bom-suiteql.md",
+        "docs/schema-forecast-bom-editable.sql"
+      ],
+      "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-010",
+      "name": "Pestana Forecast en Reportes: captura NP x mes, BOM editable por NP y reporte; lee Supabase al abrirse y guarda solo celdas cambiadas",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "IMPLEMENTADA 2026-12-15 (entrega A del plan). La pestana `forecast` en Reportes (`src/web/planning/index.template.html`, `#forecastTab`) tiene selector de forecast, nombre para crear/renombrar, Borrar, mes inicial, horizonte (12/18/24), Sembrar BOM y Exportar. Al abrirse llama `cargarForecast(false)`: lee `forecasts`, `forecast_bom` y `forecast_bom_estado` y las lineas del forecast elegido; no relee en cada clic. La cuadricula NP x mes (union de NPs con lineas y NPs del BOM) captura cantidades por celda (0 o vacio borra), marca celdas cambiadas (`forecastCache.cambios`) y `Guardar captura` manda SOLO esas celdas por `guardarLineasForecast`. Boton Agregar NP permite capturar un NP sin BOM. La tabla del BOM del NP elegido lista componente, descripcion, cantidad por pieza, unidad, origen y Quitar; Agregar guarda linea manual (siempre origen='manual'). Todas las escrituras pasan por `PPSupabaseWriter` (sin sesion no se escribe). El reporte se repinta al cambiar la captura sin guardar.",
+      "source": "src/web/planning/index.template.html (pestana Forecast); src/web/planning/styles.css (.forecast-capture-table, .forecast-dirty); src/web/planning/app.js (forecastCache, cargarForecast, forecastElegir, renderForecastPanel/Captura/Bom/Reporte, forecastGuardarNombre, forecastBorrar, forecastGuardarCaptura, forecastSembrarBom, forecastExportar, forecastBomAgregar); tests/forecast-ui.test.mjs",
+      "applies_to": [
+        "src/web/planning/index.template.html",
+        "src/web/planning/styles.css",
+        "src/web/planning/app.js",
+        "tests/forecast-ui.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
     }
   ]
 }

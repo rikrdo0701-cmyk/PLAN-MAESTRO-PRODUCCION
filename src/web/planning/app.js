@@ -1180,6 +1180,21 @@ function bindElements() {
     "exportReleaseRealXlsxBtn",
     "printReleaseRealBtn",
     "releaseRealPrintContext",
+    // Forecast de materiales (2026-12-15): captura NP x mes, BOM propio y reporte.
+    "forecastSelect",
+    "forecastNombreInput",
+    "forecastNuevoBtn",
+    "forecastGuardarNombreBtn",
+    "forecastBorrarBtn",
+    "forecastMesInicioInput",
+    "forecastMesesSelect",
+    "forecastSembrarBtn",
+    "forecastExportBtn",
+    "forecastBomNp",
+    "forecastBomComponente",
+    "forecastBomCantidad",
+    "forecastBomUnidad",
+    "forecastBomAgregarBtn",
     "planSnapshotSelect",
     "reportWeekStartInput",
     "reportWeekPrevBtn",
@@ -1422,6 +1437,67 @@ function bindEvents() {
   // RULE-SUP-078: el reporte "Liberacion real". Exportar e imprimir; el render se dispara al
   // abrir la pestana (showTab) y con el boton de exportar si aun no hay datos.
   els.exportReleaseRealXlsxBtn?.addEventListener("click", () => exportReleaseRealXlsx());
+  // FORECAST DE MATERIALES (2026-12-15). La pestana lee Supabase al abrirse; los botones
+  // de arriba escriben la cabecera y las celdas cambiadas, nunca la cuadricula entera.
+  els.forecastSelect?.addEventListener("change", () => forecastElegir(els.forecastSelect.value));
+  els.forecastNuevoBtn?.addEventListener("click", () => {
+    forecastCache.id = "";
+    forecastCache.cambios = {};
+    forecastCache.lineas = [];
+    if (els.forecastNombreInput) {
+      els.forecastNombreInput.value = "";
+      els.forecastNombreInput.focus();
+    }
+    renderForecastPanel();
+  });
+  els.forecastGuardarNombreBtn?.addEventListener("click", forecastGuardarNombre);
+  els.forecastBorrarBtn?.addEventListener("click", forecastBorrar);
+  els.forecastSembrarBtn?.addEventListener("click", forecastSembrarBom);
+  els.forecastExportBtn?.addEventListener("click", forecastExportar);
+  els.forecastMesesSelect?.addEventListener("change", async () => {
+    forecastCache.meses = forecastMesesDe({ meses: els.forecastMesesSelect.value });
+    if (forecastCache.id) {
+      // El horizonte es parte de la cabecera: se guarda antes de repintar.
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      const elegido = forecastElegido();
+      if (writer && elegido) {
+        const informe = await writer.guardarForecast({
+          id: elegido.id,
+          nombre: elegido.nombre,
+          mesInicio: forecastCache.mesInicio,
+          meses: forecastCache.meses,
+        });
+        if (!informe.ok) showToast("No se pudo cambiar el horizonte: " + (informe.motivo || "sin detalle"), 9000);
+      }
+    }
+    renderForecastPanel();
+  });
+  els.forecastBomNp?.addEventListener("change", () => {
+    forecastCache.npActivo = String(els.forecastBomNp.value || "").toUpperCase();
+    renderForecastBom();
+  });
+  els.forecastBomAgregarBtn?.addEventListener("click", forecastBomAgregar);
+  els.forecastMesInicioInput?.addEventListener("change", async () => {
+    const mesInicio = forecastMesInicioDe({ mesInicio: els.forecastMesInicioInput.value });
+    if (!mesInicio) return;
+    forecastCache.mesInicio = mesInicio;
+    forecastCache.cambios = {};
+    if (forecastCache.id) {
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      const elegido = forecastElegido();
+      if (writer && elegido) {
+        const informe = await writer.guardarForecast({
+          id: elegido.id,
+          nombre: elegido.nombre,
+          mesInicio: mesInicio,
+          meses: forecastCache.meses,
+        });
+        if (!informe.ok) showToast("No se pudo cambiar el mes inicial: " + (informe.motivo || "sin detalle"), 9000);
+      }
+    }
+    forecastCache.cargado = false;
+    await cargarForecast(true);
+  });
   // FILTRO EN VIVO (pedido del usuario 2026-10-30): no hay boton "Buscar"; cada tecla filtra.
   // Se limita a re-pintar la tabla sobre lo ya leido: no vuelve a consultar Supabase. El nombre
   // y el aria-label del campo ya anuncian que se pueden buscar OT y articulo; escribir una
@@ -10963,6 +11039,606 @@ function filterFaltantesRows() {
   }
 }
 
+// ===========================================================================
+// FORECAST DE MATERIALES (decisiones del usuario 2026-12-14 y 2026-12-15)
+// ===========================================================================
+// Tres bloques en la pestana Reportes:
+//
+//   1. CAPTURA NP x mes. Las cantidades viven en `forecast_lineas`; un forecast
+//      es una cabecera con nombre unico y su propio horizonte (12, 18 o 24).
+//      Se guardan SOLO las celdas que cambiaron, como pide el escritor.
+//   2. BOM DEL NP. Desde 2026-12-15 el BOM es PROPIO y no espejo de NetSuite: el
+//      maestro de la cuenta tiene 2140 lineas para 2123 BOM (maximo 10), asi que
+//      se siembra del historico de OTs y se edita aqui. La siembra no pisa lo
+//      manual porque el escritor recibe las claves manuales.
+//   3. REPORTE. Se calcula con ForecastCore a partir de lo que hay en el estado
+//      (items, inventario, OVs, OTs y materiales). No se guarda: es una vista.
+//
+// NADA DE ESTO ESCRIBE SIN SESION (RULE-SUP-015) y el BOM sale de la whitelist
+// del espejo para que la ingesta no lo borre (docs/schema-forecast-bom-editable.sql).
+var forecastCache = {
+  cargado: false,
+  cargando: false,
+  lista: [],
+  estadoBom: null,
+  bom: [],
+  lineas: [],
+  id: "",
+  mesInicio: "",
+  meses: 12,
+  avisos: [],
+  cambios: {},
+  npActivo: "",
+};
+
+function forecastModulo() {
+  return typeof ForecastCore !== "undefined" ? ForecastCore : null;
+}
+
+function forecastMensaje(texto, tono) {
+  const salida = document.getElementById("forecastEstado");
+  if (!salida) return;
+  salida.textContent = texto || "";
+  salida.style.color = tono === "error" ? "var(--red)" : tono === "ok" ? "var(--green)" : "";
+}
+
+function forecastMesInicioDe(forecast) {
+  const core = forecastModulo();
+  const valor = String((forecast && (forecast.mesInicio || forecast.mes_inicio)) || "").trim();
+  if (core && typeof core.normalizarMesInicio === "function") return core.normalizarMesInicio(valor) || "";
+  const coincidencia = /^(\d{4})-(\d{2})/.exec(valor);
+  return coincidencia ? coincidencia[1] + "-" + coincidencia[2] + "-01" : "";
+}
+
+function forecastMesesDe(forecast) {
+  const pedidos = Number(forecast && forecast.meses);
+  if (!Number.isFinite(pedidos) || pedidos <= 0) return 12;
+  return Math.max(1, Math.min(24, Math.trunc(pedidos)));
+}
+
+function forecastElegido() {
+  for (let i = 0; i < forecastCache.lista.length; i++) {
+    if (forecastCache.lista[i].id === forecastCache.id) return forecastCache.lista[i];
+  }
+  return null;
+}
+
+/** La clave "aaaa-mm" de un mes; "" si no se reconoce. */
+function forecastClaveMes(valor) {
+  const coincidencia = /^(\d{4})-(\d{1,2})/.exec(String(valor || "").trim());
+  return coincidencia ? coincidencia[1] + "-" + String(coincidencia[2]).padStart(2, "0") : "";
+}
+
+/** Las lineas del forecast elegido CON los cambios de la pantalla ya aplicados. */
+function forecastLineasEnMemoria() {
+  const porClave = new Map();
+  for (let i = 0; i < forecastCache.lineas.length; i++) {
+    const linea = forecastCache.lineas[i];
+    if (!linea) continue;
+    const mes = forecastClaveMes(linea.mes);
+    if (!mes) continue;
+    porClave.set(String(linea.np).toUpperCase() + "|" + mes, {
+      np: linea.np,
+      mes: mes,
+      cantidad: Number(linea.cantidad) || 0,
+    });
+  }
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    const llave = String(cambio.np).toUpperCase() + "|" + String(cambio.mes);
+    if (Number(cambio.cantidad) > 0) {
+      porClave.set(llave, { np: cambio.np, mes: cambio.mes, cantidad: Number(cambio.cantidad) });
+    } else {
+      porClave.delete(llave);
+    }
+  });
+  return Array.from(porClave.values());
+}
+
+/** Los NP de la cuadricula: los que tienen captura y los que tienen BOM. */
+function forecastNpsDeCaptura() {
+  const vistos = new Set();
+  const orden = [];
+  function agregar(np, motivo) {
+    const codigo = String(np || "").trim().toUpperCase();
+    if (!codigo || vistos.has(codigo)) return;
+    vistos.add(codigo);
+    orden.push(codigo);
+  }
+  const lineas = forecastLineasEnMemoria();
+  for (let i = 0; i < lineas.length; i++) agregar(lineas[i].np);
+  for (let i = 0; i < forecastCache.bom.length; i++) agregar(forecastCache.bom[i].np);
+  return orden.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+}
+
+function forecastDescripcionDe(np) {
+  const items = state.items || [];
+  for (let i = 0; i < items.length; i++) {
+    if (String(items[i].code || "").toUpperCase() === np) return String(items[i].description || "");
+  }
+  return "";
+}
+
+function forecastTieneBom(np) {
+  for (let i = 0; i < forecastCache.bom.length; i++) {
+    if (String(forecastCache.bom[i].np).toUpperCase() === np) return true;
+  }
+  return false;
+}
+
+/** El reporte, calculado con lo que hay en el estado. Nunca se guarda. */
+function forecastReporteCalculado() {
+  const core = forecastModulo();
+  if (!core || !forecastCache.mesInicio) return null;
+  return core.construirReporte({
+    forecast: {
+      mesInicio: forecastCache.mesInicio,
+      meses: forecastCache.meses,
+      lineas: forecastLineasEnMemoria(),
+    },
+    bom: forecastCache.bom,
+    items: state.items || [],
+    inventario: state.inventory || [],
+    ordenesVenta: state.salesOrders || [],
+    ordenes: state.workOrders || [],
+    materiales: state.materials || [],
+  });
+}
+
+async function cargarForecast(forzar) {
+  if (forecastCache.cargando) return;
+  if (forecastCache.cargado && !forzar) {
+    renderForecastPanel();
+    return;
+  }
+  const reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+  if (!reader) {
+    forecastMensaje("Este build no trae el lector de Supabase: el forecast no se puede leer.", "error");
+    return;
+  }
+  forecastCache.cargando = true;
+  forecastMensaje("Leyendo forecasts...");
+  try {
+    const leidos = await Promise.all([
+      reader.readForecasts(),
+      reader.readForecastBom(),
+      reader.readForecastBomEstado(),
+    ]);
+    forecastCache.lista = leidos[0] || [];
+    forecastCache.bom = leidos[1] || [];
+    forecastCache.estadoBom = leidos[2] || null;
+    forecastCache.avisos = [];
+    forecastCache.cambios = {};
+    forecastCache.cargado = true;
+
+    // Si el elegido desaparecio (lo borro otra persona), se cae al primero.
+    if (forecastCache.id && !forecastElegido()) forecastCache.id = "";
+    if (!forecastCache.id && forecastCache.lista.length) forecastCache.id = forecastCache.lista[0].id;
+    const elegido = forecastElegido();
+    if (elegido) {
+      forecastCache.mesInicio = forecastMesInicioDe(elegido);
+      forecastCache.meses = forecastMesesDe(elegido);
+      forecastCache.lineas = await reader.readForecastLineas(elegido.id);
+    } else {
+      forecastCache.mesInicio = forecastCache.mesInicio || mesActualPrimero();
+      forecastCache.meses = 12;
+      forecastCache.lineas = [];
+    }
+    forecastMensaje("");
+  } catch (error) {
+    const crudo = String((error && error.message) || error);
+    forecastMensaje(
+      /sesion|JWT|401/i.test(crudo)
+        ? "Inicia sesion para ver y capturar el forecast."
+        : "No se pudo leer el forecast: " + crudo,
+      "error"
+    );
+  } finally {
+    forecastCache.cargando = false;
+    renderForecastPanel();
+  }
+}
+
+function mesActualPrimero() {
+  const hoy = new Date();
+  return hoy.getFullYear() + "-" + String(hoy.getMonth() + 1).padStart(2, "0") + "-01";
+}
+
+/** La etiqueta corta de un mes ("ene 2027") sin depender del navegador del usuario. */
+function forecastEtiquetaMes(clave) {
+  const partes = /^(\d{4})-(\d{2})/.exec(String(clave || ""));
+  if (!partes) return String(clave || "");
+  const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const indice = Number(partes[2]) - 1;
+  return (meses[indice] || partes[2]) + " " + partes[1];
+}
+
+function renderForecastPanel() {
+  const core = forecastModulo();
+  const select = els.forecastSelect;
+  if (!core) {
+    forecastMensaje("Este build no trae ForecastCore: la pestana no puede calcular nada.", "error");
+    return;
+  }
+  // Selector: una opcion por forecast + una vacia para el modo "nuevo".
+  if (select) {
+    const opciones = ['<option value="">(nuevo)</option>'];
+    for (let i = 0; i < forecastCache.lista.length; i++) {
+      const f = forecastCache.lista[i];
+      opciones.push('<option value="' + escapeHtml(f.id) + '">' + escapeHtml(f.nombre) + "</option>");
+    }
+    select.innerHTML = opciones.join("");
+    select.value = forecastCache.id;
+  }
+  if (els.forecastNombreInput && document.activeElement !== els.forecastNombreInput) {
+    const elegido = forecastElegido();
+    els.forecastNombreInput.value = elegido ? elegido.nombre : "";
+  }
+  if (els.forecastMesInicioInput && forecastCache.mesInicio) {
+    els.forecastMesInicioInput.value = forecastCache.mesInicio.slice(0, 7);
+  }
+  if (els.forecastMesesSelect) els.forecastMesesSelect.value = String(forecastCache.meses);
+
+  forecastPintarMeta();
+  if (els.forecastBorrarBtn) els.forecastBorrarBtn.disabled = !forecastCache.id;
+  renderForecastCaptura();
+  renderForecastBom();
+  renderForecastReporte();
+  renderForecastAvisos();
+}
+
+function forecastPintarMeta() {
+  const meta = document.getElementById("forecastMeta");
+  if (!meta) return;
+  meta.textContent = forecastCache.id
+    ? "Horizonte de " + forecastCache.meses + " meses desde " + forecastEtiquetaMes(forecastCache.mesInicio)
+      + " · " + Object.keys(forecastCache.cambios).length + " celda(s) sin guardar"
+    : forecastCache.lista.length
+      ? "Elige un forecast o crea uno nuevo con su nombre"
+      : "Todavia no hay forecasts: escribe un nombre y pulsa Guardar nombre";
+}
+
+function renderForecastAvisos() {
+  const salida = document.getElementById("forecastAvisos");
+  if (!salida) return;
+  const lineas = [];
+  if (forecastCache.estadoBom && forecastCache.estadoBom.sincronizadoEn) {
+    lineas.push(
+      "BOM sembrado el " + String(forecastCache.estadoBom.sincronizadoEn).slice(0, 10)
+      + " · " + forecastCache.estadoBom.filas + " linea(s)."
+    );
+  }
+  const avisos = (forecastCache.estadoBom && forecastCache.estadoBom.avisos) || forecastCache.avisos || [];
+  for (let i = 0; i < avisos.length; i++) {
+    const aviso = avisos[i];
+    if (aviso && aviso.mensaje) lineas.push(aviso.mensaje);
+    else if (typeof aviso === "string") lineas.push(aviso);
+  }
+  salida.textContent = lineas.join("\n");
+}
+
+function renderForecastCaptura() {
+  const tabla = document.getElementById("forecastCaptura");
+  if (!tabla || !forecastCache.mesInicio) return;
+  const core = forecastModulo();
+  const horizonte = core.construirHorizonte(forecastCache.mesInicio, forecastCache.meses);
+  const nps = forecastNpsDeCaptura();
+  const cantidades = new Map();
+  const lineas = forecastLineasEnMemoria();
+  for (let i = 0; i < lineas.length; i++) {
+    const linea = lineas[i];
+    const clave = String(linea.np).toUpperCase() + "|" + String(linea.mes);
+    cantidades.set(clave, Number(linea.cantidad) || 0);
+  }
+
+  const cabecera = ['<th class="forecast-np">NP</th>', "<th>Descripcion</th>"];
+  for (let m = 0; m < horizonte.length; m++) cabecera.push("<th>" + escapeHtml(horizonte[m].etiqueta) + "</th>");
+  cabecera.push('<th class="forecast-total">Total</th>');
+
+  let filas = "";
+  for (let i = 0; i < nps.length; i++) {
+    const np = nps[i];
+    const sinBom = forecastTieneBom(np) ? "" : ' class="forecast-sin-bom"';
+    const celdas = ['<td class="forecast-np">' + escapeHtml(np) + "</td>", "<td>" + escapeHtml(forecastDescripcionDe(np)) + "</td>"];
+    let total = 0;
+    for (let m = 0; m < horizonte.length; m++) {
+      const mes = horizonte[m].clave;
+      const clave = np + "|" + mes;
+      const valor = cantidades.get(clave) || 0;
+      total += valor;
+      const sucia = forecastCache.cambios[clave] ? " forecast-dirty" : "";
+      celdas.push(
+        '<td><input class="forecast-cell' + sucia + '" type="number" min="0" step="1"'
+        + ' data-np="' + escapeHtml(np) + '" data-mes="' + escapeHtml(mes) + '"'
+        + ' value="' + (valor > 0 ? String(valor) : "") + '" aria-label="' + escapeHtml(np + " " + horizonte[m].etiqueta) + '" /></td>'
+      );
+    }
+    celdas.push('<td class="forecast-total">' + formatMaterialQuantity(total) + "</td>");
+    filas += "<tr" + sinBom + ">" + celdas.join("") + "</tr>";
+  }
+  if (!filas) {
+    filas = '<tr><td colspan="' + (horizonte.length + 3) + '" class="report-empty-state">Sin NP todavia. Escribe uno abajo y pulsa Agregar NP.</td></tr>';
+  }
+  const anchoAgregar = horizonte.length + 2;
+  filas += '<tr class="forecast-add"><td class="forecast-np"><input id="forecastNpNuevo" type="text" placeholder="NP" aria-label="NP a agregar" style="width:110px" /></td>'
+    + '<td colspan="' + anchoAgregar + '"><button id="forecastNpAgregarBtn" class="button small secondary" type="button">Agregar NP</button>'
+    + ' <span class="forecast-hint">El NP agregado se puede capturar aunque no tenga BOM</span></td></tr>';
+
+  tabla.innerHTML = "<colgroup>" + new Array(horizonte.length + 3).fill("<col>").join("") + "</colgroup>"
+    + "<thead><tr>" + cabecera.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
+
+  tabla.querySelectorAll("input.forecast-cell").forEach(function (input) {
+    input.addEventListener("change", function () {
+      const np = String(input.getAttribute("data-np") || "").toUpperCase();
+      const mes = String(input.getAttribute("data-mes") || "");
+      const cantidad = Number(input.value);
+      if (!np || !mes) return;
+      forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
+      input.classList.toggle("forecast-dirty", true);
+      renderForecastPanel();
+    });
+  });
+  const agregarNp = document.getElementById("forecastNpAgregarBtn");
+  if (agregarNp) {
+    agregarNp.addEventListener("click", function () {
+      const entrada = document.getElementById("forecastNpNuevo");
+      const np = String((entrada && entrada.value) || "").trim().toUpperCase();
+      if (!np) return showToast("Escribe el NP que quieres capturar");
+      forecastCache.npActivo = np;
+      forecastCache.cambios[np + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
+        np: np,
+        mes: forecastClaveMes(forecastCache.mesInicio),
+        cantidad: 0,
+      };
+      renderForecastPanel();
+    });
+  }
+}
+
+function renderForecastBom() {
+  const tabla = document.getElementById("forecastBomTabla");
+  if (!tabla) return;
+  const nps = forecastNpsDeCaptura();
+  if (!forecastCache.npActivo || nps.indexOf(forecastCache.npActivo) < 0) {
+    forecastCache.npActivo = nps.length ? nps[0] : "";
+  }
+  const select = document.getElementById("forecastBomNp");
+  if (select) {
+    select.innerHTML = nps.map(function (np) {
+      return '<option value="' + escapeHtml(np) + '">' + escapeHtml(np) + "</option>";
+    }).join("");
+    select.value = forecastCache.npActivo;
+  }
+  const meta = document.getElementById("forecastBomMeta");
+  const lineas = forecastCache.bom.filter(function (fila) {
+    return String(fila.np).toUpperCase() === forecastCache.npActivo;
+  }).sort(function (a, b) { return String(a.componente).localeCompare(String(b.componente), "es", { numeric: true }); });
+  if (meta) {
+    meta.textContent = forecastCache.npActivo
+      ? lineas.length
+        ? lineas.length + " componente(s) por pieza de " + forecastCache.npActivo
+        : forecastCache.npActivo + " no tiene BOM capturado: agregalo arriba o pulsa Sembrar BOM"
+      : "Elige un NP de la captura para ver y editar su BOM";
+  }
+  const filas = lineas.map(function (fila) {
+    return "<tr>"
+      + "<td>" + escapeHtml(fila.componente) + "</td>"
+      + "<td>" + escapeHtml(forecastDescripcionDe(String(fila.componente).toUpperCase())) + "</td>"
+      + '<td class="report-num">' + formatMaterialQuantity(fila.cantidad) + "</td>"
+      + "<td>" + escapeHtml(fila.unidad || "") + "</td>"
+      + "<td>" + escapeHtml(fila.origen || "") + "</td>"
+      + '<td><button class="button small secondary forecast-bom-quitar" type="button" data-np="' + escapeHtml(fila.np)
+      + '" data-componente="' + escapeHtml(fila.componente) + '">Quitar</button></td>'
+      + "</tr>";
+  }).join("");
+  tabla.innerHTML = "<thead><tr><th>Componente</th><th>Descripcion</th><th>Cantidad por pieza</th><th>Unidad</th><th>Origen</th><th></th></tr></thead>"
+    + "<tbody>" + (filas || '<tr><td colspan="6" class="report-empty-state">Sin componentes para ' + escapeHtml(forecastCache.npActivo || "el NP elegido") + "</td></tr>") + "</tbody>";
+
+  tabla.querySelectorAll(".forecast-bom-quitar").forEach(function (boton) {
+    boton.addEventListener("click", async function () {
+      const np = boton.getAttribute("data-np");
+      const componente = boton.getAttribute("data-componente");
+      if (!window.confirm("Quitar " + componente + " del BOM de " + np + "?")) return;
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      if (!writer) return showToast("Este build no trae el escritor de Supabase");
+      const informe = await writer.borrarBomLinea(np, componente);
+      if (!informe.ok) return showToast("No se pudo quitar: " + (informe.motivo || "sin detalle"), 9000);
+      forecastCache.bom = forecastCache.bom.filter(function (fila) {
+        return !(String(fila.np).toUpperCase() === String(np).toUpperCase() && String(fila.componente).toUpperCase() === String(componente).toUpperCase());
+      });
+      renderForecastPanel();
+      showToast("Componente quitado del BOM");
+    });
+  });
+}
+
+function renderForecastReporte() {
+  const tabla = document.getElementById("forecastReport");
+  if (!tabla) return;
+  const reporte = forecastReporteCalculado();
+  const meta = document.getElementById("forecastReporteMeta");
+  if (!reporte) {
+    tabla.innerHTML = '<tbody><tr><td class="report-empty-state">Elige un forecast para ver el reporte.</td></tr></tbody>';
+    return;
+  }
+  if (meta) {
+    meta.textContent = reporte.filas.length
+      ? reporte.filas.length + " material(es) con demanda · " + reporte.horizonte.length + " meses · Planta MM del Llano"
+      : "Sin demanda: captura cantidades por NP o revisa las OVs abiertas";
+  }
+  const horizonte = reporte.horizonte;
+  const cabecera1 = ["Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante"];
+  for (let m = 0; m < horizonte.length; m++) cabecera1.push('<th colspan="2">' + escapeHtml(horizonte[m].etiqueta) + "</th>");
+  cabecera1.push("Faltante total");
+  const cabecera2 = ["", "", "", "", "", ""];
+  for (let m = 0; m < horizonte.length; m++) { cabecera2.push("Nec."); cabecera2.push("Falta"); }
+  cabecera2.push("");
+
+  let filas = "";
+  for (let f = 0; f < reporte.filas.length; f++) {
+    const fila = reporte.filas[f];
+    const celdas = [
+      "<td>" + escapeHtml(fila.material) + "</td>",
+      "<td>" + escapeHtml(fila.descripcion || "") + "</td>",
+      "<td>" + escapeHtml(fila.unidad || "") + "</td>",
+      "<td>" + escapeHtml(fila.tipo || "") + (fila.aviso ? ' <span title="' + escapeHtml(fila.aviso) + '">*</span>' : "") + "</td>",
+      '<td class="report-num">' + formatMaterialQuantity(fila.libre) + "</td>",
+      "<td>" + (fila.primerMesFaltante ? escapeHtml(horizonte[fila.primerMesFaltante - 1].etiqueta) : "") + "</td>",
+    ];
+    for (let m = 0; m < horizonte.length; m++) {
+      celdas.push('<td class="report-num">' + formatMaterialQuantity(fila.necesidad[m]) + "</td>");
+      const falta = fila.faltante[m];
+      celdas.push('<td class="report-num"' + (falta > 0 ? ' style="font-weight:700;color:var(--red)"' : "") + ">" + formatMaterialQuantity(falta) + "</td>");
+    }
+    celdas.push('<td class="report-num"><strong>' + formatMaterialQuantity(fila.faltanteTotal) + "</strong></td>");
+    filas += "<tr>" + celdas.join("") + "</tr>";
+  }
+  if (!filas) {
+    filas = '<tr><td class="report-empty-state" colspan="' + (horizonte.length * 2 + 7) + '">Sin materiales con faltante. Captura cantidades o revisa que el BOM del NP tenga componentes.</td></tr>';
+  }
+  tabla.innerHTML = "<thead><tr>" + cabecera1.join("") + "</tr><tr>" + cabecera2.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
+}
+
+/** Elige un forecast del selector y relee sus lineas. */
+async function forecastElegir(id) {
+  forecastCache.id = String(id || "");
+  forecastCache.cambios = {};
+  forecastCache.npActivo = "";
+  const elegido = forecastElegido();
+  if (elegido) {
+    forecastCache.mesInicio = forecastMesInicioDe(elegido);
+    forecastCache.meses = forecastMesesDe(elegido);
+  }
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+}
+
+/** Alta o cambio de una linea del BOM del NP elegido. Siempre queda como manual. */
+async function forecastBomAgregar() {
+  const np = String((els.forecastBomNp && els.forecastBomNp.value) || forecastCache.npActivo || "").trim().toUpperCase();
+  const componente = String((els.forecastBomComponente && els.forecastBomComponente.value) || "").trim().toUpperCase();
+  const cantidad = Number(els.forecastBomCantidad && els.forecastBomCantidad.value);
+  const unidad = String((els.forecastBomUnidad && els.forecastBomUnidad.value) || "").trim();
+  if (!np) return showToast("Elige primero el NP al que le agregas el componente");
+  if (!componente) return showToast("Escribe el componente (codigo del articulo)");
+  if (!Number.isFinite(cantidad) || !(cantidad > 0)) return showToast("La cantidad por pieza tiene que ser mayor que 0");
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const informe = await writer.guardarBomLinea({ np: np, componente: componente, cantidad: cantidad, unidad: unidad });
+  if (!informe.ok) return showToast("No se guardo el componente: " + (informe.motivo || "sin detalle"), 9000);
+  if (els.forecastBomComponente) els.forecastBomComponente.value = "";
+  if (els.forecastBomCantidad) els.forecastBomCantidad.value = "";
+  forecastCache.npActivo = np;
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("Componente guardado en el BOM de " + np);
+}
+
+/** Crea o renombra el forecast. El nombre es obligatorio y unico (lo exige la base). */async function forecastGuardarNombre() {
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const nombre = String((els.forecastNombreInput && els.forecastNombreInput.value) || "").trim();
+  if (!nombre) return showToast("El forecast necesita nombre: sin nombre no se puede elegir despues", 9000);
+  const mesInicio = forecastMesInicioDe({ mesInicio: (els.forecastMesInicioInput && els.forecastMesInicioInput.value) || forecastCache.mesInicio });
+  const meses = forecastMesesDe({ meses: (els.forecastMesesSelect && els.forecastMesesSelect.value) || forecastCache.meses });
+  if (!mesInicio) return showToast("Elige el mes inicial del forecast");
+  const informe = await writer.guardarForecast({
+    id: forecastCache.id || "",
+    nombre: nombre,
+    mesInicio: mesInicio,
+    meses: meses,
+  });
+  if (!informe.ok) {
+    const aviso = (informe.avisos && informe.avisos[0]) || informe.motivo || "sin detalle";
+    return showToast("No se guardo el forecast: " + aviso, 9000);
+  }
+  const guardado = informe.fila;
+  forecastCache.id = String((guardado && guardado.id) || forecastCache.id || "");
+  forecastCache.mesInicio = mesInicio;
+  forecastCache.meses = meses;
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  if (!forecastCache.id) {
+    // El POST no devolvio la fila: se busca por nombre, que es unico en la base.
+    const creado = forecastCache.lista.find(function (f) {
+      return String(f.nombre).toLowerCase() === nombre.toLowerCase();
+    });
+    if (creado) {
+      forecastCache.id = creado.id;
+      forecastCache.mesInicio = forecastMesInicioDe(creado);
+      forecastCache.meses = forecastMesesDe(creado);
+      await cargarForecast(true);
+    }
+  }
+  showToast(guardado && guardado.id ? "Forecast guardado" : "Forecast creado");
+}
+
+async function forecastBorrar() {
+  if (!forecastCache.id) return showToast("Elige el forecast que quieres borrar");
+  const elegido = forecastElegido();
+  if (!window.confirm('Borrar el forecast "' + (elegido ? elegido.nombre : "") + '" y todas sus cantidades?')) return;
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const informe = await writer.borrarForecast(forecastCache.id);
+  if (!informe.ok) return showToast("No se pudo borrar: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCache.id = "";
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("Forecast borrado");
+}
+
+async function forecastGuardarCaptura() {
+  if (!forecastCache.id) return showToast("Crea el forecast antes de capturar cantidades");
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const claves = Object.keys(forecastCache.cambios);
+  if (!claves.length) return showToast("No hay celdas que guardar");
+  const cambios = claves.map(function (clave) { return forecastCache.cambios[clave]; });
+  const informe = await writer.guardarLineasForecast(forecastCache.id, cambios);
+  if (!informe.ok) return showToast("No se guardo la captura: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("Captura guardada: " + claves.length + " celda(s)");
+}
+
+/** Siembra el BOM desde el historico de OTs. Nunca pisa lo que ya es manual. */
+async function forecastSembrarBom() {
+  const core = forecastModulo();
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!core || !writer) return showToast("Este build no trae el motor o el escritor del forecast");
+  const sembrado = core.sembrarBomDesdeOrdenes({
+    ordenes: state.workOrders || [],
+    materiales: state.materials || [],
+  });
+  const manuales = forecastCache.bom.filter(function (fila) {
+    return String(fila.origen || "") === "manual";
+  }).map(function (fila) { return String(fila.np).toUpperCase() + "|" + String(fila.componente).toUpperCase(); });
+  if (!sembrado.filas.length) {
+    forecastCache.avisos = sembrado.avisos;
+    renderForecastAvisos();
+    return showToast("El historico de OTs no dejo ninguna linea: no se escribio nada", 9000);
+  }
+  const informe = await writer.sembrarBom(sembrado.filas, { clavesManuales: manuales, avisos: sembrado.avisos });
+  if (!informe.ok) return showToast("No se sembro el BOM: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("BOM sembrado: " + informe.escritas + " linea(s) de " + sembrado.nps + " NP");
+}
+
+async function forecastExportar() {
+  const core = forecastModulo();
+  if (!core) return showToast("Este build no trae ForecastCore");
+  const reporte = forecastReporteCalculado();
+  if (!reporte) return showToast("Elige un forecast con horizonte para exportar");
+  const lineas = forecastLineasEnMemoria();
+  const hojas = core.hojasDelReporte(reporte, lineas);
+  const marca = String((forecastElegido() && forecastElegido().nombre) || "forecast")
+    .replace(/[^\w\-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "forecast";
+  const bytes = buildMultiSheetXlsxBytes(hojas);
+  downloadBlob(bytes, "forecast-" + marca + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  showToast("Exportado: " + reporte.filas.length + " material(es) en 3 hojas");
+}
+
 function toolChangeReportData(op) {
   const stored = {
     fromHerramental: reportToolValue(op.toolChangeFromHerramental),
@@ -11579,6 +12255,9 @@ function showTab(tab) {
   // plan). El render es idempotente y usa la cache de la sesion.
   if (tab === "releaseReal") renderReleaseRealReport();
   if (tab === "faltantes") renderFaltantesReport();
+  // FORECAST: la primera vez lee Supabase; despues repinta con la cache de la sesion
+  // (las cantidades del plan pueden haber cambiado, pero el reporte se recalcula).
+  if (tab === "forecast") cargarForecast(false);
 }
 
 function addOperator() {
