@@ -1908,6 +1908,94 @@
     };
   }
 
+  // ===========================================================================
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ===========================================================================
+  // Cuatro tablas y dos escritores, NUNCA cruzados: `forecast_bom` y
+  // `forecast_bom_estado` las escribe solo Apps Script; `forecasts` y
+  // `forecast_lineas`, solo la pagina. Aqui se LEE de las cuatro.
+  //
+  // El BOM se lee ENTERO: hoy son ~2123 filas y PostgREST corta en 1000 por
+  // respuesta. `readTableEntero` exige un `order` estable o el offset se salta
+  // filas entre una vuelta y otra.
+  const FORECAST_BOM_ORDEN = "np.asc,componente.asc";
+
+  async function readForecastBom() {
+    const filas = await readTableEntero("forecast_bom", {
+      select: "np,componente,cantidad,unidad,componente_es_ensamble,revision",
+      order: FORECAST_BOM_ORDEN,
+    });
+    return mapForecastBom(filas);
+  }
+
+  /** Una fila de `forecast_bom` con los nombres que espera `forecast-core.js`. */
+  function mapForecastBom(filas) {
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        componente: String(row.componente == null ? "" : row.componente).trim(),
+        // Fraccionaria y sin redondear: hay 0.127 y 0.49742 (RULE-SUP-046).
+        cantidad: number(row.cantidad),
+        unidad: String(row.unidad == null ? "" : row.unidad).trim(),
+        componente_es_ensamble: row.componente_es_ensamble === true,
+        revision: String(row.revision == null ? "" : row.revision).trim(),
+      };
+    });
+  }
+
+  /** La ultima sincronizacion del BOM, o null si nunca se ha corrido. */
+  async function readForecastBomEstado() {
+    const filas = await readTable("forecast_bom_estado", {
+      select: "id,sincronizado_en,filas,avisos",
+      order: "sincronizado_en.desc",
+      limit: 1,
+    });
+    const row = Array.isArray(filas) ? filas[0] : null;
+    if (!row) return null;
+    return {
+      sincronizadoEn: String(row.sincronizado_en == null ? "" : row.sincronizado_en),
+      filas: number(row.filas),
+      avisos: Array.isArray(row.avisos) ? row.avisos : [],
+    };
+  }
+
+  async function readForecasts() {
+    const filas = await readTableEntero("forecasts", {
+      select: "id,nombre,mes_inicio,meses,creado_por,creado_en,actualizado_en",
+      order: "nombre.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        id: String(row.id == null ? "" : row.id),
+        nombre: String(row.nombre == null ? "" : row.nombre).trim(),
+        mesInicio: String(row.mes_inicio == null ? "" : row.mes_inicio).trim(),
+        meses: number(row.meses),
+        creadoPor: String(row.creado_por == null ? "" : row.creado_por).trim(),
+        creadoEn: String(row.creado_en == null ? "" : row.creado_en),
+        actualizadoEn: String(row.actualizado_en == null ? "" : row.actualizado_en),
+      };
+    });
+  }
+
+  /** Las cantidades de UN forecast. Vaciar la celda borra la fila, por eso no hay ceros. */
+  async function readForecastLineas(forecastId) {
+    const id = String(forecastId == null ? "" : forecastId).trim();
+    if (!id) return [];
+    const filas = await readTableEntero("forecast_lineas", {
+      select: "np,mes,cantidad",
+      filters: { forecast_id: id },
+      order: "mes.asc,np.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        // `date` viaja como texto "aaaa-mm-01", igual que en el resto del lector.
+        mes: String(row.mes == null ? "" : row.mes).trim(),
+        cantidad: number(row.cantidad),
+      };
+    });
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -2000,6 +2088,15 @@
     mapItems: mapItems,
     mapInventory: mapInventory,
     mapSalesOrders: mapSalesOrders,
+    // FORECAST DE MATERIALES (docs/schema-forecast.sql). Se leen las cuatro
+    // tablas a demanda: no entran a `state` ni al plan. Los mapeos se exportan
+    // para poder probarlos sobre filas sueltas, sin red.
+    mapForecastBom: mapForecastBom,
+    readForecastBom: readForecastBom,
+    readForecastBomEstado: readForecastBomEstado,
+    readForecasts: readForecasts,
+    readForecastLineas: readForecastLineas,
+    FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,

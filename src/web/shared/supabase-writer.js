@@ -1493,6 +1493,201 @@
   }
 
   // ---------------------------------------------------------------------------
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ---------------------------------------------------------------------------
+  // `forecasts` y `forecast_lineas` las escribe SOLO esta pagina, con la sesion
+  // abierta (RULE-SUP-015: nunca anon). La otra mitad de la migracion
+  // (`forecast_bom`, `forecast_bom_estado`) NO se escribe aqui: es espejo de
+  // NetSuite y lo escribe solo Apps Script. El boton "Sincronizar BOM" no toca
+  // estas funciones: ordena la corrida por `doPost` y despues lee Supabase.
+  //
+  // POR QUE UN GUARDADO POR CELDA Y NO UN ESPEJO. Cada linea tiene su clave
+  // (forecast_id, np, mes) y se guarda la celda que se toco. Un espejo borraria
+  // las celdas que la otra persona capturo mientras esta tenia la pantalla
+  // abierta. Vaciar una celda SI borra su fila (la cantidad 0 no se guarda),
+  // que es lo mismo que decidio el modelo: no hay filas con cero.
+  //
+  // NOMBRE UNICO. La garantia esta en la base (`forecasts_nombre_key`); aqui
+  // solo se traduce el 409 de PostgREST a una frase que diga que hacer, en vez
+  // de dejar salir un "duplicate key value violates unique constraint".
+  const FORECAST_NOMBRE_MAX = 80;
+  const FORECAST_MESES_DEFECTO = 12;
+
+  /** "2027-01", "2027-01-01" o "2027-01-31" -> "2027-01-01". "" si no se reconoce. */
+  function mesDiaUno(valor) {
+    const s = texto(valor);
+    const m = /^(\d{4})-(\d{2})/.exec(s);
+    if (!m) return "";
+    const mes = Number(m[2]);
+    if (mes < 1 || mes > 12) return "";
+    return m[1] + "-" + m[2] + "-01";
+  }
+
+  /** El preambulo comun: configurado, con modulo de sesion y con token. */
+  async function sesionParaEscribir(informe, t0) {
+    if (!isConfigured()) {
+      return { error: sinEscribir(informe, t0, "Supabase no esta configurado en este build: faltan la URL o la clave publicable") };
+    }
+    const auth = root.PPSupabaseAuth;
+    if (!auth || typeof auth.token !== "function") {
+      return { error: sinEscribir(informe, t0, "no esta PPSupabaseAuth: no hay quien pida el token de sesion") };
+    }
+    const token = await auth.token();
+    if (!token) {
+      return { error: sinEscribir(informe, t0, "no hay sesion de Supabase: entra con tu correo para guardar el forecast. No se escribe nada") };
+    }
+    return {
+      token: token,
+      ctx: { token: token, secretos: [token, config.anonKey].filter(Boolean), t0: t0, avisos: [] },
+    };
+  }
+
+  /**
+   * Crea (sin `id`) o actualiza (con `id`) la cabecera de un forecast.
+   * Devuelve la fila GUARDADA en `fila`, no la que se pidio: la base normaliza
+   * `mes_inicio` a dia 1 y quien llama pinta lo que quedo.
+   */
+  async function guardarForecast(forecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const nombre = texto(forecast && forecast.nombre).slice(0, FORECAST_NOMBRE_MAX);
+    if (!nombre) return sinEscribir(informe, t0, "el forecast necesita un nombre: sin nombre no se puede elegir despues");
+    const mesInicio = mesDiaUno(forecast && forecast.mesInicio);
+    if (!mesInicio) return sinEscribir(informe, t0, "el mes inicial del forecast tiene que ser una fecha aaaa-mm");
+    const pedidos = Number(forecast && forecast.meses);
+    const meses = Math.max(1, Math.min(24, Math.trunc(Number.isFinite(pedidos) && pedidos > 0 ? pedidos : FORECAST_MESES_DEFECTO)));
+    const id = texto(forecast && forecast.id);
+    const cuerpo = { nombre: nombre, mes_inicio: mesInicio, meses: meses };
+    if (id) cuerpo.actualizado_en = new Date().toISOString();
+
+    try {
+      const respuesta = await pedir(sesion.token, id ? "PATCH" : "POST", "forecasts", {
+        cuerpo: cuerpo,
+        condicion: id ? "id=eq." + encodeURIComponent(id) : "",
+        prefer: "return=representation",
+      });
+      let guardado = null;
+      try {
+        const leido = await respuesta.json();
+        if (Array.isArray(leido) && leido.length) guardado = leido[0];
+      } catch (error) {
+        // return=representation es una cortesia: si el cuerpo no se puede leer, lo
+        // que importa es que la escritura salio, y eso ya se sabe por el status.
+      }
+      informe.tablas.forecasts = { insertadas: 1, error: null };
+      informe.fila = guardado || cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, error: crudo };
+      if (Number(error && error.status) === 409 || /duplicate key|23505/i.test(crudo)) {
+        informe.avisos.push('Ya hay un forecast llamado "' + nombre + '". Los nombres son unicos: elige otro.');
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra un forecast. Sus lineas se van solas (on delete cascade). */
+  async function borrarForecast(idForecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", borradas: 0 };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el id del forecast a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecasts", {
+        condicion: "id=eq." + encodeURIComponent(id),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecasts = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO las celdas que cambiaron.
+   * `cambios` = [{np, mes, cantidad}]; cantidad > 0 sube la fila, 0 (o vacio)
+   * la borra. Mandar la cuadricula entera no es necesario y, con celdas en cero,
+   * dispararia un DELETE por celda.
+   */
+  async function guardarLineasForecast(idForecast, cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_lineas" };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el forecast: las lineas no existen sin cabecera");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const actualizadoEn = new Date().toISOString();
+    const lista = cambios || [];
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const np = texto(cambio && cambio.np);
+      const mes = mesDiaUno(cambio && cambio.mes);
+      if (!np || !mes) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ forecast_id: id, np: np, mes: mes, cantidad: cantidad, actualizado_en: actualizadoEn });
+      } else {
+        borrar.push({ np: np, mes: mes });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_lineas", {
+          cuerpo: subir,
+          onConflict: "forecast_id,np,mes",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_lineas le falta la clave unica (forecast_id, np, mes), o es parcial. "
+            + "Es un cambio de schema, no de la pagina: aplica docs/schema-forecast.sql"
+          );
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "forecast_lineas", {
+          condicion: "forecast_id=eq." + encodeURIComponent(id)
+            + "&np=eq." + encodeURIComponent(fila.np)
+            + "&mes=eq." + fila.mes,
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.forecast_lineas = {
+      insertadas: insertadas,
+      borradas: borradas,
+      error: error,
+    };
+    return cerrar(informe, t0);
+  }
+
+  // ---------------------------------------------------------------------------
   //
   // EL HISTORIAL DE IMPRESIONES. Es OTRA tabla (`inspection_history`,
   // docs/schema-inspection-history.sql) y otro escritor, y NO se mezcla con el de
@@ -3057,6 +3252,13 @@
     // `CATALOGOS` por lo mismo. El dialogo de tramo y la tabla de Catalogos
     // guardan por aqui, y nada mas.
     guardarInspectionRoute: guardarInspectionRoute,
+    // FORECAST DE MATERIALES: `forecasts` y `forecast_lineas` las escribe solo
+    // la pagina. `forecast_bom` y `forecast_bom_estado` NO estan aqui a
+    // proposito: son espejo de NetSuite y las escribe solo Apps Script.
+    guardarForecast: guardarForecast,
+    borrarForecast: borrarForecast,
+    guardarLineasForecast: guardarLineasForecast,
+    mesDiaUno: mesDiaUno,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace
