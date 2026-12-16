@@ -2104,9 +2104,16 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     map.set(resource, current);
   }
 
+  /** Operadores que pueden atender multiples operaciones simultaneas (no cargan
+   *  capacidad como recurso unico). Ej: personal de cuello de botella compartido,
+   *  supervisores, o un operador que atiende varias maquinas a la vez. */
+  const MULTITASK_OPERATORS = new Set();
+  function addMultitaskOperator(nombre) { MULTITASK_OPERATORS.add(normalizeKey(nombre)); }
+  addMultitaskOperator("COMPONENTES/PERF. HERMETICIDAD");
+
   function isLoadBearingOperator(operator) {
     const key = normalizeKey(operator);
-    return Boolean(key) && key !== "SIN_OPERADOR" && key !== "SUBCONTRATO";
+    return Boolean(key) && key !== "SIN_OPERADOR" && key !== "SUBCONTRATO" && !MULTITASK_OPERATORS.has(key);
   }
 
   function hasMachineResource(machine) {
