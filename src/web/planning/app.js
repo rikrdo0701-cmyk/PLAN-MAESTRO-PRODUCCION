@@ -1445,6 +1445,7 @@ function bindEvents() {
     forecastCache.cambios = {};
     forecastCache.quitados = {};
     forecastCache.lineas = [];
+    forecastElegidoRecordar("");
     if (els.forecastNombreInput) {
       els.forecastNombreInput.value = "";
       els.forecastNombreInput.focus();
@@ -1484,6 +1485,7 @@ function bindEvents() {
     forecastCache.mesInicio = mesInicio;
     forecastCache.cambios = {};
     forecastCache.quitados = {};
+    forecastBorradorGuardar();
     if (forecastCache.id) {
       const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
       const elegido = forecastElegido();
@@ -11076,6 +11078,103 @@ var forecastCache = {
   npActivo: "",
 };
 
+// La captura sin guardar vive en la memoria de la pagina: al refrescar se perdia
+// todo lo tecleado. Este borrador local (por forecast y por navegador) conserva
+// las celdas y los NP quitados hasta que se pulsa Guardar captura; recien ahi se
+// escriben en Supabase. La seleccion tambien se recuerda para volver al mismo
+// escenario despues (2026-12-15, pedido del usuario).
+const FORECAST_BORRADOR_KEY = "plan-forecast-borrador-v1";
+const FORECAST_ELEGIDO_KEY = "plan-forecast-elegido-v1";
+
+function forecastBorradorLeer() {
+  try {
+    const crudo = window.localStorage.getItem(FORECAST_BORRADOR_KEY);
+    const datos = crudo ? JSON.parse(crudo) : {};
+    return datos && typeof datos === "object" ? datos : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function forecastBorradorEscribir(datos) {
+  try {
+    window.localStorage.setItem(FORECAST_BORRADOR_KEY, JSON.stringify(datos));
+  } catch (error) {
+    // Sin almacenamiento (modo privado o cuota llena) la captura sigue en memoria.
+  }
+}
+
+/** Guarda en el navegador las celdas sin enviar de ESTE forecast. No escribe en Supabase. */
+function forecastBorradorGuardar() {
+  const id = String(forecastCache.id || "");
+  if (!id) return;
+  const datos = forecastBorradorLeer();
+  const cambios = Object.keys(forecastCache.cambios || {}).length;
+  const quitados = Object.keys(forecastCache.quitados || {}).length;
+  if (!cambios && !quitados) {
+    if (datos[id]) {
+      delete datos[id];
+      forecastBorradorEscribir(datos);
+    }
+    return;
+  }
+  datos[id] = {
+    cambios: forecastCache.cambios,
+    quitados: forecastCache.quitados,
+    actualizadoEn: new Date().toISOString(),
+  };
+  forecastBorradorEscribir(datos);
+}
+
+/** Devuelve cuantos cambios se recuperaron del borrador de ese forecast. */
+function forecastBorradorAplicar(id) {
+  const clave = String(id || "");
+  const recuperado = { celdas: 0, nps: 0 };
+  if (!clave) return recuperado;
+  const datos = forecastBorradorLeer();
+  const borrador = datos[clave];
+  if (!borrador) return recuperado;
+  const cambios = borrador.cambios && typeof borrador.cambios === "object" ? borrador.cambios : {};
+  const quitados = borrador.quitados && typeof borrador.quitados === "object" ? borrador.quitados : {};
+  Object.keys(cambios).forEach(function (llave) {
+    const cambio = cambios[llave];
+    if (!cambio || !cambio.np || !cambio.mes) return;
+    forecastCache.cambios[llave] = { np: cambio.np, mes: cambio.mes, cantidad: Number(cambio.cantidad) || 0 };
+    recuperado.celdas += 1;
+  });
+  Object.keys(quitados).forEach(function (np) {
+    if (!np) return;
+    forecastCache.quitados[String(np).toUpperCase()] = true;
+    recuperado.nps += 1;
+  });
+  return recuperado;
+}
+
+function forecastBorradorDescartar(id) {
+  const clave = String(id || "");
+  if (!clave) return;
+  const datos = forecastBorradorLeer();
+  if (!datos[clave]) return;
+  delete datos[clave];
+  forecastBorradorEscribir(datos);
+}
+
+function forecastElegidoRecordar(id) {
+  try {
+    window.localStorage.setItem(FORECAST_ELEGIDO_KEY, String(id || ""));
+  } catch (error) {
+    // Sin almacenamiento: se cae al primer forecast de la lista, como antes.
+  }
+}
+
+function forecastElegidoRecordado() {
+  try {
+    return String(window.localStorage.getItem(FORECAST_ELEGIDO_KEY) || "");
+  } catch (error) {
+    return "";
+  }
+}
+
 function forecastModulo() {
   return typeof ForecastCore !== "undefined" ? ForecastCore : null;
 }
@@ -11257,6 +11356,7 @@ function forecastQuitarNp(np) {
   forecastCache.quitados[codigo] = true;
   if (forecastCache.npActivo === codigo) forecastCache.npActivo = "";
   renderForecastPanel();
+  forecastBorradorGuardar();
   showToast(forecastCache.id
     ? "NP " + codigo + " quitado del escenario: pulsa Guardar captura para borrarlo en Supabase"
     : "NP " + codigo + " quitado del escenario", 9000);
@@ -11300,6 +11400,7 @@ function forecastAgregarNp(np) {
     };
   }
   renderForecastPanel();
+  forecastBorradorGuardar();
   return true;
 }
 
@@ -11358,18 +11459,36 @@ async function cargarForecast(forzar) {
 
     // Si el elegido desaparecio (lo borro otra persona), se cae al primero.
     if (forecastCache.id && !forecastElegido()) forecastCache.id = "";
+    // Vuelve al escenario con el que se estaba trabajando, no siempre al primero.
+    if (!forecastCache.id) {
+      const recordado = forecastElegidoRecordado();
+      const existe = forecastCache.lista.some(function (fila) { return String(fila.id) === recordado; });
+      if (recordado && existe) forecastCache.id = recordado;
+    }
     if (!forecastCache.id && forecastCache.lista.length) forecastCache.id = forecastCache.lista[0].id;
     const elegido = forecastElegido();
     if (elegido) {
       forecastCache.mesInicio = forecastMesInicioDe(elegido);
       forecastCache.meses = forecastMesesDe(elegido);
       forecastCache.lineas = await reader.readForecastLineas(elegido.id);
+      forecastElegidoRecordar(elegido.id);
+      // Lo que se alcanzo a capturar antes de refrescar se recupera del borrador
+      // local: son cambios que todavia no llegaron a Supabase.
+      const recuperado = forecastBorradorAplicar(elegido.id);
+      if (recuperado.celdas || recuperado.nps) {
+        const partes = [];
+        if (recuperado.celdas) partes.push(recuperado.celdas + " celda(s)");
+        if (recuperado.nps) partes.push(recuperado.nps + " NP quitado(s)");
+        forecastMensaje("Se recuperaron " + partes.join(" y ") + " sin guardar de este forecast. Pulsa Guardar captura para enviarlos.", "ok");
+      } else {
+        forecastMensaje("");
+      }
     } else {
       forecastCache.mesInicio = forecastCache.mesInicio || mesActualPrimero();
       forecastCache.meses = 12;
       forecastCache.lineas = [];
+      forecastMensaje("");
     }
-    forecastMensaje("");
   } catch (error) {
     const crudo = String((error && error.message) || error);
     forecastMensaje(
@@ -11527,15 +11646,22 @@ function renderForecastCaptura() {
   tabla.innerHTML = "<colgroup>" + new Array(horizonte.length + 3).fill("<col>").join("") + "</colgroup>"
     + "<thead><tr>" + cabecera.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
 
+  const anotarCelda = function (input) {
+    const np = String(input.getAttribute("data-np") || "").toUpperCase();
+    const mes = String(input.getAttribute("data-mes") || "");
+    if (!np || !mes) return false;
+    const cantidad = Number(input.value);
+    forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
+    input.classList.toggle("forecast-dirty", true);
+    // Se guarda mientras se teclea: si refrescan sin salir de la celda, `change`
+    // nunca dispara y la cantidad se perderia.
+    forecastBorradorGuardar();
+    return true;
+  };
   tabla.querySelectorAll("input.forecast-cell").forEach(function (input) {
+    input.addEventListener("input", function () { anotarCelda(input); });
     input.addEventListener("change", function () {
-      const np = String(input.getAttribute("data-np") || "").toUpperCase();
-      const mes = String(input.getAttribute("data-mes") || "");
-      const cantidad = Number(input.value);
-      if (!np || !mes) return;
-      forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
-      input.classList.toggle("forecast-dirty", true);
-      renderForecastPanel();
+      if (anotarCelda(input)) renderForecastPanel();
     });
   });
   tabla.querySelectorAll(".forecast-np-quitar").forEach(function (boton) {
@@ -11800,6 +11926,7 @@ async function forecastElegir(id) {
   forecastCache.cambios = {};
   forecastCache.quitados = {};
   forecastCache.npActivo = "";
+  forecastElegidoRecordar(forecastCache.id);
   const elegido = forecastElegido();
   if (elegido) {
     forecastCache.mesInicio = forecastMesInicioDe(elegido);
@@ -11850,6 +11977,7 @@ async function forecastBomAgregar() {
   }
   const guardado = informe.fila;
   forecastCache.id = String((guardado && guardado.id) || forecastCache.id || "");
+  forecastElegidoRecordar(forecastCache.id);
   forecastCache.mesInicio = mesInicio;
   forecastCache.meses = meses;
   forecastCache.cargado = false;
@@ -11861,6 +11989,7 @@ async function forecastBomAgregar() {
     });
     if (creado) {
       forecastCache.id = creado.id;
+      forecastElegidoRecordar(creado.id);
       forecastCache.mesInicio = forecastMesInicioDe(creado);
       forecastCache.meses = forecastMesesDe(creado);
       await cargarForecast(true);
@@ -11877,6 +12006,8 @@ async function forecastBorrar() {
   if (!writer) return showToast("Este build no trae el escritor de Supabase");
   const informe = await writer.borrarForecast(forecastCache.id);
   if (!informe.ok) return showToast("No se pudo borrar: " + (informe.motivo || "sin detalle"), 9000);
+  forecastBorradorDescartar(forecastCache.id);
+  forecastElegidoRecordar("");
   forecastCache.id = "";
   forecastCache.cargado = false;
   await cargarForecast(true);
@@ -11892,6 +12023,9 @@ async function forecastGuardarCaptura() {
   const cambios = claves.map(function (clave) { return forecastCache.cambios[clave]; });
   const informe = await writer.guardarLineasForecast(forecastCache.id, cambios);
   if (!informe.ok) return showToast("No se guardo la captura: " + (informe.motivo || "sin detalle"), 9000);
+  // Ya esta en Supabase: el borrador local sobra (si quedara, el proximo refresco
+  // volveria a mostrar celdas "sin guardar" que ya se enviaron).
+  forecastBorradorDescartar(forecastCache.id);
   forecastCache.cargado = false;
   await cargarForecast(true);
   showToast("Captura guardada: " + claves.length + " celda(s)");

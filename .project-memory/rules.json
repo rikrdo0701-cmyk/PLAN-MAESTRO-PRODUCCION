@@ -3447,6 +3447,19 @@
         "tests/forecast-ui.test.mjs"
       ],
       "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-FOR-013",
+      "name": "La captura sin guardar sobrevive a un refresco: borrador local por forecast y eleccion recordada",
+      "status": "implementada",
+      "domain": "Forecast",
+      "rule": "PEDIDO DEL USUARIO 2026-12-15. La captura vivia solo en memoria y un refresco la borraba. Ahora las celdas tecleadas y los NP quitados se guardan en localStorage (clave plan-forecast-borrador-v1, un objeto por id de forecast con cambios, quitados y actualizadoEn) MIENTRAS se escribe (listener input, no solo change, porque change no dispara si se refresca dentro de la celda) y tambien al agregar o quitar un NP. Al leer el forecast en cargarForecast se aplica el borrador del elegido, las celdas vuelven con la marca de sin guardar y forecastMensaje avisa cuantas celdas y NP se recuperaron. Nada se escribe en Supabase sin pulsar Guardar captura; al guardar bien se descarta el borrador de ese forecast. Se recuerda el ultimo forecast elegido (clave plan-forecast-elegido-v1) para reabrir el mismo escenario tras refrescar; al borrar un forecast se borra su borrador. Si el navegador no tiene localStorage (modo privado) se opera en memoria como antes.",
+      "source": "pedido del usuario 2026-12-15; src/web/planning/app.js (FORECAST_BORRADOR_KEY, FORECAST_ELEGIDO_KEY, forecastBorradorLeer/Escribir/Guardar/Aplicar/Descartar, forecastElegidoRecordar/Recordado, cargarForecast, renderForecastCaptura, forecastQuitarNp, forecastAgregarNp, forecastGuardarCaptura, forecastElegir, forecastBorrar)",
+      "applies_to": [
+        "src/web/planning/app.js",
+        "tests/forecast-ui.test.mjs"
+      ],
+      "updated_at": "2026-12-15"
     }
   ]
 }

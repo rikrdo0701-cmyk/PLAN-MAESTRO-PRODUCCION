@@ -221,3 +221,50 @@ test("la cuadricula tiene estilos propios y no rompe el ancho de la pagina", () 
   assert.match(estilos, /\.forecast-capture-table th \{ position: sticky; top: 0;/);
   assert.match(estilos, /\.forecast-dirty/);
 });
+
+test("la captura sin guardar sobrevive a un refresco: borrador local por forecast", () => {
+  // Bug del usuario 2026-12-15: capturo cantidades, refresco sin pulsar Guardar y
+  // la cuadricula vuelve vacia. La captura vivia solo en memoria.
+  assert.match(app, /const FORECAST_BORRADOR_KEY = "plan-forecast-borrador-v1"/);
+  assert.match(app, /const FORECAST_ELEGIDO_KEY = "plan-forecast-elegido-v1"/);
+  // Se guarda al teclear (no solo al salir de la celda) y al quitar/agregar NP.
+  assert.match(app, /input\.addEventListener\("input", function \(\) \{ anotarCelda\(input\); \}\)/);
+  assert.match(app, /forecastBorradorGuardar\(\);/);
+  // Al cargar se reaplica el borrador y se avisa; al guardar la captura se descarta.
+  assert.match(app, /const recuperado = forecastBorradorAplicar\(elegido\.id\)/);
+  assert.match(app, /forecastBorradorDescartar\(forecastCache\.id\);/);
+  // Y se recuerda el forecast elegido para no volver siempre al primero.
+  assert.match(app, /forecastElegidoRecordar\(elegido\.id\)/);
+  assert.match(app, /const recordado = forecastElegidoRecordado\(\)/);
+
+  const bloque = app.match(/const FORECAST_BORRADOR_KEY[\s\S]*?function forecastElegidoRecordado\(\) \{[\s\S]*?\n\}/)[0];
+  const almacen = new Map();
+  const fakeWindow = {
+    localStorage: {
+      getItem: (k) => (almacen.has(k) ? almacen.get(k) : null),
+      setItem: (k, v) => { almacen.set(k, String(v)); },
+    },
+  };
+  const cache = { id: "f1", cambios: {}, quitados: {} };
+  const api = vm.runInNewContext(
+    bloque + "\n({ forecastBorradorGuardar, forecastBorradorAplicar, forecastBorradorDescartar });",
+    { window: fakeWindow, forecastCache: cache, Date }
+  );
+  cache.cambios["NP1|2027-01"] = { np: "NP1", mes: "2027-01", cantidad: 7 };
+  cache.quitados.NP2 = true;
+  api.forecastBorradorGuardar();
+
+  // El refresco: cache nueva y el mismo navegador.
+  const nueva = { id: "f1", cambios: {}, quitados: {} };
+  const api2 = vm.runInNewContext(
+    bloque + "\n({ forecastBorradorAplicar, forecastBorradorDescartar });",
+    { window: fakeWindow, forecastCache: nueva, Date }
+  );
+  assert.deepEqual({ ...api2.forecastBorradorAplicar("f1") }, { celdas: 1, nps: 1 });
+  assert.equal(nueva.cambios["NP1|2027-01"].cantidad, 7);
+  assert.equal(nueva.quitados.NP2, true);
+
+  // Guardar captura borra el borrador: nada queda como "sin guardar".
+  api2.forecastBorradorDescartar("f1");
+  assert.deepEqual({ ...api2.forecastBorradorAplicar("f1") }, { celdas: 0, nps: 0 });
+});
