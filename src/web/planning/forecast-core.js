@@ -325,6 +325,16 @@
       }
     }
 
+    // --- Nodos del BOM: los componentes sin demanda propia tambien se crean ---
+    // antes del orden topologico, para que `visitar` los encuentre y `procesar`
+    // los incluya. Sin esto, un NP que solo aparece como componente jamas pasa
+    // por `procesarNodo` y sus arrays demandaNeta/aProducir quedan en 0, asi que
+    // el reporte no lo muestra (regresion 2026-12-15).
+    bomPorNp.forEach(function (_hijos, np) {
+      nodoDe(np);
+      for (let i = 0; i < _hijos.length; i++) nodoDe(_hijos[i].componente);
+    });
+
     // --- Orden topologico seguro para ciclos ---------------------------------
     // Los nodos se visitan desde los que tienen demanda propia. Una arista que
     // vuelve a un ancestro (ciclo) se corta y se avisa: ni recursion infinita ni
@@ -358,6 +368,8 @@
     const procesar = orden.slice().reverse(); // padres antes que hijos
 
     function procesarNodo(nodo) {
+      if (nodo.procesado) return;
+      nodo.procesado = true;
       // 1. Demanda: heredada de los padres + techo propio (max(forecast, OV)).
       for (let m = 1; m <= totalMeses; m++) {
         const propia = Math.max(nodo.forecast[m], nodo.ov[m]);
@@ -408,6 +420,15 @@
       const nodo = nodos.get(procesar[i]);
       if (nodo) procesarNodo(nodo);
     }
+    // Los nodos que heredaron demanda pero no pasaron por procesarNodo (no
+    // estaban en procesar porque no los genero el orden topologico) se procesan
+    // igual: sin orden, pero con sus arrays ya listos.
+    nodos.forEach(function (nodo) {
+      if (nodo.procesado) return;
+      const hereda = nodo.heredada.some(function (v) { return v > 0; });
+      if (!hereda) return;
+      procesarNodo(nodo);
+    });
 
     // --- Filas del reporte ---------------------------------------------------
     const filas = [];

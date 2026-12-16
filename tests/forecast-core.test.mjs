@@ -51,6 +51,22 @@ const PLASTA = "PLANTA MM DEL LLANO";
 
 const ART = (code, type) => ({ code: code, description: "Desc " + code, type: type || "InvtPart" });
 
+test("un NP con BOM y demanda muestra sus componentes aunque tengan BOM propio", () => {
+  // Regresion 2026-12-15: el orden topologico dejaba fuera a los hijos sin
+  // demanda propia; el reporte mostraba 0 materiales.
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP-PADRE", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [{ np: "NP-PADRE", componente: "HIJO-PROPIO", cantidad: 1 }, { np: "HIJO-PROPIO", componente: "MAT", cantidad: 2 }],
+    items: [ART("NP-PADRE", "Assembly"), ART("HIJO-PROPIO", "Assembly"), ART("MAT")],
+  });
+  const mat = fila(rep, "MAT");
+  assert.ok(mat, "MAT deberia estar en el reporte");
+  cercaLista(mat.necesidad, [20], "el BOM de HIJO-PROPIO se exploto");
+  const sub = fila(rep, "HIJO-PROPIO");
+  assert.ok(sub, "HIJO-PROPIO deberia estar en el reporte como Subensamble");
+  assert.equal(sub.tipo, "Subensamble");
+});
+
 test("NP sin OTs ni OV: la necesidad es forecast x cantidad y el faltante se arrastra", () => {
   const rep = reporte({
     forecast: {
