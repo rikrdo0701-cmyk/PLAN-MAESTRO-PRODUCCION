@@ -1648,10 +1648,10 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .machine-legend-dot.tool { background: var(--amber); }
 .machine-legend-dot.down { background: var(--red); }
 .machine-table-wrap { margin: 12px auto; width: min(1200px, calc(100% - 28px)); max-height: 620px; }
-.machine-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.machine-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .machine-table th,
 .machine-table td { padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 9px; letter-spacing: .03em; text-transform: uppercase; }
+.machine-table thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-subtle); font-size: 12px; letter-spacing: .03em; text-transform: uppercase; }
 .machine-table .machine-col-date { position: sticky; left: 0; z-index: 2; width: 74px; background: var(--surface); }
 .machine-table .machine-col-ot { position: sticky; left: 74px; z-index: 2; width: 76px; background: var(--surface); }
 .machine-table .machine-col-part { position: sticky; left: 150px; z-index: 2; width: 152px; max-width: 152px; overflow: hidden; text-overflow: ellipsis; background: var(--surface); }
@@ -1662,7 +1662,7 @@ body.gantt-fullscreen-active { overflow: hidden; }
 .machine-table thead .machine-col-tool { z-index: 4; background: var(--surface-subtle); }
 .machine-table .machine-col-machine { min-width: 68px; text-align: center; }
 .machine-table .machine-col-date span { display: block; }
-.machine-table .machine-col-date small { color: var(--muted); font-size: 8px; }
+.machine-table .machine-col-date small { color: var(--muted); font-size: 11px; }
 .machine-cell { text-align: center; }
 .machine-cell--pieces { background: #e8f3ec; color: var(--green); font-weight: 700; }
 .machine-cell--tool { background: #fbf1e1; color: var(--amber); font-weight: 700; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
@@ -2406,6 +2406,109 @@ tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* ========================================================================== */
+/* FORECAST DE MATERIALES (pestana Reportes)                                   */
+/*                                                                             */
+/* Tres tablas apiladas: la captura NP x mes, el BOM del NP elegido y el       */
+/* reporte de faltantes. La captura es la unica con inputs, y por eso las      */
+/* celdas son angostas y los campos no llevan el ancho del formulario general. */
+/* ========================================================================== */
+.forecast-capture-wrap { max-height: 420px; }
+.forecast-capture-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.forecast-capture-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-subtle); }
+.forecast-capture-table th, .forecast-capture-table td { border-bottom: 1px solid var(--line); padding: 3px 5px; white-space: nowrap; }
+.forecast-capture-table td.forecast-np, .forecast-capture-table th.forecast-np { position: sticky; left: 0; z-index: 2; background: var(--surface); font-weight: 650; }
+.forecast-capture-table td.forecast-np .forecast-np-texto { margin-right: 4px; }
+.forecast-capture-table .forecast-np-quitar {
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 3px;
+}
+.forecast-capture-table .forecast-np-quitar:hover { color: var(--red); background: var(--surface-subtle); }
+.forecast-capture-table th.forecast-np { z-index: 3; background: var(--surface-subtle); }
+.forecast-capture-table td.forecast-total { font-weight: 700; text-align: right; }
+.forecast-capture-table input.forecast-cell {
+  width: 62px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  padding: 2px 4px;
+  font: inherit;
+  text-align: right;
+}
+.forecast-capture-table input.forecast-cell:hover { border-color: var(--line); }
+.forecast-capture-table input.forecast-cell:focus { border-color: var(--teal); background: var(--surface); outline: none; }
+.forecast-capture-table input.forecast-cell.forecast-dirty { background: var(--blue-soft); }
+.forecast-capture-table tr.forecast-add input { width: 150px; font: inherit; }
+.forecast-capture-table .forecast-hint { color: var(--muted); font-size: 10px; }
+/* La lista de NP se cuelga del body con posicion fija: asi el scroll de la
+   tabla (max-height) no la recorta. */
+.forecast-np-sugerencias {
+  position: fixed;
+  z-index: 80;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  padding: 2px;
+  text-align: left;
+}
+.forecast-np-sugerencias .forecast-np-opcion {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.forecast-np-sugerencias .forecast-np-opcion:hover,
+.forecast-np-sugerencias .forecast-np-opcion.forecast-np-activo { background: var(--blue-soft); }
+.forecast-np-sugerencias .forecast-np-codigo { font-weight: 650; }
+.forecast-np-sugerencias .forecast-np-desc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forecast-np-sugerencias .forecast-np-vacio { padding: 6px 8px; color: var(--muted); font-size: 11px; }
+.forecast-capture-table tr.forecast-sin-bom td.forecast-np::after { content: " sin BOM"; color: var(--amber); font-size: 9px; font-weight: 500; }
+.forecast-bom-toolbar, .forecast-report-toolbar { margin-top: 14px; }
+.forecast-bom-toolbar .report-actions { flex-wrap: wrap; }
+.forecast-bom-toolbar input { width: 110px; }
+.forecast-bom-toolbar select { min-width: 130px; }
+#forecastAvisos { margin: 8px 0 0; color: var(--muted); font-size: 11px; white-space: pre-line; }
+/* REPORTE DEL FORECAST: meses en filas, un material por columna. La primera
+   columna (Mes) se queda fija al hacer scroll horizontal. */
+.forecast-report-table { border-collapse: collapse; font-size: 11px; }
+.forecast-report-table th, .forecast-report-table td { border-bottom: 1px solid var(--line); padding: 4px 7px; text-align: right; white-space: nowrap; }
+.forecast-report-table thead th { background: var(--surface-subtle); vertical-align: bottom; text-align: center; }
+.forecast-report-table th.forecast-reporte-material { min-width: 96px; max-width: 150px; }
+.forecast-report-table .forecast-reporte-codigo { display: block; font-weight: 700; }
+.forecast-report-table .forecast-reporte-desc { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 9px; font-weight: 500; }
+.forecast-report-table .forecast-reporte-unidad { display: block; color: var(--muted); font-size: 9px; font-weight: 500; }
+.forecast-report-table .forecast-reporte-alerta { color: var(--amber); font-weight: 600; }
+.forecast-report-table th.forecast-reporte-mes, .forecast-report-table td.forecast-reporte-mes {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 78px;
+  text-align: left;
+  font-weight: 650;
+  background: var(--surface);
+}
+.forecast-report-table thead th.forecast-reporte-mes { z-index: 3; background: var(--surface-subtle); }
+.forecast-report-table .forecast-reporte-suave { color: var(--muted); font-weight: 500; }
+.forecast-report-table .forecast-reporte-cero { color: var(--line); }
+.forecast-report-table .forecast-reporte-falta { color: var(--red); font-weight: 700; }
+.forecast-report-table tr.forecast-reporte-total td { border-top: 2px solid var(--line); font-weight: 700; }
 .inspection-screen{display:none;min-height:calc(100vh - 60px);background:#eef3f7;grid-template-columns:300px minmax(0,1fr)}
 .workspace[data-view="inspection"]>:not(.topbar):not(.inspection-screen):not(.toast):not(.planning-dialog){display:none!important}.workspace[data-view="inspection"] .inspection-screen{display:grid}.workspace[data-view="inspection"] .topbar .actions{display:none}
 .inspection-controls{padding:18px;background:#fff;border-right:1px solid #d7e3f0;box-shadow:2px 0 8px #0f172a0a}.inspection-controls h2{margin:0 0 5px;font-size:18px}.inspection-controls p{margin:0 0 16px;color:#64748b;font-size:12px;line-height:1.45}.inspection-controls label{display:grid;gap:5px;margin:12px 0;color:#64748b;font-size:10px;font-weight:900;text-transform:uppercase}.inspection-controls input,.inspection-controls select{width:100%;min-height:38px;padding:8px 10px;border:1px solid #d7e3f0;border-radius:8px;background:#fff}.inspection-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.inspection-actions .button{width:100%;margin:0;border-radius:9px}.inspection-actions .primary{grid-column:auto}.inspection-actions .secondary{grid-column:1/-1}.inspection-action-icon{font-size:16px;line-height:1}.inspection-status,.inspection-history{margin-top:10px;padding:10px;border:1px solid #e5edf6;border-radius:10px;background:#f8fafc;color:#475569;font-size:11px}.inspection-history .inspection-history-error{color:#b91c1c;line-height:1.45}.inspection-card-title{display:block;margin-bottom:6px;color:#64748b;font-size:10px;text-transform:uppercase}.inspection-status-pill,.inspection-check-pill{display:inline-flex;padding:5px 9px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;color:#334155;font-weight:900}.inspection-check-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.inspection-check-pill.ok{background:#ecfdf5;border-color:#86efac;color:#047857}.inspection-check-pill.warn{background:#fff7ed;border-color:#fdba74;color:#c2410c}.inspection-check-pill.block{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}.inspection-check-list{display:grid;gap:5px}.inspection-check-row{display:flex;justify-content:space-between;gap:8px}.inspection-check-row.ok strong{color:#047857}.inspection-check-row.warn strong{color:#c2410c}.inspection-check-row.block strong{color:#b91c1c}.inspection-status div+div,.inspection-history div+div{margin-top:4px}.inspection-print-check--ok,.inspection-print-check--warn,.inspection-print-check--block{background:#fff;border-color:#d7e3f0;color:#475569}.inspection-note{margin:12px 0 0!important;padding:10px;border:1px solid #d7e3f0;border-radius:9px;background:#f8fafc;font-size:10px!important}.inspection-operation-choices{max-height:240px;margin-top:10px;overflow:auto;border:1px solid #d7e3f0;border-radius:9px;background:#f8fafc}.inspection-operation-choices label{display:flex;align-items:center;gap:6px;margin:0;padding:7px 8px;border-bottom:1px solid #e5edf6;color:#334155;font-size:10px;font-weight:700;text-transform:none}.inspection-operation-choices input{width:auto;min-height:0}
@@ -2825,6 +2928,7 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
             <button data-tab="release" type="button">Liberación final</button>
             <button data-tab="releaseReal" type="button">Liberación real</button>
             <button data-tab="faltantes" type="button">Faltantes</button>
+            <button data-tab="forecast" type="button">Forecast</button>
           </div>
           <section id="weekTab" class="tab-panel">
 <div class="report-toolbar">
@@ -2934,6 +3038,47 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
               </div>
             </div>
             <div class="table-wrap"><table id="faltantesReport" class="production-report-table report-page-table"></table></div>
+          </section>
+
+          <!-- FORECAST DE MATERIALES (decision del usuario 2026-12-14 y 2026-12-15).
+               Tres bloques: la captura NP x mes, el BOM propio del NP elegido y el
+               reporte de faltantes que sale de explotar ese BOM contra el inventario
+               libre y las OTs abiertas. El reporte NO se guarda: se calcula con
+               ForecastCore a partir de lo que hay en Supabase. -->
+          <section id="forecastTab" class="tab-panel">
+            <div class="report-toolbar">
+              <div><h2>Forecast de materiales</h2><span id="forecastMeta">Leyendo forecasts…</span></div>
+              <div class="report-actions">
+                <label class="compact-control"><span>Forecast</span><select id="forecastSelect" aria-label="Forecast"></select></label>
+                <label class="compact-control"><span>Nombre</span><input id="forecastNombreInput" type="text" maxlength="80" placeholder="Ej. Plan 2027" aria-label="Nombre del forecast" /></label>
+                <button id="forecastNuevoBtn" class="button small secondary" type="button" title="Empezar un forecast nuevo">Nuevo</button>
+                <button id="forecastGuardarNombreBtn" class="button small" type="button" title="Crea el forecast nuevo o renombra el elegido">Guardar nombre</button>
+                <button id="forecastBorrarBtn" class="button small secondary" type="button" title="Borra el forecast elegido y sus cantidades">Borrar</button>
+                <label class="compact-control"><span>Desde</span><input id="forecastMesInicioInput" type="month" aria-label="Mes inicial del forecast" /></label>
+                <label class="compact-control"><span>Meses</span><select id="forecastMesesSelect" aria-label="Meses del horizonte"><option>12</option><option>18</option><option>24</option></select></label>
+                <button id="forecastSembrarBtn" class="button small secondary" type="button" title="Arma el BOM con lo que ya consumieron las OTs; no pisa las lineas capturadas a mano">Sembrar BOM</button>
+                <button id="forecastExportBtn" class="button small" type="button" title="Descargar captura y reporte en Excel (.xlsx)">Exportar</button>
+                <button id="forecastGuardarBtn" class="button small secondary" type="button" title="La captura se guarda sola; esto fuerza el envio si quedo algo pendiente">Guardar ahora</button>
+              </div>
+            </div>
+            <output id="forecastEstado" class="report-row-count" aria-live="polite"></output>
+            <div class="table-wrap forecast-capture-wrap"><table id="forecastCaptura" class="forecast-capture-table"></table></div>
+            <div class="report-toolbar forecast-bom-toolbar">
+              <div><h2>BOM del NP</h2><span id="forecastBomMeta">Elige un NP de la captura para ver y editar su BOM</span></div>
+              <div class="report-actions">
+                <select id="forecastBomNp" aria-label="NP del BOM"></select>
+                <input id="forecastBomComponente" type="text" placeholder="Componente" aria-label="Componente del BOM" />
+                <input id="forecastBomCantidad" type="number" min="0" step="0.00001" placeholder="Por pieza" aria-label="Cantidad por pieza" />
+                <input id="forecastBomUnidad" type="text" placeholder="Unidad" aria-label="Unidad del componente" />
+                <button id="forecastBomAgregarBtn" class="button small" type="button">Agregar</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table id="forecastBomTabla" class="production-report-table"></table></div>
+            <div class="report-toolbar forecast-report-toolbar">
+              <div><h2>Materiales y subensambles del forecast</h2><span id="forecastReporteMeta">Solo los NP capturados en este escenario; se calcula con su BOM y la existencia actual de Planta MM del Llano</span></div>
+            </div>
+            <div class="table-wrap"><table id="forecastReport" class="forecast-report-table"></table></div>
+            <p id="forecastAvisos" class="calendar-form-hint" role="status"></p>
           </section>
         </section>
 
@@ -3671,7 +3816,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       .filter((op) => operationStart(op) && operationEnd(op));
     const capacityCheckOperations = activeOperations.filter((op) => !isPlanCompletedOperation(state, op));
     const operatorConflicts = operatorOverlapConflicts(capacityCheckOperations, state);
-    for (const conflict of operatorConflicts) {
+    // RULE-OT-059: el traslape entre inmovibles se avisa, no aborta. Solo cuenta como
+    // conflicto de capacidad el que involucra una operacion movible (defecto del motor).
+    const movableOperatorConflicts = operatorConflicts.filter((conflict) => !conflict.fixedPair);
+    const fixedOperatorOverlaps = operatorConflicts.filter((conflict) => conflict.fixedPair);
+    for (const conflict of movableOperatorConflicts) {
       diagnostics.push({
         level: "ERROR",
         code: "OPERATOR_OVERLAP",
@@ -3682,6 +3831,24 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         relatedOt: conflict.firstOt,
         overlapStart: conflict.overlapStart,
         overlapEnd: conflict.overlapEnd,
+      });
+    }
+    for (const conflict of fixedOperatorOverlaps) {
+      const minutes = Math.max(0, Math.round(
+        (new Date(conflict.overlapEnd).getTime() - new Date(conflict.overlapStart).getTime()) / 60000
+      ));
+      diagnostics.push({
+        level: "WARN",
+        code: "OPERATOR_OVERLAP_LOCKED",
+        operator: conflict.operator,
+        operationId: conflict.secondOperationId,
+        relatedOperationId: conflict.firstOperationId,
+        ot: conflict.secondOt,
+        relatedOt: conflict.firstOt,
+        overlapStart: conflict.overlapStart,
+        overlapEnd: conflict.overlapEnd,
+        overlapMinutes: minutes,
+        message: `OT ${conflict.firstOt} y OT ${conflict.secondOt} estan inmovilizadas y se enciman ${minutes} min en ${conflict.operator}`,
       });
     }
     state.lastSchedule = {
@@ -3704,7 +3871,8 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         gaps: 0, fills: 0, moved: 0, headsPlaced: 0, tried: 0, elapsedMs: 0, aborted: false,
       },
       unscheduled: unscheduled.length,
-      operatorConflicts: operatorConflicts.length,
+      operatorConflicts: movableOperatorConflicts.length,
+      lockedOverlaps: fixedOperatorOverlaps.length,
       diagnostics,
     };
     if (performanceState) {
@@ -5070,10 +5238,31 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         : []);
     const capacityState = stateContext || (Array.isArray(stateOrOperations) ? null : stateOrOperations);
     const byOperator = new Map();
+    // Operadores marcados como multitarea en operatorProfiles no generan conflicto
+    // de solapamiento: pueden atender varias operaciones simultaneas.
+    // Un operador asignado a mas de un CT en la matriz se asume multitarea:
+    // puede atender varias operaciones simultaneas sin generar conflicto.
+    const multitaskOperators = new Set();
+    const matrix = capacityState?.matrix || {};
+    if (typeof matrix === "object") {
+      const conteo = new Map();
+      Object.keys(matrix).forEach(function (ct) {
+        const ops = matrix[ct];
+        if (!Array.isArray(ops)) return;
+        ops.forEach(function (op) {
+          conteo.set(op, (conteo.get(op) || 0) + 1);
+        });
+      });
+      conteo.forEach(function (cantidad, operador) {
+        if (cantidad > 1) multitaskOperators.add(normalizeKey(operador));
+      });
+    }
     for (const op of operations) {
       const operator = String(op.operador || "").trim();
+      const key = normalizeKey(operator);
       const start = operationStart(op);
       const end = operationEnd(op);
+      if (multitaskOperators.has(key)) continue;
       if ((capacityState && !isFiniteOperation(capacityState, op)) || !isLoadBearingOperator(operator) || !start || !end || start >= end) continue;
       if (!byOperator.has(operator)) byOperator.set(operator, []);
       byOperator.get(operator).push({ op, start, end });
@@ -5086,6 +5275,12 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       for (let index = 1; index < intervals.length; index++) {
         const current = intervals[index];
         if (current.start < active.end) {
+          // RULE-OT-059: un traslape entre DOS operaciones inmovibles (fijadas por candado o
+          // historicas) no es defecto del motor: nadie puede moverlas. Se reporta aparte para
+          // que la app avise en vez de abortar la generacion; si alguna es movible, el motor
+          // debio haberla separado y sigue siendo error.
+          const firstFixed = isFixedOperation(capacityState, active.op) || isLockedFixedOperation(capacityState, active.op);
+          const secondFixed = isFixedOperation(capacityState, current.op) || isLockedFixedOperation(capacityState, current.op);
           conflicts.push({
             operator,
             firstOperationId: active.op.id,
@@ -5094,6 +5289,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
             secondOt: current.op.ot,
             overlapStart: new Date(Math.max(active.start.getTime(), current.start.getTime())).toISOString(),
             overlapEnd: new Date(Math.min(active.end.getTime(), current.end.getTime())).toISOString(),
+            fixedPair: Boolean(firstFixed && secondFixed),
           });
           if (current.end > active.end) active = current;
         } else {
@@ -6738,6 +6934,848 @@ function operationToolKey(op, state) {
     toolChangeCapability: () => ({ ...TOOL_CHANGE_CAPABILITY }),
     capabilityForOperation,
     resolveOperationCt,
+  };
+});
+</script>
+    <script>
+// =============================================================================
+// MOTOR DEL FORECAST DE MATERIALES (funcion pura, sin DOM ni red)
+// =============================================================================
+// QUE HACE. Recibe el forecast capturado (cantidades por NP y mes), el BOM
+// propio del forecast, el inventario de Planta MM del Llano, las OVs abiertas,
+// las OTs abiertas y sus materiales pendientes, y devuelve el reporte de que
+// material falta mes a mes. No lee nada por su cuenta: todo entra por
+// argumento, para poder probarlo con fixtures.
+//
+// REGLAS (decision del usuario 2026-12-14, plan del forecast):
+//
+//   0. El ESCENARIO manda. Solo los NP capturados en el forecast tienen
+//      demanda; las OVs de un NP que no esta en el escenario no entran (esas
+//      son las de la pestana Faltantes). Con el forecast vacio, el reporte
+//      queda vacio.
+//   1. El forecast es un TECHO, no una suma. La demanda del mes de un NP
+//      capturado es max(forecast, OV del mes). Una OV nunca se suma encima del
+//      forecast: si el forecast ya la cubre, la OV no agrega demanda.
+//   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
+//      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
+//   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
+//      primero (FIFO). Lo ya ensamblado no cuenta: solo `cantidad - ensamblada`.
+//   4. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
+//      que cubre la demanda, FIFO mes a mes (decision del usuario 2026-12-15: el
+//      reporte se lee contra la existencia, no contra el libre neto de OTs).
+//      `libre` (disponible - pendiente de OTs abiertas) se conserva como dato.
+//   5. La explosion es multinivel y netea en CADA nivel: un subensamble primero
+//      usa su existencia actual y sus OTs, y solo lo que hay que producir se abre
+//      a sus componentes. El inventario del NP terminado tambien netea.
+//   6. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
+//   7. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
+//      existencia). Una necesidad de marzo que no se cubre sigue faltando en abril.
+//
+// Mismo patron de modulo que planner-core.js: `window.ForecastCore` en la
+// pagina y `module.exports` en las pruebas.
+(function initForecastCore(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.ForecastCore = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function createForecastCore() {
+  "use strict";
+
+  const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const MAX_MESES = 24;
+  // Literal de la ubicacion, igual que el reporte Faltantes (app.js ~10598). Si
+  // NetSuite la renombra, el inventario sale en 0; ya es asi hoy.
+  const UBICACION_PLANTA = "PLANTA MM DEL LLANO";
+  // Componente de costo, no material (medido: 1930 de 2376 filas de materials).
+  const COMPONENTE_DUMMY = "COSTO 0 MANUFACTURA";
+
+  function texto(valor) {
+    return String(valor == null ? "" : valor).trim();
+  }
+
+  function codigo(valor) {
+    return texto(valor).toUpperCase();
+  }
+
+  function numero(valor) {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function noNegativo(valor) {
+    return Math.max(0, numero(valor));
+  }
+
+  function dosDigitos(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  /** Primer dia del mes de `valor`, o null si no se reconoce. */
+  function normalizarMesInicio(valor) {
+    if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+      return new Date(Date.UTC(valor.getUTCFullYear(), valor.getUTCMonth(), 1));
+    }
+    const s = texto(valor);
+    const iso = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(s);
+    if (iso) {
+      const anio = Number(iso[1]);
+      const mes = Number(iso[2]);
+      if (mes >= 1 && mes <= 12) return new Date(Date.UTC(anio, mes - 1, 1));
+    }
+    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (dmy) {
+      const dia = Number(dmy[1]);
+      const mes = Number(dmy[2]);
+      const anio = Number(dmy[3]);
+      if (mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31) return new Date(Date.UTC(anio, mes - 1, 1));
+    }
+    return null;
+  }
+
+  /**
+   * Los meses consecutivos del horizonte, con su clave `aaaa-mm`, su etiqueta
+   * corta (`ene-27`) y su fecha de dia 1. `meses` se acota a 1..24, que es el
+   * mismo rango del check de `forecasts.meses` en la base.
+   */
+  function construirHorizonte(mesInicio, meses) {
+    const inicio = normalizarMesInicio(mesInicio);
+    if (!inicio) throw new Error("mesInicio invalido: " + texto(mesInicio));
+    const total = Math.max(1, Math.min(MAX_MESES, Math.trunc(numero(meses)) || 12));
+    const salida = [];
+    for (let i = 0; i < total; i++) {
+      const fecha = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + i, 1));
+      const anio = fecha.getUTCFullYear();
+      const mes = fecha.getUTCMonth() + 1;
+      salida.push({
+        clave: anio + "-" + dosDigitos(mes),
+        etiqueta: MESES_CORTOS[mes - 1] + "-" + String(anio).slice(-2),
+        fecha: anio + "-" + dosDigitos(mes) + "-01",
+        anio: anio,
+        mes: mes,
+      });
+    }
+    return salida;
+  }
+
+  /** Clave `aaaa-mm` de una fecha (ISO, dd/mm/aaaa o Date). "" si no se reconoce. */
+  function claveDeFecha(valor) {
+    if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+      return valor.getUTCFullYear() + "-" + dosDigitos(valor.getUTCMonth() + 1);
+    }
+    const s = texto(valor);
+    const iso = /^(\d{4})-(\d{1,2})/.exec(s);
+    if (iso) return iso[1] + "-" + dosDigitos(Number(iso[2]));
+    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (dmy) return dmy[3] + "-" + dosDigitos(Number(dmy[2]));
+    return "";
+  }
+
+  function mapaItems(lista) {
+    const mapa = new Map();
+    for (let i = 0; i < (lista || []).length; i++) {
+      const it = lista[i];
+      if (!it) continue;
+      const clave = codigo(it.code != null ? it.code : it.codigo);
+      if (!clave) continue;
+      const tipo = codigo(it.type != null ? it.type : it.tipo);
+      mapa.set(clave, {
+        descripcion: texto(it.description != null ? it.description : it.descripcion),
+        esEnsamble: it.isAssembly === true || Boolean(it.es_ensamblaje) || tipo === "ASSEMBLY",
+      });
+    }
+    return mapa;
+  }
+
+  /** Existencia DISPONIBLE por articulo, solo de Planta MM del Llano. */
+  function mapaInventario(lista) {
+    const mapa = new Map();
+    for (let i = 0; i < (lista || []).length; i++) {
+      const fila = lista[i];
+      if (!fila) continue;
+      const ubicacion = codigo(fila.location != null ? fila.location : fila.ubicacion);
+      if (ubicacion !== UBICACION_PLANTA) continue;
+      const item = codigo(fila.item);
+      if (!item) continue;
+      const disponible = fila.available != null ? numero(fila.available) : numero(fila.disponible);
+      mapa.set(item, (mapa.get(item) || 0) + disponible);
+    }
+    return mapa;
+  }
+
+  function otCerrada(ot) {
+    if (!ot) return true;
+    if (typeof ot.cerrada === "boolean") return ot.cerrada;
+    const estatus = codigo(ot.status != null ? ot.status : ot.estatus);
+    if (!estatus) return false;
+    return estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0
+      || estatus.indexOf("COMPLET") >= 0 || estatus.indexOf("CANCEL") >= 0;
+  }
+
+  // Lineas de impuesto, flete y servicio: no son articulos (app.js ~10614).
+  function esLineaNoArticulo(np) {
+    if (/^IVA\b/.test(np) || /\bIVA\b/.test(np)) return true;
+    if (/^IMPUESTO\b/.test(np)) return true;
+    if (/\bFLETE\b/.test(np) || /\bSERVICIO\b/.test(np)) return true;
+    return false;
+  }
+
+  function pendienteDeLineaOV(linea) {
+    const cantidad = noNegativo(linea.cantidad);
+    if (linea.pendiente != null && String(linea.pendiente) !== "" && Number.isFinite(Number(linea.pendiente))) {
+      return Math.abs(Number(linea.pendiente));
+    }
+    if (linea.enviado != null && String(linea.enviado) !== "" && Number.isFinite(Number(linea.enviado))) {
+      return Math.max(0, cantidad - numero(linea.enviado));
+    }
+    return cantidad;
+  }
+
+  /**
+   * El reporte completo. Ver el encabezado del archivo para las reglas.
+   *
+   * @param {object} entrada
+   *   forecast      { mesInicio, meses, lineas:[{np, mes, cantidad}] }
+   *   bom           filas de `forecast_bom` ({np, componente, cantidad, unidad, componente_es_ensamble})
+   *   items         catalogo mapeado ({code, description, type, isAssembly}) o filas crudas
+   *   inventario    filas de `inventory` ({item, location, available})
+   *   ordenesVenta  filas de `sales_orders` ({date, status, lines:[{item, cantidad, enviado, pendiente}]})
+   *   ordenes       filas de `work_orders` ({ot, item, quantity, builtQuantity, cerrada})
+   *   materiales    filas de `materials` ({ot, component, pending})
+   * @returns {{horizonte: object[], filas: object[], avisos: object[]}}
+   */
+  function construirReporte(entrada) {
+    const datos = entrada || {};
+    const pronostico = datos.forecast || {};
+    const horizonte = construirHorizonte(pronostico.mesInicio, pronostico.meses);
+    const totalMeses = horizonte.length;
+    const indiceMes = {};
+    for (let i = 0; i < totalMeses; i++) indiceMes[horizonte[i].clave] = i + 1;
+
+    const items = mapaItems(datos.items);
+    const inventario = mapaInventario(datos.inventario);
+    const avisos = [];
+
+    // --- OTs abiertas: lo que todavia producen y lo que todavia consumen ----
+    const otsAbiertas = new Set();
+    const otsProducen = new Map();
+    const ordenes = datos.ordenes || [];
+    for (let i = 0; i < ordenes.length; i++) {
+      const ot = ordenes[i];
+      if (!ot || otCerrada(ot)) continue;
+      const folio = codigo(ot.ot);
+      if (folio) otsAbiertas.add(folio);
+      const np = codigo(ot.item);
+      if (!np) continue;
+      const pendiente = Math.max(0, numero(ot.quantity) - numero(ot.builtQuantity));
+      otsProducen.set(np, (otsProducen.get(np) || 0) + pendiente);
+    }
+    const consumoPendiente = new Map();
+    const materiales = datos.materiales || [];
+    for (let i = 0; i < materiales.length; i++) {
+      const fila = materiales[i];
+      if (!fila) continue;
+      if (!otsAbiertas.has(codigo(fila.ot))) continue;
+      const componente = codigo(fila.component != null ? fila.component : fila.componente);
+      if (!componente || componente === COMPONENTE_DUMMY) continue;
+      consumoPendiente.set(componente, (consumoPendiente.get(componente) || 0) + noNegativo(fila.pending != null ? fila.pending : fila.pendiente));
+    }
+
+    // --- BOM maestro: una lista de hijos por NP ------------------------------
+    const bomPorNp = new Map();
+    const ensambleDeclarado = new Set();
+    const bom = datos.bom || [];
+    for (let i = 0; i < bom.length; i++) {
+      const fila = bom[i];
+      if (!fila) continue;
+      const np = codigo(fila.np);
+      const componente = codigo(fila.componente);
+      const cantidad = numero(fila.cantidad);
+      if (!np || !componente || componente === COMPONENTE_DUMMY || !(cantidad > 0)) continue;
+      if (!bomPorNp.has(np)) bomPorNp.set(np, []);
+      bomPorNp.get(np).push({ componente: componente, cantidad: cantidad, unidad: texto(fila.unidad) });
+      if (fila.componente_es_ensamble === true || String(fila.componente_es_ensamble).toLowerCase() === "true") {
+        ensambleDeclarado.add(componente);
+      }
+    }
+
+    // --- Nodos: los que tienen demanda propia (forecast u OV) ----------------
+    const nodos = new Map();
+    function nodoDe(np) {
+      let nodo = nodos.get(np);
+      if (!nodo) {
+        nodo = {
+          np: np,
+          forecast: new Array(totalMeses + 1).fill(0),
+          ov: new Array(totalMeses + 1).fill(0),
+          heredada: new Array(totalMeses + 1).fill(0),
+          demanda: new Array(totalMeses + 1).fill(0),
+          demandaNeta: new Array(totalMeses + 1).fill(0),
+          aProducir: new Array(totalMeses + 1).fill(0),
+          fuentes: [],
+          unidad: "",
+          disponible: 0,
+          libre: 0,
+        };
+        for (let m = 0; m <= totalMeses; m++) nodo.fuentes.push(new Map());
+        nodos.set(np, nodo);
+      }
+      return nodo;
+    }
+
+    // EL ESCENARIO MANDA. Este reporte contesta "que necesito para ESTE forecast",
+    // no "que falta hoy": los NP con demanda son SOLO los que se capturaron en el
+    // forecast. Las OVs no crean filas por su cuenta (si lo hicieran, con el
+    // forecast vacio el reporte seria una copia de la pestana Faltantes); solo
+    // refuerzan la demanda de un NP que ya esta en el escenario, por la regla
+    // max(forecast, OV). Una OV de un NP no capturado pertenece a Faltantes.
+    const npsDelForecast = new Set();
+    const lineas = pronostico.lineas || [];
+    for (let i = 0; i < lineas.length; i++) {
+      const linea = lineas[i];
+      if (!linea) continue;
+      const np = codigo(linea.np);
+      const mes = indiceMes[claveDeFecha(linea.mes)];
+      const cantidad = numero(linea.cantidad);
+      if (!np || !mes || !(cantidad > 0)) continue;
+      npsDelForecast.add(np);
+      const nodo = nodoDe(np);
+      nodo.forecast[mes] += cantidad;
+    }
+
+    let ovFueraDeHorizonte = 0;
+    const ordenesVenta = datos.ordenesVenta || [];
+    for (let i = 0; i < ordenesVenta.length; i++) {
+      const ov = ordenesVenta[i];
+      if (!ov) continue;
+      const estatus = codigo(ov.status != null ? ov.status : ov.estatus);
+      if (estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0 || estatus.indexOf("FACTURAD") >= 0) continue;
+      const clave = claveDeFecha(ov.date != null ? ov.date : ov.fecha);
+      let mes = indiceMes[clave] || 0;
+      if (!mes && clave && clave < horizonte[0].clave) mes = 1;
+      const detalle = ov.lines || [];
+      for (let l = 0; l < detalle.length; l++) {
+        const linea = detalle[l];
+        if (!linea) continue;
+        const np = codigo(linea.item);
+        if (!np || esLineaNoArticulo(np)) continue;
+        if (!npsDelForecast.has(np)) continue;
+        const pendiente = pendienteDeLineaOV(linea);
+        if (!(pendiente > 0)) continue;
+        if (!mes) { ovFueraDeHorizonte++; continue; }
+        nodoDe(np).ov[mes] += pendiente;
+      }
+    }
+
+    // --- Nodos del BOM: los componentes sin demanda propia tambien se crean ---
+    // antes del orden topologico, para que `visitar` los encuentre y `procesar`
+    // los incluya. Sin esto, un NP que solo aparece como componente jamas pasa
+    // por `procesarNodo` y sus arrays demandaNeta/aProducir quedan en 0, asi que
+    // el reporte no lo muestra (regresion 2026-12-15).
+    bomPorNp.forEach(function (_hijos, np) {
+      nodoDe(np);
+      for (let i = 0; i < _hijos.length; i++) nodoDe(_hijos[i].componente);
+    });
+
+    // --- Orden topologico seguro para ciclos ---------------------------------
+    // Los nodos se visitan desde los que tienen demanda propia. Una arista que
+    // vuelve a un ancestro (ciclo) se corta y se avisa: ni recursion infinita ni
+    // un reporte mudo.
+    const estado = new Map();
+    const orden = [];
+    const aristasRotas = new Set();
+    function visitar(np) {
+      const e = estado.get(np) || 0;
+      if (e === 1 || e === 2) return;
+      estado.set(np, 1);
+      const hijos = bomPorNp.get(np) || [];
+      for (let i = 0; i < hijos.length; i++) {
+        const hijo = hijos[i].componente;
+        if (estado.get(hijo) === 1) {
+          aristasRotas.add(np + "|" + hijo);
+          avisos.push({
+            tipo: "ciclo",
+            np: np,
+            componente: hijo,
+            mensaje: "El BOM tiene un ciclo: " + np + " contiene a " + hijo + " y " + hijo + " lo vuelve a contener. Esa arista se ignora.",
+          });
+          continue;
+        }
+        visitar(hijo);
+      }
+      estado.set(np, 2);
+      orden.push(np);
+    }
+    nodos.forEach(function (_nodo, np) { visitar(np); });
+    const procesar = orden.slice().reverse(); // padres antes que hijos
+
+    function procesarNodo(nodo) {
+      if (nodo.procesado) return;
+      nodo.procesado = true;
+      // 1. Demanda: heredada de los padres + techo propio (max(forecast, OV)).
+      for (let m = 1; m <= totalMeses; m++) {
+        const propia = Math.max(nodo.forecast[m], nodo.ov[m]);
+        nodo.demanda[m] = nodo.heredada[m] + propia;
+        if (propia > 0) {
+          nodo.fuentes[m].set(nodo.np, (nodo.fuentes[m].get(nodo.np) || 0) + propia);
+        }
+      }
+      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos.
+      let restanteOts = otsProducen.get(nodo.np) || 0;
+      for (let m = 1; m <= totalMeses; m++) {
+        const cubre = Math.min(restanteOts, nodo.demanda[m]);
+        restanteOts -= cubre;
+        nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+      }
+      // 3. Existencia actual, FIFO mes a mes. El reporte cubre la demanda con el
+      // inventario disponible; `libre` (disponible menos lo pendiente de OTs
+      // abiertas) queda como dato de referencia, no como cobertura.
+      const disponible = inventario.get(nodo.np) || 0;
+      const consumo = consumoPendiente.get(nodo.np) || 0;
+      nodo.disponible = disponible;
+      nodo.libre = Math.max(0, disponible - consumo);
+      let restanteExistencia = nodo.disponible;
+      for (let m = 1; m <= totalMeses; m++) {
+        const cubre = Math.min(restanteExistencia, nodo.demandaNeta[m]);
+        restanteExistencia -= cubre;
+        nodo.aProducir[m] = Math.max(0, nodo.demandaNeta[m] - cubre);
+      }
+      // 4. Explosion multinivel: solo lo que hay que producir se abre.
+      const hijos = bomPorNp.get(nodo.np);
+      if (!hijos || !hijos.length) return;
+      for (let i = 0; i < hijos.length; i++) {
+        const hijoBom = hijos[i];
+        if (aristasRotas.has(nodo.np + "|" + hijoBom.componente)) continue;
+        for (let m = 1; m <= totalMeses; m++) {
+          if (!(nodo.aProducir[m] > 0)) continue;
+          const cantidad = nodo.aProducir[m] * hijoBom.cantidad;
+          if (!(cantidad > 0)) continue;
+          const hijo = nodoDe(hijoBom.componente);
+          if (!hijo.unidad) hijo.unidad = hijoBom.unidad;
+          hijo.heredada[m] += cantidad;
+          hijo.fuentes[m].set(nodo.np, (hijo.fuentes[m].get(nodo.np) || 0) + cantidad);
+        }
+      }
+    }
+
+    for (let i = 0; i < procesar.length; i++) {
+      const nodo = nodos.get(procesar[i]);
+      if (nodo) procesarNodo(nodo);
+    }
+    // Los nodos que heredaron demanda pero no pasaron por procesarNodo (no
+    // estaban en procesar porque no los genero el orden topologico) se procesan
+    // igual: sin orden, pero con sus arrays ya listos.
+    nodos.forEach(function (nodo) {
+      if (nodo.procesado) return;
+      const hereda = nodo.heredada.some(function (v) { return v > 0; });
+      if (!hereda) return;
+      procesarNodo(nodo);
+    });
+
+    // --- Filas del reporte ---------------------------------------------------
+    const filas = [];
+    nodos.forEach(function (nodo) {
+      const tieneBom = bomPorNp.has(nodo.np);
+      const hayDemanda = nodo.demandaNeta.some(function (v) { return v > 0; });
+      if (!hayDemanda) return;
+      if (tieneBom && !nodo.aProducir.some(function (v) { return v > 0; })) return;
+
+      const info = items.get(nodo.np);
+      const esEnsamble = Boolean(info && info.esEnsamble) || ensambleDeclarado.has(nodo.np);
+      let tipo = "Comprado";
+      let aviso = "";
+      if (tieneBom) tipo = "Subensamble";
+      else if (esEnsamble) {
+        tipo = "Sin BOM";
+        aviso = "sin BOM en NetSuite";
+        avisos.push({ tipo: "sin_bom", np: nodo.np, mensaje: nodo.np + ": no tiene BOM en NetSuite; se trata como material." });
+      }
+
+      const necesidad = [];
+      const faltante = [];
+      let acumuladoNecesidad = 0;
+      let primerMesFaltante = 0;
+      for (let m = 1; m <= totalMeses; m++) {
+        acumuladoNecesidad += nodo.demandaNeta[m];
+        const falta = Math.max(0, acumuladoNecesidad - nodo.disponible);
+        necesidad.push(nodo.demandaNeta[m]);
+        faltante.push(falta);
+        if (!primerMesFaltante && falta > 0) primerMesFaltante = m;
+      }
+
+      // Desglose por NP: reparte la necesidad neta del mes en proporcion a lo que
+      // cada padre aporto, para que la hoja "Por NP" cuadre con "Materiales".
+      const desglose = [];
+      for (let m = 1; m <= totalMeses; m++) {
+        const neto = nodo.demandaNeta[m];
+        if (!(neto > 0)) continue;
+        const factor = nodo.demanda[m] > 0 ? neto / nodo.demanda[m] : 0;
+        nodo.fuentes[m].forEach(function (bruto, origen) {
+          const cantidad = bruto * factor;
+          if (cantidad > 0) desglose.push({ np: origen, mes: horizonte[m - 1].clave, cantidad: cantidad });
+        });
+      }
+
+      filas.push({
+        material: nodo.np,
+        descripcion: info ? info.descripcion : "",
+        unidad: nodo.unidad,
+        tipo: tipo,
+        libre: nodo.libre,
+        disponible: nodo.disponible || 0,
+        necesidad: necesidad,
+        faltante: faltante,
+        primerMesFaltante: primerMesFaltante,
+        faltanteTotal: faltante.length ? faltante[faltante.length - 1] : 0,
+        desglose: desglose,
+        aviso: aviso,
+      });
+    });
+
+    filas.sort(function (a, b) {
+      const pa = a.primerMesFaltante || 9999;
+      const pb = b.primerMesFaltante || 9999;
+      if (pa !== pb) return pa - pb;
+      if (b.faltanteTotal !== a.faltanteTotal) return b.faltanteTotal - a.faltanteTotal;
+      return a.material < b.material ? -1 : a.material > b.material ? 1 : 0;
+    });
+
+    if (ovFueraDeHorizonte > 0) {
+      avisos.push({
+        tipo: "ov_fuera_horizonte",
+        cantidad: ovFueraDeHorizonte,
+        mensaje: ovFueraDeHorizonte + " linea(s) de OV con fecha posterior al horizonte no se contaron: no son demanda de estos meses.",
+      });
+    }
+
+    return { horizonte: horizonte, filas: filas, avisos: avisos };
+  }
+
+  // ===========================================================================
+  // SEMBRAR EL BOM DESDE EL HISTORICO DE OTs
+  // ===========================================================================
+  // DECISION DEL USUARIO 2026-12-15, despues de medir el BOM de NetSuite: el
+  // maestro de la cuenta esta casi vacio (2140 lineas para 2123 BOM, maximo 10
+  // y promedio 1.5 por revision). Un reporte que explote ese BOM se ve bien y
+  // subestima casi todo. Entonces `forecast_bom` deja de ser espejo y pasa a ser
+  // un BOM PROPIO, editable, que se siembra con lo que las OTs ya consumieron.
+  //
+  // LA CUENTA, y por que es esta:
+  //
+  //   porPieza(OT) = requerido / piezas de la OT
+  //
+  //   - `requerido` es lo que la OT dice que necesita (`materials.required`), y
+  //     `piezas` es `work_orders.quantity`: lo que la OT pide fabricar, no lo ya
+  //     ensamblado. La linea de material se calcula sobre la OT completa.
+  //   - Se toman TODAS las OTs del NP, no solo las abiertas: el historico es la
+  //     unica fuente y las cerradas son las que mas ensenaron.
+  //   - Si varias OTs del mismo NP piden el mismo componente, se guarda el
+  //     MAXIMO observado, no el promedio. Es una decision explicita: en compras,
+  //     quedarse corto cuesta mas que sobrar. El promedio se guarda como
+  //     referencia en `muestras` para que la pantalla lo pueda mostrar.
+  //   - Se descarta el componente de costo ("COSTO 0 MANUFACTURA"), las lineas de
+  //     IVA/flete/servicio y la auto-referencia (un NP que se contiene a si
+  //     mismo), igual que el reporte Faltantes (app.js ~10614).
+  //   - Una OT sin piezas (cantidad 0 o vacia) no puede normalizar nada: sus
+  //     lineas se saltan y se avisa. Inventar el divisor seria inventar el BOM.
+  const ORIGEN_HISTORICO = "historico";
+  const ORIGEN_MANUAL = "manual";
+
+  function sembrarBomDesdeOrdenes(entrada) {
+    const datos = entrada || {};
+    const ordenes = datos.ordenes || [];
+    const materiales = datos.materiales || [];
+    const avisos = [];
+
+    // LA SIEMBRA ES DEL ESCENARIO, NO DE TODO EL HISTORICO. Si llega `nps`, solo
+    // se arman las filas de esos NP: sembrar los de todas las OTs metia al BOM
+    // (y a la cuadricula) partes que nadie habia capturado.
+    const hayFiltro = datos.nps != null;
+    const filtroNps = new Set();
+    if (hayFiltro) {
+      const pedidos = datos.nps instanceof Set ? Array.from(datos.nps) : datos.nps;
+      for (let i = 0; i < (pedidos || []).length; i++) {
+        const codigoNp = codigo(pedidos[i]);
+        if (codigoNp) filtroNps.add(codigoNp);
+      }
+    }
+
+    const piezasPorOt = new Map();
+    for (let i = 0; i < ordenes.length; i++) {
+      const ot = ordenes[i];
+      if (!ot) continue;
+      const folio = codigo(ot.ot);
+      if (!folio) continue;
+      const piezas = numero(ot.quantity != null ? ot.quantity : ot.cantidad);
+      if (piezas > 0) piezasPorOt.set(folio, piezas);
+    }
+
+    const mapa = new Map();
+    let lineasSinPiezas = 0;
+    for (let i = 0; i < materiales.length; i++) {
+      const fila = materiales[i];
+      if (!fila) continue;
+      const folio = codigo(fila.ot);
+      const np = codigo(fila.assembly != null ? fila.assembly : fila.ensamble);
+      const componente = codigo(fila.component != null ? fila.component : fila.componente);
+      if (!np || !componente || componente === np) continue;
+      if (hayFiltro && !filtroNps.has(np)) continue;
+      if (componente === COMPONENTE_DUMMY || esLineaNoArticulo(componente)) continue;
+      const requerido = numero(fila.required != null ? fila.required : fila.requerido);
+      if (!(requerido > 0)) continue;
+      const piezas = piezasPorOt.get(folio) || 0;
+      if (!(piezas > 0)) { lineasSinPiezas += 1; continue; }
+      const clave = np + "|" + componente;
+      let actual = mapa.get(clave);
+      if (!actual) {
+        actual = {
+          np: np,
+          componente: componente,
+          cantidad: 0,
+          suma: 0,
+          muestras: 0,
+          unidad: "",
+          ots: new Set(),
+        };
+        mapa.set(clave, actual);
+      }
+      const porPieza = requerido / piezas;
+      actual.muestras += 1;
+      actual.suma += porPieza;
+      actual.ots.add(folio);
+      if (porPieza > actual.cantidad) actual.cantidad = porPieza;
+      if (!actual.unidad) {
+        actual.unidad = texto(fila.unit != null ? fila.unit : fila.unidad);
+      }
+    }
+
+    const filas = [];
+    mapa.forEach(function (valor) {
+      if (!(valor.cantidad > 0)) return;
+      filas.push({
+        np: valor.np,
+        componente: valor.componente,
+        cantidad: valor.cantidad,
+        promedio: valor.suma / valor.muestras,
+        muestras: valor.muestras,
+        ots: valor.ots.size,
+        unidad: valor.unidad,
+        origen: ORIGEN_HISTORICO,
+      });
+    });
+    filas.sort(function (a, b) {
+      if (a.np !== b.np) return a.np < b.np ? -1 : 1;
+      return a.componente < b.componente ? -1 : a.componente > b.componente ? 1 : 0;
+    });
+
+    if (lineasSinPiezas > 0) {
+      avisos.push({
+        tipo: "ot_sin_piezas",
+        cantidad: lineasSinPiezas,
+        mensaje: lineasSinPiezas + " linea(s) de material quedaron fuera: su OT no tiene cantidad de piezas para calcular el consumo por pieza.",
+      });
+    }
+    if (!filas.length) {
+      avisos.push(hayFiltro
+        ? {
+          tipo: "sin_historico",
+          mensaje: "Ninguno de los NP del escenario tiene OTs con materiales utilizables: su BOM quedaria vacio. No se escribe nada.",
+        }
+        : {
+          tipo: "sin_historico",
+          mensaje: "No hay ninguna OT con materiales utilizables: el BOM quedaria vacio. No se escribe nada.",
+        });
+    }
+    const nps = new Set(filas.map(function (f) { return f.np; }));
+    return { filas: filas, nps: nps.size, avisos: avisos };
+  }
+
+  // ===========================================================================
+  // LAS TRES HOJAS DEL EXCEL
+  // ===========================================================================
+  // Son funciones puras que devuelven `{nombre, headers, rows}` para
+  // `buildMultiSheetXlsxBytes` (app.js). Se arman aqui, y no en app.js, para
+  // poder probarlas sin DOM y para que el ancho de las columnas de mes salga
+  // SIEMPRE del mismo horizonte que uso el motor: si el reporte tiene 12 meses,
+  // el Excel tiene 12 parejas, ni una mas.
+  //
+  // LAS CANTIDADES VAN COMO NUMERO, no como texto: el que abre el archivo suma,
+  // ordena y hace tablas dinamicas. Un "1,270.5" de texto solo se ve.
+  //
+  // NO HAY FILA DE TITULO. El nombre de la hoja ya dice que es, y una fila de
+  // titulo obliga a mover el rango de la tabla dinamica a mano en cada descarga.
+
+  /** Hoja "Materiales": una fila por articulo, dos columnas por mes. */
+  function hojaMateriales(reporte) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const headers = ["Material", "Descripcion", "Unidad", "Tipo", "Existencia actual", "Primer mes con faltante"];
+    for (let i = 0; i < horizonte.length; i++) {
+      headers.push("Nec. " + horizonte[i].etiqueta);
+      headers.push("Falta " + horizonte[i].etiqueta);
+    }
+    headers.push("Faltante total");
+
+    const rows = [];
+    const filas = (reporte && reporte.filas) || [];
+    for (let f = 0; f < filas.length; f++) {
+      const fila = filas[f];
+      const renglon = [
+        fila.material,
+        fila.descripcion || "",
+        fila.unidad || "",
+        fila.tipo || "",
+        numero(fila.disponible != null ? fila.disponible : fila.libre),
+        fila.primerMesFaltante ? horizonte[fila.primerMesFaltante - 1].etiqueta : "",
+      ];
+      for (let m = 0; m < horizonte.length; m++) {
+        renglon.push(numero(fila.necesidad && fila.necesidad[m]));
+        renglon.push(numero(fila.faltante && fila.faltante[m]));
+      }
+      renglon.push(numero(fila.faltanteTotal));
+      rows.push(renglon);
+    }
+    return { nombre: "Materiales", headers: headers, rows: rows };
+  }
+
+  /**
+   * Hoja "Por NP": de donde sale cada material, para poder reclamarle a un NP
+   * concreto. Una fila por material + NP + mes.
+   */
+  function hojaPorNp(reporte) {
+    const headers = ["Material", "Descripcion", "NP", "Mes", "Cantidad"];
+    const rows = [];
+    const filas = (reporte && reporte.filas) || [];
+    for (let f = 0; f < filas.length; f++) {
+      const fila = filas[f];
+      const desglose = fila.desglose || [];
+      for (let d = 0; d < desglose.length; d++) {
+        rows.push([
+          fila.material,
+          fila.descripcion || "",
+          desglose[d].np,
+          desglose[d].mes,
+          numero(desglose[d].cantidad),
+        ]);
+      }
+    }
+    // Orden legible: primero el material, despues el mes, despues el NP.
+    rows.sort(function (a, b) {
+      if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+      if (a[3] !== b[3]) return a[3] < b[3] ? -1 : 1;
+      return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
+    });
+    return { nombre: "Por NP", headers: headers, rows: rows };
+  }
+
+  /**
+   * Hoja "Captura": la cuadricula tal como se capturo, para que el archivo se
+   * pueda revisar contra la pantalla. Una fila por NP con demanda, una columna
+   * por mes; los meses sin captura quedan en 0 y no como celda vacia, porque
+   * aqui el 0 SI significa "no se pidio nada" (la fila solo existe si el NP
+   * tiene alguna cantidad).
+   */
+  function hojaCaptura(reporte, lineas) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const headers = ["NP", "Descripcion"];
+    for (let i = 0; i < horizonte.length; i++) headers.push(horizonte[i].etiqueta);
+    headers.push("Total");
+
+    const indiceMes = {};
+    for (let i = 0; i < horizonte.length; i++) indiceMes[horizonte[i].clave] = i;
+    const porNp = new Map();
+    const lista = lineas || [];
+    for (let i = 0; i < lista.length; i++) {
+      const linea = lista[i];
+      if (!linea) continue;
+      const np = codigo(linea.np);
+      const clave = claveDeFecha(linea.mes);
+      const posicion = indiceMes[clave];
+      const cantidad = numero(linea.cantidad);
+      if (!np || posicion === undefined || !(cantidad > 0)) continue;
+      if (!porNp.has(np)) porNp.set(np, new Array(horizonte.length).fill(0));
+      porNp.get(np)[posicion] += cantidad;
+    }
+    // La descripcion ya la trae el reporte para los NP que llegan al BOM.
+    const descripcion = new Map();
+    const filas = (reporte && reporte.filas) || [];
+    for (let i = 0; i < filas.length; i++) descripcion.set(filas[i].material, filas[i].descripcion || "");
+
+    const codigos = Array.from(porNp.keys()).sort();
+    const rows = [];
+    for (let i = 0; i < codigos.length; i++) {
+      const valores = porNp.get(codigos[i]);
+      let total = 0;
+      const renglon = [codigos[i], descripcion.get(codigos[i]) || ""];
+      for (let m = 0; m < valores.length; m++) {
+        renglon.push(numero(valores[m]));
+        total += valores[m];
+      }
+      renglon.push(total);
+      rows.push(renglon);
+    }
+    return { nombre: "Captura", headers: headers, rows: rows };
+  }
+
+  /** Las tres hojas, en el orden en que se leen. */
+  /**
+   * La hoja que replica la tabla de la pagina: meses en filas, un material por
+   * columna, con su existencia actual y lo que hay que pedir. Se omiten los
+   * meses sin demanda, igual que en pantalla (si no, el Excel se llena de ceros).
+   */
+  function hojaReporte(reporte) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const filas = (reporte && reporte.filas) || [];
+    const meses = [];
+    for (let m = 0; m < horizonte.length; m++) {
+      for (let f = 0; f < filas.length; f++) {
+        if (numero(filas[f].necesidad && filas[f].necesidad[m]) > 0) { meses.push(m); break; }
+      }
+    }
+    const headers = ["Mes"];
+    for (let f = 0; f < filas.length; f++) headers.push(filas[f].material);
+    const rows = [];
+    const porMaterial = function (valor) {
+      const renglon = [""];
+      for (let f = 0; f < filas.length; f++) renglon.push(valor(filas[f]));
+      return renglon;
+    };
+    const conEtiqueta = function (etiqueta, valor) {
+      const renglon = porMaterial(valor);
+      renglon[0] = etiqueta;
+      return renglon;
+    };
+    rows.push(conEtiqueta("Descripcion", function (fila) { return fila.descripcion || ""; }));
+    rows.push(conEtiqueta("Tipo", function (fila) { return fila.tipo || ""; }));
+    rows.push(conEtiqueta("Existencia actual", function (fila) {
+      return numero(fila.disponible != null ? fila.disponible : fila.libre);
+    }));
+    for (let i = 0; i < meses.length; i++) {
+      const m = meses[i];
+      rows.push(conEtiqueta(horizonte[m].etiqueta, function (fila) {
+        return numero(fila.necesidad && fila.necesidad[m]);
+      }));
+    }
+    rows.push(conEtiqueta("Por pedir", function (fila) { return numero(fila.faltanteTotal); }));
+    return { nombre: "Reporte", headers: headers, rows: rows };
+  }
+
+  function hojasDelReporte(reporte, lineas) {
+    return [hojaReporte(reporte), hojaMateriales(reporte), hojaPorNp(reporte), hojaCaptura(reporte, lineas)];
+  }
+
+  return {
+    construirReporte: construirReporte,
+    construirHorizonte: construirHorizonte,
+    normalizarMesInicio: normalizarMesInicio,
+    claveDeFecha: claveDeFecha,
+    hojaReporte: hojaReporte,
+    hojaMateriales: hojaMateriales,
+    hojaPorNp: hojaPorNp,
+    hojaCaptura: hojaCaptura,
+    hojasDelReporte: hojasDelReporte,
+    sembrarBomDesdeOrdenes: sembrarBomDesdeOrdenes,
+    ORIGEN_HISTORICO: ORIGEN_HISTORICO,
+    ORIGEN_MANUAL: ORIGEN_MANUAL,
+    UBICACION_PLANTA: UBICACION_PLANTA,
+    COMPONENTE_DUMMY: COMPONENTE_DUMMY,
   };
 });
 </script>
@@ -10863,6 +11901,22 @@ function bindElements() {
     "exportReleaseRealXlsxBtn",
     "printReleaseRealBtn",
     "releaseRealPrintContext",
+    // Forecast de materiales (2026-12-15): captura NP x mes, BOM propio y reporte.
+    "forecastSelect",
+    "forecastNombreInput",
+    "forecastNuevoBtn",
+    "forecastGuardarNombreBtn",
+    "forecastBorrarBtn",
+    "forecastMesInicioInput",
+    "forecastMesesSelect",
+    "forecastSembrarBtn",
+    "forecastExportBtn",
+    "forecastGuardarBtn",
+    "forecastBomNp",
+    "forecastBomComponente",
+    "forecastBomCantidad",
+    "forecastBomUnidad",
+    "forecastBomAgregarBtn",
     "planSnapshotSelect",
     "reportWeekStartInput",
     "reportWeekPrevBtn",
@@ -11105,6 +12159,78 @@ function bindEvents() {
   // RULE-SUP-078: el reporte "Liberacion real". Exportar e imprimir; el render se dispara al
   // abrir la pestana (showTab) y con el boton de exportar si aun no hay datos.
   els.exportReleaseRealXlsxBtn?.addEventListener("click", () => exportReleaseRealXlsx());
+  // FORECAST DE MATERIALES (2026-12-15). La pestana lee Supabase al abrirse; los botones
+  // de arriba escriben la cabecera y las celdas cambiadas, nunca la cuadricula entera.
+  els.forecastSelect?.addEventListener("change", () => forecastElegir(els.forecastSelect.value));
+  els.forecastNuevoBtn?.addEventListener("click", async () => {
+    forecastCancelaAutosave();
+    if (forecastAutosavePromesa) await forecastAutosavePromesa;
+    if (Object.keys(forecastCache.cambios || {}).length) await forecastAutosave();
+    forecastCache.id = "";
+    forecastCache.cambios = {};
+    forecastCache.quitados = {};
+    forecastCache.nuevos = {};
+    forecastCache.lineas = [];
+    forecastElegidoRecordar("");
+    if (els.forecastNombreInput) {
+      els.forecastNombreInput.value = "";
+      els.forecastNombreInput.focus();
+    }
+    renderForecastPanel();
+  });
+  els.forecastGuardarNombreBtn?.addEventListener("click", forecastGuardarNombre);
+  els.forecastBorrarBtn?.addEventListener("click", forecastBorrar);
+  els.forecastSembrarBtn?.addEventListener("click", forecastSembrarBom);
+  els.forecastExportBtn?.addEventListener("click", forecastExportar);
+  els.forecastGuardarBtn?.addEventListener("click", forecastGuardarCaptura);
+  els.forecastMesesSelect?.addEventListener("change", async () => {
+    forecastCache.meses = forecastMesesDe({ meses: els.forecastMesesSelect.value });
+    if (forecastCache.id) {
+      // El horizonte es parte de la cabecera: se guarda antes de repintar.
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      const elegido = forecastElegido();
+      if (writer && elegido) {
+        const informe = await writer.guardarForecast({
+          id: elegido.id,
+          nombre: elegido.nombre,
+          mesInicio: forecastCache.mesInicio,
+          meses: forecastCache.meses,
+        });
+        if (!informe.ok) showToast("No se pudo cambiar el horizonte: " + (informe.motivo || "sin detalle"), 9000);
+      }
+    }
+    renderForecastPanel();
+  });
+  els.forecastBomNp?.addEventListener("change", () => {
+    forecastCache.npActivo = String(els.forecastBomNp.value || "").toUpperCase();
+    renderForecastBom();
+  });
+  els.forecastBomAgregarBtn?.addEventListener("click", forecastBomAgregar);
+  els.forecastMesInicioInput?.addEventListener("change", async () => {
+    const mesInicio = forecastMesInicioDe({ mesInicio: els.forecastMesInicioInput.value });
+    if (!mesInicio) return;
+    forecastCache.mesInicio = mesInicio;
+    forecastCache.cambios = {};
+    forecastCache.quitados = {};
+    forecastCache.nuevos = {};
+    forecastBorradorGuardar();
+    forecastCancelaAutosave();
+    if (forecastCache.id) {
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      const elegido = forecastElegido();
+      if (writer && elegido) {
+        const informe = await writer.guardarForecast({
+          id: elegido.id,
+          nombre: elegido.nombre,
+          mesInicio: mesInicio,
+          meses: forecastCache.meses,
+        });
+        if (!informe.ok) showToast("No se pudo cambiar el mes inicial: " + (informe.motivo || "sin detalle"), 9000);
+      }
+    }
+    forecastCache.cargado = false;
+    await cargarForecast(true);
+  });
   // FILTRO EN VIVO (pedido del usuario 2026-10-30): no hay boton "Buscar"; cada tecla filtra.
   // Se limita a re-pintar la tabla sobre lo ya leido: no vuelve a consultar Supabase. El nombre
   // y el aria-label del campo ya anuncian que se pueden buscar OT y articulo; escribir una
@@ -13492,6 +14618,10 @@ async function prepareJobForPlanning(job, options = {}) {
   Object.assign(state, window.PlanningWorkflowCore.markPlanningPrepared(
     state, job.ot, planningPreparationSignature(job, operations, commercialPlanningRequirement(job))
   ));
+  // RULE-OT-060: la captura del dialogo POR OT se guarda al confirmar, no solo al final de
+  // "Generar plan". Antes, si la generacion abortaba o fallaba, la maquina/tipo capturados
+  // se quedaban solo en memoria y al recargar la OT los volvia a pedir.
+  if (typeof persistPlanningConfigurationChanges === "function") persistPlanningConfigurationChanges();
   if (typeof invalidatePriorityJobsCache === "function") invalidatePriorityJobsCache();
   if (typeof planningPerfMeasure === "function") planningPerfMeasure("preparation", perfMark);
   return true;
@@ -14046,6 +15176,13 @@ async function showPlanningRequirements(job, requirements, commercial = commerci
   const bendingOps = job.ops.filter(isBendingAppOperation);
   const compatibleMachines = compatibleMachineOptionsForOps(bendingOps);
   const configuration = otConfigurationFor(job.ot);
+  // RULE-OT-060: la maquina ya capturada para la OT debe venir SELECCIONADA; antes el
+  // select se armaba sin `selected` y el dialogo la mostraba vacia aunque estuviera guardada.
+  const storedMachine = normalizeMachineValue(
+    configuration.machine || bendingOps.map((op) => normalizeMachineValue(op.maquina, op)).find(Boolean) || "",
+    bendingOps[0]
+  );
+  const machineChoices = uniq([...compatibleMachines, ...(storedMachine ? [storedMachine] : [])]);
   const firstMaterial = materialsForOt(job.ot)[0];
   const materialLabel = firstMaterial
     ? [firstMaterial.component, firstMaterial.description].filter(Boolean).join(" - ")
@@ -14091,10 +15228,10 @@ async function showPlanningRequirements(job, requirements, commercial = commerci
   </section>` : "";
   const machineField = bendingOps.length ? `<label>Maquina de la OT
     <select name="ot_machine" required>
-      <option value="">${compatibleMachines.length ? "Selecciona una maquina" : "No hay maquinas configuradas"}</option>
-      ${compatibleMachines.map((machine) => `<option value="${escapeHtml(machine)}">${escapeHtml(machine)}</option>`).join("")}
+      <option value="">${machineChoices.length ? "Selecciona una maquina" : "No hay maquinas configuradas"}</option>
+      ${machineChoices.map((machine) => `<option value="${escapeHtml(machine)}"${normalizeStatus(machine) === normalizeStatus(storedMachine) ? " selected" : ""}>${escapeHtml(machine)}</option>`).join("")}
     </select>
-  </label>${compatibleMachines.length ? "" : `<p class="planning-inline-warning">Registra una maquina en Catalogos para poder guardar esta OT.</p>`}` : "";
+  </label>${machineChoices.length ? "" : `<p class="planning-inline-warning">Registra una maquina en Catalogos para poder guardar esta OT.</p>`}` : "";
   const subcontractTypes = subcontractTypesForPart(job.parte);
   const subcontractTypeField = subcontractTypes.length
     ? `<select name="ot_subcontract_type" data-subcontract-select="ot" required>
@@ -14213,7 +15350,9 @@ function applyPlanningRequirements(requirements, values, operations) {
 
   if (operations.some(isBendingAppOperation)) {
     const machine = String(values.ot_machine || "").trim().toUpperCase();
-    applyMachineToJob(operations[0]?.ot, machine);
+    // RULE-OT-060: un select vacio (OT sin maquinas configuradas) no debe borrar la maquina
+    // ya capturada: applyMachineToJob("") la pisaba y dejaba el dialogo pidiendola de nuevo.
+    if (machine) applyMachineToJob(operations[0]?.ot, machine);
   }
   if (requirements.some((item) => item.codes.has("OPTIONAL_KIT"))) {
     const kitLater = values.ot_kit_later === "true";
@@ -16383,6 +17522,19 @@ async function askGeneratingPlanWeek() {
   return { planStartIso: mondayIso };
 }
 
+// RULE-OT-059: el plan ya se guardo; el aviso de traslape entre OTs bloqueadas se suma al
+// mensaje de exito en vez de reemplazarlo. Con varias, se nombra la primera y se cuenta el resto.
+function lockedOverlapWarningSuffix(overlaps) {
+  const list = Array.isArray(overlaps) ? overlaps : [];
+  if (!list.length) return "";
+  const first = list[0];
+  const minutes = Number(first.overlapMinutes) > 0
+    ? Number(first.overlapMinutes)
+    : Math.max(0, Math.round((new Date(first.overlapEnd).getTime() - new Date(first.overlapStart).getTime()) / 60000));
+  const base = `; ojo: OT ${first.relatedOt} y OT ${first.ot} estan bloqueadas y se enciman ${minutes} min en ${first.operator}`;
+  return list.length > 1 ? `${base} (y ${list.length - 1} traslape(s) mas entre bloqueadas)` : base;
+}
+
 async function scheduleCurrentPlan() {
   if (planningActionsBusy) return showToast("La planificacion o sincronizacion ya esta en curso");
   setPlanningActionsBusy("schedule", true);
@@ -16642,6 +17794,11 @@ onProgress: (event) => {
       const conflict = operatorConflicts[0];
       throw new Error(`el operador ${conflict.operator} tiene operaciones simultaneas en OT ${conflict.relatedOt} y OT ${conflict.ot}`);
     }
+    // RULE-OT-059: dos OTs bloqueadas con programa completo quedan fijas (B) y el motor no
+    // puede separarlas. Antes eso abortaba toda la generacion y el plan no se guardaba
+    // (tampoco las capturas del dialogo de OT). Ahora se genera y se avisa por nombre.
+    const lockedOverlaps = (result.lastSchedule?.diagnostics || [])
+      .filter((item) => item.code === "OPERATOR_OVERLAP_LOCKED");
     const preservedQueueOrder = [...state.selectedOts];
     state = { ...result, selectedOts: preservedQueueOrder };
     // PRECIO, PARTE Y CANTIDAD CONGELADOS (RULE-REP-031): al programar se capturan
@@ -16699,7 +17856,8 @@ onProgress: (event) => {
     // a la cascada de avisos por tabla. El estado, la revision y las tablas de espejo siguen
     // subiendo en UNA transaccion; lo unico aparte es el archivo del borrador, que no sube la
     // revision; el proximo guardado normal reescribe con la revision nueva.
-    saveAndRender(`${summary.scheduled || 0} programadas; ${summary.unscheduled || 0} sin hueco; borrador guardado; ${strategy} en ${seconds}s`, "ui");
+    const lockedOverlapNote = lockedOverlapWarningSuffix(lockedOverlaps);
+    saveAndRender(`${summary.scheduled || 0} programadas; ${summary.unscheduled || 0} sin hueco; borrador guardado; ${strategy} en ${seconds}s${lockedOverlapNote}`, "ui");
   } catch (error) {
     showToast(`No se pudo programar: ${error.message}`);
   } finally {
@@ -20614,6 +21772,1203 @@ function filterFaltantesRows() {
   }
 }
 
+// ===========================================================================
+// FORECAST DE MATERIALES (decisiones del usuario 2026-12-14 y 2026-12-15)
+// ===========================================================================
+// Tres bloques en la pestana Reportes:
+//
+//   1. CAPTURA NP x mes. Las cantidades viven en `forecast_lineas`; un forecast
+//      es una cabecera con nombre unico y su propio horizonte (12, 18 o 24).
+//      Se guardan SOLO las celdas que cambiaron, como pide el escritor.
+//   2. BOM DEL NP. Desde 2026-12-15 el BOM es PROPIO y no espejo de NetSuite: el
+//      maestro de la cuenta tiene 2140 lineas para 2123 BOM (maximo 10), asi que
+//      se siembra del historico de OTs y se edita aqui. La siembra no pisa lo
+//      manual porque el escritor recibe las claves manuales.
+//   3. REPORTE. Se calcula con ForecastCore a partir de lo que hay en el estado
+//      (items, inventario, OVs, OTs y materiales). No se guarda: es una vista.
+//
+// NADA DE ESTO ESCRIBE SIN SESION (RULE-SUP-015) y el BOM sale de la whitelist
+// del espejo para que la ingesta no lo borre (docs/schema-forecast-bom-editable.sql).
+var forecastCache = {
+  cargado: false,
+  cargando: false,
+  lista: [],
+  estadoBom: null,
+  bom: [],
+  lineas: [],
+  id: "",
+  mesInicio: "",
+  meses: 12,
+  avisos: [],
+  cambios: {},
+  // NP que se sacaron del escenario en pantalla y todavia no se guardaron: el
+  // escritor los borra al guardar la captura (van como cantidad 0).
+  quitados: {},
+  // NP agregados en esta sesion que todavia no tienen cantidad: sin esto la fila
+  // desapareceria en cuanto el autoguardado vaciara sus cambios.
+  nuevos: {},
+  npActivo: "",
+};
+
+// La captura sin guardar vive en la memoria de la pagina: al refrescar se perdia
+// todo lo tecleado. Este borrador local (por forecast y por navegador) conserva
+// las celdas y los NP quitados mientras viajan a Supabase: el autoguardado los
+// escribe solo, pero si falla (sin sesion, red) el borrador los devuelve al
+// refrescar. La seleccion tambien se recuerda para volver al mismo escenario
+// (2026-12-15, pedido del usuario).
+const FORECAST_BORRADOR_KEY = "plan-forecast-borrador-v1";
+const FORECAST_ELEGIDO_KEY = "plan-forecast-elegido-v1";
+
+function forecastBorradorLeer() {
+  try {
+    const crudo = window.localStorage.getItem(FORECAST_BORRADOR_KEY);
+    const datos = crudo ? JSON.parse(crudo) : {};
+    return datos && typeof datos === "object" ? datos : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function forecastBorradorEscribir(datos) {
+  try {
+    window.localStorage.setItem(FORECAST_BORRADOR_KEY, JSON.stringify(datos));
+  } catch (error) {
+    // Sin almacenamiento (modo privado o cuota llena) la captura sigue en memoria.
+  }
+}
+
+/** Guarda en el navegador las celdas sin enviar de ESTE forecast. No escribe en Supabase. */
+function forecastBorradorGuardar() {
+  const id = String(forecastCache.id || "");
+  if (!id) return;
+  const datos = forecastBorradorLeer();
+  const cambios = Object.keys(forecastCache.cambios || {}).length;
+  const quitados = Object.keys(forecastCache.quitados || {}).length;
+  const nuevos = Object.keys(forecastCache.nuevos || {}).length;
+  if (!cambios && !quitados && !nuevos) {
+    if (datos[id]) {
+      delete datos[id];
+      forecastBorradorEscribir(datos);
+    }
+    return;
+  }
+  datos[id] = {
+    cambios: forecastCache.cambios,
+    quitados: forecastCache.quitados,
+    nuevos: forecastCache.nuevos,
+    actualizadoEn: new Date().toISOString(),
+  };
+  forecastBorradorEscribir(datos);
+}
+
+/** Devuelve cuantos cambios se recuperaron del borrador de ese forecast. */
+function forecastBorradorAplicar(id) {
+  const clave = String(id || "");
+  const recuperado = { celdas: 0, nps: 0 };
+  if (!clave) return recuperado;
+  const datos = forecastBorradorLeer();
+  const borrador = datos[clave];
+  if (!borrador) return recuperado;
+  const cambios = borrador.cambios && typeof borrador.cambios === "object" ? borrador.cambios : {};
+  const quitados = borrador.quitados && typeof borrador.quitados === "object" ? borrador.quitados : {};
+  const nuevos = borrador.nuevos && typeof borrador.nuevos === "object" ? borrador.nuevos : {};
+  Object.keys(cambios).forEach(function (llave) {
+    const cambio = cambios[llave];
+    if (!cambio || !cambio.np || !cambio.mes) return;
+    forecastCache.cambios[llave] = { np: cambio.np, mes: cambio.mes, cantidad: Number(cambio.cantidad) || 0 };
+    recuperado.celdas += 1;
+  });
+  Object.keys(quitados).forEach(function (np) {
+    if (!np) return;
+    forecastCache.quitados[String(np).toUpperCase()] = true;
+    recuperado.nps += 1;
+  });
+  Object.keys(nuevos).forEach(function (np) {
+    if (!np) return;
+    forecastCache.nuevos[String(np).toUpperCase()] = true;
+  });
+  return recuperado;
+}
+
+function forecastBorradorDescartar(id) {
+  const clave = String(id || "");
+  if (!clave) return;
+  const datos = forecastBorradorLeer();
+  if (!datos[clave]) return;
+  delete datos[clave];
+  forecastBorradorEscribir(datos);
+}
+
+function forecastElegidoRecordar(id) {
+  try {
+    window.localStorage.setItem(FORECAST_ELEGIDO_KEY, String(id || ""));
+  } catch (error) {
+    // Sin almacenamiento: se cae al primer forecast de la lista, como antes.
+  }
+}
+
+function forecastElegidoRecordado() {
+  try {
+    return String(window.localStorage.getItem(FORECAST_ELEGIDO_KEY) || "");
+  } catch (error) {
+    return "";
+  }
+}
+
+// AUTOGUARDADO (decision del usuario 2026-12-15): cada celda que se escribe se
+// manda sola a Supabase, sin pulsar Guardar captura. Se espera un poco para no
+// mandar una peticion por tecla; el boton sigue existiendo para forzar el envio.
+const FORECAST_AUTOSAVE_MS = 900;
+let forecastAutosaveTimer = 0;
+// Envio en vuelo: cambiar de forecast espera a que termine para no cruzar
+// escenarios (la respuesta del anterior llegaria con el id nuevo en pantalla).
+let forecastAutosavePromesa = null;
+
+function forecastAutosaveProgramar() {
+  if (forecastAutosaveTimer) clearTimeout(forecastAutosaveTimer);
+  forecastAutosaveTimer = setTimeout(function () {
+    forecastAutosaveTimer = 0;
+    forecastAutosave();
+  }, FORECAST_AUTOSAVE_MS);
+}
+
+function forecastCancelaAutosave() {
+  if (!forecastAutosaveTimer) return;
+  clearTimeout(forecastAutosaveTimer);
+  forecastAutosaveTimer = 0;
+}
+
+/** Deja `lineas` igual que Supabase despues de un envio, sin releer todo. */
+function forecastAplicarGuardado(id, enviadas) {
+  if (String(forecastCache.id || "") !== String(id || "")) return;
+  enviadas.forEach(function (cambio) {
+    const np = String(cambio.np).toUpperCase();
+    const mes = String(cambio.mes);
+    const indice = forecastCache.lineas.findIndex(function (linea) {
+      return String(linea.np).toUpperCase() === np && forecastClaveMes(linea.mes) === mes;
+    });
+    const cantidad = Number(cambio.cantidad) || 0;
+    if (cantidad > 0) {
+      const fila = { np: cambio.np, mes: mes + "-01", cantidad: cantidad };
+      if (indice >= 0) forecastCache.lineas[indice] = fila;
+      else forecastCache.lineas.push(fila);
+    } else if (indice >= 0) {
+      forecastCache.lineas.splice(indice, 1);
+    }
+  });
+}
+
+/** Manda a Supabase las celdas pendientes de ESTE forecast. */
+async function forecastAutosave() {
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  const id = String(forecastCache.id || "");
+  if (!writer || !id) return true;
+  if (forecastAutosavePromesa) {
+    forecastAutosaveProgramar();
+    return false;
+  }
+  const claves = Object.keys(forecastCache.cambios || {});
+  if (!claves.length) return true;
+  const enviadas = new Map();
+  const cambios = claves.map(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    enviadas.set(clave, cambio);
+    return { np: cambio.np, mes: cambio.mes, cantidad: cambio.cantidad };
+  });
+  forecastMensaje("Guardando en Supabase...");
+  let informe = null;
+  try {
+    const promesa = writer.guardarLineasForecast(id, cambios);
+    // La promesa guardada no rechaza: quien espere un cambio de escenario no
+    // puede caer en un error no capturado por un envio fallido.
+    forecastAutosavePromesa = promesa.catch(function () { return null; });
+    informe = await promesa;
+  } catch (error) {
+    informe = { ok: false, motivo: (error && error.message) || "sin detalle" };
+  } finally {
+    forecastAutosavePromesa = null;
+  }
+  if (!informe || !informe.ok) {
+    forecastMensaje(
+      "No se pudo guardar: " + ((informe && informe.motivo) || "sin detalle") + ". Lo capturado sigue en este navegador; se reintenta al escribir.",
+      "error"
+    );
+    return false;
+  }
+  // Solo se descarta lo que viajo tal cual: lo tecleado durante el envio se queda
+  // y se manda en la siguiente pasada. La celda pierde la marca de "sin guardar"
+  // en el sitio, sin repintar la cuadricula (repintarla sacaria el cursor).
+  enviadas.forEach(function (cambio, clave) {
+    if (forecastCache.cambios[clave] !== cambio) return;
+    delete forecastCache.cambios[clave];
+    const np = String(cambio.np).toUpperCase();
+    const mes = String(cambio.mes);
+    document.querySelectorAll("#forecastCaptura input.forecast-cell").forEach(function (input) {
+      if (String(input.getAttribute("data-np") || "").toUpperCase() !== np
+        || input.getAttribute("data-mes") !== mes) return;
+      input.classList.remove("forecast-dirty");
+    });
+  });
+  forecastAplicarGuardado(id, enviadas);
+  forecastBorradorGuardar();
+  const pendientes = Object.keys(forecastCache.cambios || {}).length;
+  const hora = new Date().toTimeString().slice(0, 5);
+  forecastMensaje(
+    "Guardado en Supabase a las " + hora
+      + (pendientes ? " · quedan " + pendientes + " celda(s) por enviar" : ""),
+    "ok"
+  );
+  // El reporte se recalcula con lo guardado; la captura no se toca.
+  renderForecastReporte();
+  if (pendientes) forecastAutosaveProgramar();
+  return true;
+}
+
+function forecastModulo() {
+  return typeof ForecastCore !== "undefined" ? ForecastCore : null;
+}
+
+function forecastMensaje(texto, tono) {
+  const salida = document.getElementById("forecastEstado");
+  if (!salida) return;
+  salida.textContent = texto || "";
+  salida.style.color = tono === "error" ? "var(--red)" : tono === "ok" ? "var(--green)" : "";
+}
+
+function forecastMesInicioDe(forecast) {
+  const core = forecastModulo();
+  const valor = String((forecast && (forecast.mesInicio || forecast.mes_inicio)) || "").trim();
+  if (core && typeof core.normalizarMesInicio === "function") {
+    const normalizado = core.normalizarMesInicio(valor);
+    if (!normalizado) return "";
+    // `normalizarMesInicio` devuelve un Date para que `construirHorizonte` lo use.
+    // La pagina, el escritor y el input type=month trabajan con texto "aaaa-mm-01":
+    // si el Date se colara, `mesDiaUno` lo rechaza y el forecast no se guarda.
+    // Se reconoce tambien cruzando realms (Object.prototype.toString), porque el
+    // motor puede venir de otro contexto y `instanceof` falla sin motivo.
+    const esFecha = normalizado instanceof Date || Object.prototype.toString.call(normalizado) === "[object Date]";
+    return esFecha
+      ? normalizado.toISOString().slice(0, 10)
+      : String(normalizado).slice(0, 10);
+  }
+  const coincidencia = /^(\d{4})-(\d{2})/.exec(valor);
+  return coincidencia ? coincidencia[1] + "-" + coincidencia[2] + "-01" : "";
+}
+
+function forecastMesesDe(forecast) {
+  const pedidos = Number(forecast && forecast.meses);
+  if (!Number.isFinite(pedidos) || pedidos <= 0) return 12;
+  return Math.max(1, Math.min(24, Math.trunc(pedidos)));
+}
+
+function forecastElegido() {
+  for (let i = 0; i < forecastCache.lista.length; i++) {
+    if (forecastCache.lista[i].id === forecastCache.id) return forecastCache.lista[i];
+  }
+  return null;
+}
+
+/** La clave "aaaa-mm" de un mes; "" si no se reconoce. */
+function forecastClaveMes(valor) {
+  const coincidencia = /^(\d{4})-(\d{1,2})/.exec(String(valor || "").trim());
+  return coincidencia ? coincidencia[1] + "-" + String(coincidencia[2]).padStart(2, "0") : "";
+}
+
+/** Las lineas del forecast elegido CON los cambios de la pantalla ya aplicados. */
+function forecastLineasEnMemoria() {
+  const porClave = new Map();
+  for (let i = 0; i < forecastCache.lineas.length; i++) {
+    const linea = forecastCache.lineas[i];
+    if (!linea) continue;
+    const mes = forecastClaveMes(linea.mes);
+    if (!mes) continue;
+    porClave.set(String(linea.np).toUpperCase() + "|" + mes, {
+      np: linea.np,
+      mes: mes,
+      cantidad: Number(linea.cantidad) || 0,
+    });
+  }
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    const llave = String(cambio.np).toUpperCase() + "|" + String(cambio.mes);
+    if (Number(cambio.cantidad) > 0) {
+      porClave.set(llave, { np: cambio.np, mes: cambio.mes, cantidad: Number(cambio.cantidad) });
+    } else {
+      porClave.delete(llave);
+    }
+  });
+  // Un NP quitado del escenario sale de la captura y del reporte aunque sus
+  // lineas sigan en la base hasta que se guarde la captura.
+  Object.keys(forecastCache.quitados).forEach(function (np) {
+    const codigo = String(np).toUpperCase();
+    porClave.forEach(function (linea, llave) {
+      if (String(linea.np).toUpperCase() === codigo) porClave.delete(llave);
+    });
+  });
+  return Array.from(porClave.values());
+}
+
+/** Los NP del ESCENARIO: los que tienen cantidades capturadas o se acaban de agregar. */
+function forecastNpsDeCaptura() {
+  const vistos = new Set();
+  const orden = [];
+  function agregar(np, motivo) {
+    const codigo = String(np || "").trim().toUpperCase();
+    if (!codigo || vistos.has(codigo)) return;
+    if (forecastCache.quitados && forecastCache.quitados[codigo]) return;
+    vistos.add(codigo);
+    orden.push(codigo);
+  }
+  const lineas = forecastLineasEnMemoria();
+  for (let i = 0; i < lineas.length; i++) agregar(lineas[i].np);
+  // Un NP recien agregado todavia no tiene cantidad (> 0), asi que no esta en
+  // `lineas`. Se toma de los cambios para que la fila aparezca al elegirlo y se
+  // pueda escribir la primera cantidad.
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    if (cambio && cambio.np) agregar(cambio.np);
+  });
+  Object.keys(forecastCache.nuevos || {}).forEach(function (np) { agregar(np); });
+  // El BOM NO crea filas: si se tomara de las filas del BOM, sembrar el BOM
+  // llenaria la cuadricula con todos los NP que tienen historia de OTs.
+  return orden.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+}
+
+function forecastDescripcionDe(np) {
+  const items = state.items || [];
+  for (let i = 0; i < items.length; i++) {
+    if (String(items[i].code || "").toUpperCase() === np) return String(items[i].description || "");
+  }
+  return "";
+}
+
+/**
+ * Ensambles ACTIVOS del catalogo que todavia no estan en la cuadricula. Es la
+ * unica fuente para agregar un NP: si no esta aqui, no se puede capturar. Los
+ * NP que ya tienen cantidades o BOM se conservan aunque el catalogo cambie.
+ */
+function forecastEnsamblesParaAgregar() {
+  const yaEstan = new Set(forecastNpsDeCaptura());
+  const vistos = new Set();
+  const lista = [];
+  const items = state.items || [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item) continue;
+    const np = String(item.code || "").trim().toUpperCase();
+    if (!np || vistos.has(np) || yaEstan.has(np)) continue;
+    const esEnsamble = item.isAssembly === true || String(item.type || "").toUpperCase() === "ASSEMBLY";
+    if (!esEnsamble || item.inactive) continue;
+    vistos.add(np);
+    lista.push({ np: np, descripcion: String(item.description || "").trim() });
+  }
+  return lista.sort(function (a, b) { return a.np.localeCompare(b.np, "es", { numeric: true }); });
+}
+
+/**
+ * Filtra los ensambles que se ofrecen al capturar, por codigo o descripcion.
+ * Se escribe en el campo y la lista se va reduciendo; lo que no salga de aqui
+ * no se puede capturar. Sin filtro se muestran los primeros 40.
+ */
+function forecastFiltrarEnsambles(lista, filtro) {
+  const buscado = String(filtro || "").trim().toUpperCase();
+  const filas = Array.isArray(lista) ? lista : [];
+  if (!buscado) return filas.slice(0, 40);
+  return filas.filter(function (fila) {
+    return String(fila.np || "").toUpperCase().indexOf(buscado) >= 0
+      || String(fila.descripcion || "").toUpperCase().indexOf(buscado) >= 0;
+  }).slice(0, 40);
+}
+
+/**
+ * Saca un NP del escenario. No toca el BOM (es compartido): deja en cero los
+ * meses que tenian cantidad guardada y marca el NP como quitado para que
+ * desaparezca de la captura y del reporte; el borrado real lo manda el
+ * autoguardado (o el boton Guardar ahora si falta).
+ */
+function forecastQuitarNp(np) {
+  const core = forecastModulo();
+  const codigo = String(np || "").trim().toUpperCase();
+  if (!core || !codigo) return;
+  // Lo que se habia tecleado y no se guardo se descarta sin dejar rastro.
+  Object.keys(forecastCache.cambios).forEach(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    if (cambio && String(cambio.np).toUpperCase() === codigo) delete forecastCache.cambios[clave];
+  });
+  // Lo que SI esta guardado se borra con cantidad 0 mes por mes.
+  for (let i = 0; i < forecastCache.lineas.length; i++) {
+    const linea = forecastCache.lineas[i];
+    if (!linea || String(linea.np).toUpperCase() !== codigo) continue;
+    const mes = forecastClaveMes(linea.mes);
+    if (!mes) continue;
+    forecastCache.cambios[codigo + "|" + mes] = { np: codigo, mes: mes, cantidad: 0 };
+  }
+  forecastCache.quitados[codigo] = true;
+  delete forecastCache.nuevos[codigo];
+  if (forecastCache.npActivo === codigo) forecastCache.npActivo = "";
+  renderForecastPanel();
+  forecastBorradorGuardar();
+  forecastAutosaveProgramar();
+  showToast(forecastCache.id
+    ? "NP " + codigo + " quitado del escenario; se borra solo al enviar"
+    : "NP " + codigo + " quitado del escenario", 9000);
+}
+
+/**
+ * Agrega un NP a la captura. Solo acepta ensambles activos del catalogo: si el
+ * codigo no esta en la lista, no se crea la fila y se avisa.
+ */
+function forecastAgregarNp(np) {
+  const codigo = String(np || "").trim().toUpperCase();
+  if (!codigo) return false;
+  const valido = forecastEnsamblesParaAgregar().some(function (fila) { return fila.np === codigo; });
+  if (!valido) {
+    showToast("Ese NP no esta en el catalogo de ensambles activos: no se puede capturar", 9000);
+    return false;
+  }
+  if (forecastCache.quitados[codigo]) {
+    // Volver a agregarlo deshace el borrado pendiente: sus lineas guardadas siguen.
+    delete forecastCache.quitados[codigo];
+    Object.keys(forecastCache.cambios).forEach(function (clave) {
+      const cambio = forecastCache.cambios[clave];
+      if (cambio && String(cambio.np).toUpperCase() === codigo && !(Number(cambio.cantidad) > 0)) {
+        delete forecastCache.cambios[clave];
+      }
+    });
+  }
+  forecastCache.npActivo = codigo;
+  // La fila vive en `nuevos` hasta que tenga cantidad: si dependiera de un cero
+  // en `cambios`, el autoguardado la haria desaparecer al vaciar los cambios.
+  forecastCache.nuevos[codigo] = true;
+  renderForecastPanel();
+  forecastBorradorGuardar();
+  forecastAutosaveProgramar();
+  return true;
+}
+
+function forecastTieneBom(np) {
+  for (let i = 0; i < forecastCache.bom.length; i++) {
+    if (String(forecastCache.bom[i].np).toUpperCase() === np) return true;
+  }
+  return false;
+}
+
+/** El reporte, calculado con lo que hay en el estado. Nunca se guarda. */
+function forecastReporteCalculado() {
+  const core = forecastModulo();
+  if (!core || !forecastCache.mesInicio) return null;
+  return core.construirReporte({
+    forecast: {
+      mesInicio: forecastCache.mesInicio,
+      meses: forecastCache.meses,
+      lineas: forecastLineasEnMemoria(),
+    },
+    bom: forecastCache.bom,
+    items: state.items || [],
+    inventario: state.inventory || [],
+    ordenesVenta: state.salesOrders || [],
+    ordenes: state.workOrders || [],
+    materiales: state.materials || [],
+  });
+}
+
+async function cargarForecast(forzar) {
+  if (forecastCache.cargando) return;
+  if (forecastCache.cargado && !forzar) {
+    renderForecastPanel();
+    return;
+  }
+  const reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+  if (!reader) {
+    forecastMensaje("Este build no trae el lector de Supabase: el forecast no se puede leer.", "error");
+    return;
+  }
+  forecastCache.cargando = true;
+  forecastMensaje("Leyendo forecasts...");
+  try {
+    const leidos = await Promise.all([
+      reader.readForecasts(),
+      reader.readForecastBom(),
+      reader.readForecastBomEstado(),
+    ]);
+    forecastCache.lista = leidos[0] || [];
+    forecastCache.bom = leidos[1] || [];
+    forecastCache.estadoBom = leidos[2] || null;
+    forecastCache.avisos = [];
+    forecastCache.cambios = {};
+    forecastCache.quitados = {};
+    forecastCache.nuevos = {};
+    forecastCache.cargado = true;
+
+    // Si el elegido desaparecio (lo borro otra persona), se cae al primero.
+    if (forecastCache.id && !forecastElegido()) forecastCache.id = "";
+    // Vuelve al escenario con el que se estaba trabajando, no siempre al primero.
+    if (!forecastCache.id) {
+      const recordado = forecastElegidoRecordado();
+      const existe = forecastCache.lista.some(function (fila) { return String(fila.id) === recordado; });
+      if (recordado && existe) forecastCache.id = recordado;
+    }
+    if (!forecastCache.id && forecastCache.lista.length) forecastCache.id = forecastCache.lista[0].id;
+    const elegido = forecastElegido();
+    if (elegido) {
+      forecastCache.mesInicio = forecastMesInicioDe(elegido);
+      forecastCache.meses = forecastMesesDe(elegido);
+      forecastCache.lineas = await reader.readForecastLineas(elegido.id);
+      forecastElegidoRecordar(elegido.id);
+      // Lo que se alcanzo a capturar antes de refrescar se recupera del borrador
+      // local: son cambios que todavia no llegaron a Supabase.
+      const recuperado = forecastBorradorAplicar(elegido.id);
+      if (recuperado.celdas || recuperado.nps) {
+        const partes = [];
+        if (recuperado.celdas) partes.push(recuperado.celdas + " celda(s)");
+        if (recuperado.nps) partes.push(recuperado.nps + " NP quitado(s)");
+        forecastMensaje("Se recuperaron " + partes.join(" y ") + " sin guardar de este forecast; se envian solas a Supabase en un momento.", "ok");
+        // Lo recuperado esta pendiente: el autoguardado lo escribe solo. El
+        // borrador se descarta cuando el envio termine bien.
+        forecastAutosaveProgramar();
+      } else {
+        forecastMensaje("");
+      }
+    } else {
+      forecastCache.mesInicio = forecastCache.mesInicio || mesActualPrimero();
+      forecastCache.meses = 12;
+      forecastCache.lineas = [];
+      forecastMensaje("");
+    }
+  } catch (error) {
+    const crudo = String((error && error.message) || error);
+    forecastMensaje(
+      /sesion|JWT|401/i.test(crudo)
+        ? "Inicia sesion para ver y capturar el forecast."
+        : "No se pudo leer el forecast: " + crudo,
+      "error"
+    );
+  } finally {
+    forecastCache.cargando = false;
+    renderForecastPanel();
+  }
+}
+
+function mesActualPrimero() {
+  const hoy = new Date();
+  return hoy.getFullYear() + "-" + String(hoy.getMonth() + 1).padStart(2, "0") + "-01";
+}
+
+/** La etiqueta corta de un mes ("ene 2027") sin depender del navegador del usuario. */
+function forecastEtiquetaMes(clave) {
+  const partes = /^(\d{4})-(\d{2})/.exec(String(clave || ""));
+  if (!partes) return String(clave || "");
+  const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const indice = Number(partes[2]) - 1;
+  return (meses[indice] || partes[2]) + " " + partes[1];
+}
+
+function renderForecastPanel() {
+  const core = forecastModulo();
+  const select = els.forecastSelect;
+  if (!core) {
+    forecastMensaje("Este build no trae ForecastCore: la pestana no puede calcular nada.", "error");
+    return;
+  }
+  // Selector: una opcion por forecast + una vacia para el modo "nuevo".
+  if (select) {
+    const opciones = ['<option value="">(nuevo)</option>'];
+    for (let i = 0; i < forecastCache.lista.length; i++) {
+      const f = forecastCache.lista[i];
+      opciones.push('<option value="' + escapeHtml(f.id) + '">' + escapeHtml(f.nombre) + "</option>");
+    }
+    select.innerHTML = opciones.join("");
+    select.value = forecastCache.id;
+  }
+  if (els.forecastNombreInput && document.activeElement !== els.forecastNombreInput) {
+    const elegido = forecastElegido();
+    els.forecastNombreInput.value = elegido ? elegido.nombre : "";
+  }
+  if (els.forecastMesInicioInput && forecastCache.mesInicio) {
+    els.forecastMesInicioInput.value = forecastCache.mesInicio.slice(0, 7);
+  }
+  if (els.forecastMesesSelect) els.forecastMesesSelect.value = String(forecastCache.meses);
+
+  forecastPintarMeta();
+  if (els.forecastBorrarBtn) els.forecastBorrarBtn.disabled = !forecastCache.id;
+  renderForecastCaptura();
+  renderForecastBom();
+  renderForecastReporte();
+  renderForecastAvisos();
+}
+
+function forecastPintarMeta() {
+  const meta = document.getElementById("forecastMeta");
+  if (!meta) return;
+  meta.textContent = forecastCache.id
+    ? "Horizonte de " + forecastCache.meses + " meses desde " + forecastEtiquetaMes(forecastCache.mesInicio)
+      + " · " + Object.keys(forecastCache.cambios).length + " celda(s) sin guardar"
+    : forecastCache.lista.length
+      ? "Elige un forecast o crea uno nuevo con su nombre"
+      : "Todavia no hay forecasts: escribe un nombre y pulsa Guardar nombre";
+}
+
+function renderForecastAvisos() {
+  const salida = document.getElementById("forecastAvisos");
+  if (!salida) return;
+  const lineas = [];
+  if (forecastCache.estadoBom && forecastCache.estadoBom.sincronizadoEn) {
+    lineas.push(
+      "BOM sembrado el " + String(forecastCache.estadoBom.sincronizadoEn).slice(0, 10)
+      + " · " + forecastCache.estadoBom.filas + " linea(s)."
+    );
+  }
+  const avisos = (forecastCache.estadoBom && forecastCache.estadoBom.avisos) || forecastCache.avisos || [];
+  for (let i = 0; i < avisos.length; i++) {
+    const aviso = avisos[i];
+    if (aviso && aviso.mensaje) lineas.push(aviso.mensaje);
+    else if (typeof aviso === "string") lineas.push(aviso);
+  }
+  salida.textContent = lineas.join("\n");
+}
+
+function forecastActualizarTotales() {
+  const tabla = document.getElementById("forecastCaptura");
+  if (!tabla) return;
+  const lineas = forecastLineasEnMemoria();
+  const porClave = new Map();
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i];
+    porClave.set(String(l.np).toUpperCase() + "|" + String(l.mes), Number(l.cantidad) || 0);
+  }
+  tabla.querySelectorAll("tbody tr").forEach(function (fila) {
+    const celdas = fila.querySelectorAll("input.forecast-cell");
+    if (!celdas.length) return;
+    let total = 0;
+    celdas.forEach(function (celda) {
+      const np = String(celda.getAttribute("data-np") || "").toUpperCase();
+      const mes = String(celda.getAttribute("data-mes") || "");
+      const clave = np + "|" + mes;
+      const cantidad = porClave.get(clave) || 0;
+      const textValue = cantidad > 0 ? String(cantidad) : "";
+      if (celda.value !== textValue) celda.value = textValue;
+      total += cantidad;
+    });
+    const celdaTotal = fila.querySelector(".forecast-total");
+    if (celdaTotal) celdaTotal.textContent = formatMaterialQuantity(total);
+  });
+}
+
+function renderForecastCaptura() {
+  // La lista de NP se cuelga del body (para que el scroll de la tabla no la
+  // recorte); si la tabla se repinta, la anterior se retira.
+  const panelViejo = document.getElementById("forecastNpSugerencias");
+  if (panelViejo) panelViejo.remove();
+  const tabla = document.getElementById("forecastCaptura");
+  if (!tabla || !forecastCache.mesInicio) return;
+  const core = forecastModulo();
+  const horizonte = core.construirHorizonte(forecastCache.mesInicio, forecastCache.meses);
+  const nps = forecastNpsDeCaptura();
+  const cantidades = new Map();
+  const lineas = forecastLineasEnMemoria();
+  for (let i = 0; i < lineas.length; i++) {
+    const linea = lineas[i];
+    const clave = String(linea.np).toUpperCase() + "|" + String(linea.mes);
+    cantidades.set(clave, Number(linea.cantidad) || 0);
+  }
+
+  const cabecera = ['<th class="forecast-np">NP</th>', "<th>Descripcion</th>"];
+  for (let m = 0; m < horizonte.length; m++) cabecera.push("<th>" + escapeHtml(horizonte[m].etiqueta) + "</th>");
+  cabecera.push('<th class="forecast-total">Total</th>');
+
+  let filas = "";
+  for (let i = 0; i < nps.length; i++) {
+    const np = nps[i];
+    const sinBom = forecastTieneBom(np) ? "" : ' class="forecast-sin-bom"';
+    const celdas = ['<td class="forecast-np"><span class="forecast-np-texto">' + escapeHtml(np) + "</span>"
+      + '<button class="forecast-np-quitar" type="button" data-np="' + escapeHtml(np) + '"'
+      + ' title="Quitar ' + escapeHtml(np) + ' del escenario" aria-label="Quitar ' + escapeHtml(np) + ' del escenario">&times;</button></td>',
+      "<td>" + escapeHtml(forecastDescripcionDe(np)) + "</td>"];
+    let total = 0;
+    for (let m = 0; m < horizonte.length; m++) {
+      const mes = horizonte[m].clave;
+      const clave = np + "|" + mes;
+      const valor = cantidades.get(clave) || 0;
+      total += valor;
+      const sucia = forecastCache.cambios[clave] ? " forecast-dirty" : "";
+      celdas.push(
+        '<td><input class="forecast-cell' + sucia + '" type="number" min="0" step="1"'
+        + ' data-np="' + escapeHtml(np) + '" data-mes="' + escapeHtml(mes) + '"'
+        + ' value="' + (valor > 0 ? String(valor) : "") + '" aria-label="' + escapeHtml(np + " " + horizonte[m].etiqueta) + '" /></td>'
+      );
+    }
+    celdas.push('<td class="forecast-total">' + formatMaterialQuantity(total) + "</td>");
+    filas += "<tr" + sinBom + ">" + celdas.join("") + "</tr>";
+  }
+  if (!filas) {
+    filas = '<tr><td colspan="' + (horizonte.length + 3) + '" class="report-empty-state">Sin NP todavia. Elige un ensamble abajo para capturarlo.</td></tr>';
+  }
+  const disponibles = forecastEnsamblesParaAgregar();
+  const pistaAgregar = disponibles.length
+    ? "Escribe el NP y elige de la lista: solo ensambles activos del catalogo"
+    : (state.items || []).length
+      ? "Todos los ensambles activos ya estan en la captura"
+      : "El catalogo de articulos no esta cargado";
+  const anchoAgregar = horizonte.length + 2;
+  filas += '<tr class="forecast-add"><td class="forecast-np">'
+    + '<input id="forecastNpNuevo" type="text" placeholder="NP" aria-label="NP a agregar" autocomplete="off"'
+    + ' role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="forecastNpSugerencias"'
+    + (disponibles.length ? "" : " disabled") + " /></td>"
+    + '<td colspan="' + anchoAgregar + '"><span class="forecast-hint">' + escapeHtml(pistaAgregar) + "</span></td></tr>";
+
+  tabla.innerHTML = "<colgroup>" + new Array(horizonte.length + 3).fill("<col>").join("") + "</colgroup>"
+    + "<thead><tr>" + cabecera.join("") + "</tr></thead><tbody>" + filas + "</tbody>";
+
+  const anotarCelda = function (input) {
+    const np = String(input.getAttribute("data-np") || "").toUpperCase();
+    const mes = String(input.getAttribute("data-mes") || "");
+    if (!np || !mes) return false;
+    const cantidad = Number(input.value);
+    forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
+    // Con una cantidad la fila ya se sostiene sola: deja de ser un "NP nuevo vacio".
+    if (Number.isFinite(cantidad) && cantidad > 0) delete forecastCache.nuevos[np];
+    input.classList.toggle("forecast-dirty", true);
+    // Se guarda mientras se teclea: si refrescan sin salir de la celda, `change`
+    // nunca dispara y la cantidad se perderia.
+    forecastBorradorGuardar();
+    forecastAutosaveProgramar();
+    return true;
+  };
+  tabla.querySelectorAll("input.forecast-cell").forEach(function (input) {
+    input.addEventListener("input", function () {
+      if (anotarCelda(input)) forecastActualizarTotales();
+    });
+    input.addEventListener("change", function () {
+      // Sin repintar la cuadricula: el total de la fila y el reporte se
+      // actualizan en el sitio y el cursor se queda donde estaba.
+      if (!anotarCelda(input)) return;
+      forecastActualizarTotales();
+      renderForecastReporte();
+    });
+  });
+  tabla.querySelectorAll(".forecast-np-quitar").forEach(function (boton) {
+    boton.addEventListener("click", function () {
+      forecastQuitarNp(boton.getAttribute("data-np"));
+    });
+  });
+  const agregarNp = document.getElementById("forecastNpNuevo");
+  if (agregarNp) {
+    let panelNp = null;
+    let indiceActivo = -1;
+    let escuchando = false;
+
+    const alDesplazar = function (evento) {
+      if (panelNp && evento.target && panelNp.contains(evento.target)) return;
+      cerrar();
+    };
+    const enganchar = function () {
+      if (escuchando) return;
+      escuchando = true;
+      window.addEventListener("scroll", alDesplazar, true);
+      window.addEventListener("resize", alDesplazar);
+    };
+    const desenganchar = function () {
+      if (!escuchando) return;
+      escuchando = false;
+      window.removeEventListener("scroll", alDesplazar, true);
+      window.removeEventListener("resize", alDesplazar);
+    };
+    const cerrar = function () {
+      if (panelNp) panelNp.hidden = true;
+      agregarNp.setAttribute("aria-expanded", "false");
+      desenganchar();
+    };
+    const colocar = function () {
+      if (!panelNp) return;
+      const caja = agregarNp.getBoundingClientRect();
+      panelNp.style.left = Math.max(8, caja.left) + "px";
+      panelNp.style.top = caja.bottom + 2 + "px";
+      panelNp.style.minWidth = Math.max(260, caja.width) + "px";
+    };
+    const abrir = function () {
+      if (!disponibles.length) return;
+      if (!panelNp) {
+        panelNp = document.createElement("div");
+        panelNp.id = "forecastNpSugerencias";
+        panelNp.className = "forecast-np-sugerencias";
+        panelNp.setAttribute("role", "listbox");
+        panelNp.setAttribute("aria-label", "Ensambles disponibles");
+        // mousedown (no click) para que el blur del campo no se lleve la lista.
+        panelNp.addEventListener("mousedown", function (evento) {
+          const boton = evento.target && evento.target.closest ? evento.target.closest(".forecast-np-opcion") : null;
+          if (!boton) return;
+          evento.preventDefault();
+          forecastAgregarNp(boton.getAttribute("data-np"));
+        });
+        document.body.appendChild(panelNp);
+      }
+      const encontrados = forecastFiltrarEnsambles(disponibles, agregarNp.value);
+      indiceActivo = -1;
+      panelNp.innerHTML = encontrados.length
+        ? encontrados.map(function (fila) {
+          return '<button type="button" class="forecast-np-opcion" role="option" data-np="' + escapeHtml(fila.np) + '">'
+            + '<span class="forecast-np-codigo">' + escapeHtml(fila.np) + "</span>"
+            + (fila.descripcion ? '<span class="forecast-np-desc">' + escapeHtml(fila.descripcion) + "</span>" : "")
+            + "</button>";
+        }).join("")
+        : '<div class="forecast-np-vacio">Ningun ensamble activo coincide con "' + escapeHtml(String(agregarNp.value || "")) + '"</div>';
+      panelNp.hidden = false;
+      colocar();
+      agregarNp.setAttribute("aria-expanded", "true");
+      enganchar();
+    };
+    const moverActivo = function (paso) {
+      if (!panelNp || panelNp.hidden) return;
+      const botones = panelNp.querySelectorAll(".forecast-np-opcion");
+      if (!botones.length) return;
+      indiceActivo = (indiceActivo + paso + botones.length) % botones.length;
+      for (let i = 0; i < botones.length; i++) botones[i].classList.toggle("forecast-np-activo", i === indiceActivo);
+      botones[indiceActivo].scrollIntoView({ block: "nearest" });
+    };
+    const opcionElegida = function () {
+      if (!panelNp || panelNp.hidden) return "";
+      const botones = panelNp.querySelectorAll(".forecast-np-opcion");
+      return indiceActivo >= 0 && botones[indiceActivo] ? botones[indiceActivo].getAttribute("data-np") : "";
+    };
+
+    agregarNp.addEventListener("input", abrir);
+    agregarNp.addEventListener("focus", abrir);
+    agregarNp.addEventListener("keydown", function (evento) {
+      if (evento.key === "Escape") { cerrar(); return; }
+      if (evento.key === "ArrowDown") {
+        evento.preventDefault();
+        if (!panelNp || panelNp.hidden) abrir();
+        else moverActivo(1);
+        return;
+      }
+      if (evento.key === "ArrowUp") { evento.preventDefault(); moverActivo(-1); return; }
+      if (evento.key !== "Enter") return;
+      evento.preventDefault();
+      const elegido = opcionElegida();
+      if (elegido) return void forecastAgregarNp(elegido);
+      const escrito = String(agregarNp.value || "").trim().toUpperCase();
+      // Enter con el codigo completo tambien sirve, pero solo si es un ensamble
+      // del catalogo: lo que no esta en la lista no se captura.
+      const exacto = disponibles.filter(function (fila) { return fila.np === escrito; })[0];
+      if (exacto) return void forecastAgregarNp(exacto.np);
+      const visibles = panelNp && !panelNp.hidden ? panelNp.querySelectorAll(".forecast-np-opcion") : [];
+      if (visibles.length === 1) return void forecastAgregarNp(visibles[0].getAttribute("data-np"));
+      showToast(escrito
+        ? "Elige el NP de la lista: no se puede capturar un NP que no existe en el catalogo"
+        : "Escribe el NP y elige de la lista", 9000);
+    });
+    agregarNp.addEventListener("blur", function () { window.setTimeout(cerrar, 120); });
+  }
+}
+
+function renderForecastBom() {
+  const tabla = document.getElementById("forecastBomTabla");
+  if (!tabla) return;
+  const nps = forecastNpsDeCaptura();
+  if (!forecastCache.npActivo || nps.indexOf(forecastCache.npActivo) < 0) {
+    forecastCache.npActivo = nps.length ? nps[0] : "";
+  }
+  const select = document.getElementById("forecastBomNp");
+  if (select) {
+    select.innerHTML = nps.map(function (np) {
+      return '<option value="' + escapeHtml(np) + '">' + escapeHtml(np) + "</option>";
+    }).join("");
+    select.value = forecastCache.npActivo;
+  }
+  const meta = document.getElementById("forecastBomMeta");
+  const lineas = forecastCache.bom.filter(function (fila) {
+    return String(fila.np).toUpperCase() === forecastCache.npActivo;
+  }).sort(function (a, b) { return String(a.componente).localeCompare(String(b.componente), "es", { numeric: true }); });
+  if (meta) {
+    meta.textContent = forecastCache.npActivo
+      ? lineas.length
+        ? lineas.length + " componente(s) por pieza de " + forecastCache.npActivo
+        : forecastCache.npActivo + " no tiene BOM capturado: agregalo arriba o pulsa Sembrar BOM"
+      : "Elige un NP de la captura para ver y editar su BOM";
+  }
+  const filas = lineas.map(function (fila) {
+    return "<tr>"
+      + "<td>" + escapeHtml(fila.componente) + "</td>"
+      + "<td>" + escapeHtml(forecastDescripcionDe(String(fila.componente).toUpperCase())) + "</td>"
+      + '<td class="report-num">' + formatMaterialQuantity(fila.cantidad) + "</td>"
+      + "<td>" + escapeHtml(fila.unidad || "") + "</td>"
+      + "<td>" + escapeHtml(fila.origen || "") + "</td>"
+      + '<td><button class="button small secondary forecast-bom-quitar" type="button" data-np="' + escapeHtml(fila.np)
+      + '" data-componente="' + escapeHtml(fila.componente) + '">Quitar</button></td>'
+      + "</tr>";
+  }).join("");
+  tabla.innerHTML = "<thead><tr><th>Componente</th><th>Descripcion</th><th>Cantidad por pieza</th><th>Unidad</th><th>Origen</th><th></th></tr></thead>"
+    + "<tbody>" + (filas || '<tr><td colspan="6" class="report-empty-state">Sin componentes para ' + escapeHtml(forecastCache.npActivo || "el NP elegido") + "</td></tr>") + "</tbody>";
+
+  tabla.querySelectorAll(".forecast-bom-quitar").forEach(function (boton) {
+    boton.addEventListener("click", async function () {
+      const np = boton.getAttribute("data-np");
+      const componente = boton.getAttribute("data-componente");
+      if (!window.confirm("Quitar " + componente + " del BOM de " + np + "?")) return;
+      const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      if (!writer) return showToast("Este build no trae el escritor de Supabase");
+      const informe = await writer.borrarBomLinea(np, componente);
+      if (!informe.ok) return showToast("No se pudo quitar: " + (informe.motivo || "sin detalle"), 9000);
+      forecastCache.bom = forecastCache.bom.filter(function (fila) {
+        return !(String(fila.np).toUpperCase() === String(np).toUpperCase() && String(fila.componente).toUpperCase() === String(componente).toUpperCase());
+      });
+      renderForecastPanel();
+      showToast("Componente quitado del BOM");
+    });
+  });
+}
+
+function renderForecastReporte() {
+  const tabla = document.getElementById("forecastReport");
+  if (!tabla) return;
+  const reporte = forecastReporteCalculado();
+  const meta = document.getElementById("forecastReporteMeta");
+  if (!reporte) {
+    tabla.innerHTML = '<tbody><tr><td class="report-empty-state">Elige un forecast para ver el reporte.</td></tr></tbody>';
+    return;
+  }
+  const horizonte = reporte.horizonte;
+  const materiales = reporte.filas;
+
+  // MESES EN FILAS, MATERIALES EN COLUMNAS. Se lee como una lista de compra mes
+  // por mes, y la necesidad de cada material ya viene SUMADA de todos los NP que
+  // lo piden: un material compartido por dos NP es UNA columna con la suma, no
+  // dos columnas. Los meses que no piden nada se omiten porque solo alargan.
+  const meses = [];
+  for (let m = 0; m < horizonte.length; m++) {
+    for (let f = 0; f < materiales.length; f++) {
+      if (Number(materiales[f].necesidad[m]) > 0) { meses.push(m); break; }
+    }
+  }
+  if (meta) {
+    meta.textContent = materiales.length
+      ? materiales.length + " material(es) · " + meses.length + " de " + horizonte.length
+        + " meses con demanda · Planta MM del Llano"
+      : "Sin demanda en este escenario: captura cantidades por NP arriba";
+  }
+  if (!materiales.length || !meses.length) {
+    tabla.innerHTML = '<tbody><tr><td class="report-empty-state">Sin materiales para este escenario. Captura cantidades por NP y revisa que su BOM tenga componentes: si esta vacio, pulsa Sembrar BOM.</td></tr></tbody>';
+    return;
+  }
+
+  // Encabezado centrado: una columna por material con su NP, descripcion y tipo.
+  // La unidad queda en el tooltip para no cargar la cabecera; el aviso de BOM
+  // vacio se ve como marca "sin BOM".
+  let cabecera = '<th class="forecast-reporte-mes">Mes</th>';
+  for (let f = 0; f < materiales.length; f++) {
+    const fila = materiales[f];
+    const tipo = String(fila.tipo || "");
+    cabecera += '<th class="forecast-reporte-material" title="'
+      + escapeHtml([fila.descripcion || "", fila.unidad ? "Unidad: " + fila.unidad : "", fila.aviso || ""].filter(Boolean).join(" · ")) + '">'
+      + '<span class="forecast-reporte-codigo">' + escapeHtml(fila.material) + "</span>"
+      + '<span class="forecast-reporte-desc">' + escapeHtml(fila.descripcion || "") + "</span>"
+      + '<span class="forecast-reporte-unidad">' + escapeHtml(tipo)
+      + (tipo === "Sin BOM" ? ' <span class="forecast-reporte-alerta">sin BOM</span>' : "")
+      + "</span></th>";
+  }
+
+  function filaDe(etiqueta, valores, clase) {
+    let celdas = '<td class="forecast-reporte-mes">' + escapeHtml(etiqueta) + "</td>";
+    for (let f = 0; f < valores.length; f++) {
+      celdas += '<td class="report-num ' + (clase || "") + '">' + valores[f] + "</td>";
+    }
+    return "<tr>" + celdas + "</tr>";
+  }
+
+  // Existencia actual = lo disponible en inventario de Planta MM del Llano, sin
+  // descontar OTs: es el dato que el usuario compara contra lo que va a pedir.
+  let cuerpo = filaDe("Existencia actual", materiales.map(function (fila) {
+    const existencia = fila.disponible != null ? fila.disponible : fila.libre;
+    return formatMaterialQuantity(existencia);
+  }), "forecast-reporte-suave");
+
+  for (let i = 0; i < meses.length; i++) {
+    const m = meses[i];
+    cuerpo += filaDe(horizonte[m].etiqueta, materiales.map(function (fila) {
+      const valor = Number(fila.necesidad[m]) || 0;
+      return valor > 0 ? formatMaterialQuantity(valor) : '<span class="forecast-reporte-cero">—</span>';
+    }), "");
+  }
+
+  const porPedir = materiales.map(function (fila) {
+    const total = Number(fila.faltanteTotal) || 0;
+    return '<span class="' + (total > 0 ? "forecast-reporte-falta" : "forecast-reporte-cero") + '">'
+      + formatMaterialQuantity(total) + "</span>";
+  });
+  cuerpo += '<tr class="forecast-reporte-total"><td class="forecast-reporte-mes">Por pedir</td>'
+    + porPedir.map(function (valor) { return '<td class="report-num">' + valor + "</td>"; }).join("")
+    + "</tr>";
+
+  tabla.innerHTML = "<thead><tr>" + cabecera + "</tr></thead><tbody>" + cuerpo + "</tbody>";
+}
+
+/** Elige un forecast del selector y relee sus lineas. */
+async function forecastElegir(id) {
+  forecastCancelaAutosave();
+  // Cambiar de escenario no puede dejar celdas del anterior a medio camino: se
+  // espera el envio en vuelo y, si quedan celdas, se mandan antes de cambiar.
+  if (forecastAutosavePromesa) await forecastAutosavePromesa;
+  if (Object.keys(forecastCache.cambios || {}).length) await forecastAutosave();
+  forecastCache.id = String(id || "");
+  forecastCache.cambios = {};
+  forecastCache.quitados = {};
+  forecastCache.nuevos = {};
+  forecastCache.npActivo = "";
+  forecastElegidoRecordar(forecastCache.id);
+  const elegido = forecastElegido();
+  if (elegido) {
+    forecastCache.mesInicio = forecastMesInicioDe(elegido);
+    forecastCache.meses = forecastMesesDe(elegido);
+  }
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+}
+
+/** Alta o cambio de una linea del BOM del NP elegido. Siempre queda como manual. */
+async function forecastBomAgregar() {
+  const np = String((els.forecastBomNp && els.forecastBomNp.value) || forecastCache.npActivo || "").trim().toUpperCase();
+  const componente = String((els.forecastBomComponente && els.forecastBomComponente.value) || "").trim().toUpperCase();
+  const cantidad = Number(els.forecastBomCantidad && els.forecastBomCantidad.value);
+  const unidad = String((els.forecastBomUnidad && els.forecastBomUnidad.value) || "").trim();
+  if (!np) return showToast("Elige primero el NP al que le agregas el componente");
+  if (!componente) return showToast("Escribe el componente (codigo del articulo)");
+  if (!Number.isFinite(cantidad) || !(cantidad > 0)) return showToast("La cantidad por pieza tiene que ser mayor que 0");
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const informe = await writer.guardarBomLinea({ np: np, componente: componente, cantidad: cantidad, unidad: unidad });
+  if (!informe.ok) return showToast("No se guardo el componente: " + (informe.motivo || "sin detalle"), 9000);
+  if (els.forecastBomComponente) els.forecastBomComponente.value = "";
+  if (els.forecastBomCantidad) els.forecastBomCantidad.value = "";
+  forecastCache.npActivo = np;
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("Componente guardado en el BOM de " + np);
+}
+
+/** Crea o renombra el forecast. El nombre es obligatorio y unico (lo exige la base). */async function forecastGuardarNombre() {
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const nombre = String((els.forecastNombreInput && els.forecastNombreInput.value) || "").trim();
+  if (!nombre) return showToast("El forecast necesita nombre: sin nombre no se puede elegir despues", 9000);
+  const mesInicio = forecastMesInicioDe({ mesInicio: (els.forecastMesInicioInput && els.forecastMesInicioInput.value) || forecastCache.mesInicio });
+  const meses = forecastMesesDe({ meses: (els.forecastMesesSelect && els.forecastMesesSelect.value) || forecastCache.meses });
+  if (!mesInicio) return showToast("Elige el mes inicial del forecast");
+  const informe = await writer.guardarForecast({
+    id: forecastCache.id || "",
+    nombre: nombre,
+    mesInicio: mesInicio,
+    meses: meses,
+  });
+  if (!informe.ok) {
+    const aviso = (informe.avisos && informe.avisos[0]) || informe.motivo || "sin detalle";
+    return showToast("No se guardo el forecast: " + aviso, 9000);
+  }
+  const guardado = informe.fila;
+  forecastCache.id = String((guardado && guardado.id) || forecastCache.id || "");
+  forecastElegidoRecordar(forecastCache.id);
+  forecastCache.mesInicio = mesInicio;
+  forecastCache.meses = meses;
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  if (!forecastCache.id) {
+    // El POST no devolvio la fila: se busca por nombre, que es unico en la base.
+    const creado = forecastCache.lista.find(function (f) {
+      return String(f.nombre).toLowerCase() === nombre.toLowerCase();
+    });
+    if (creado) {
+      forecastCache.id = creado.id;
+      forecastElegidoRecordar(creado.id);
+      forecastCache.mesInicio = forecastMesInicioDe(creado);
+      forecastCache.meses = forecastMesesDe(creado);
+      await cargarForecast(true);
+    }
+  }
+  showToast(guardado && guardado.id ? "Forecast guardado" : "Forecast creado");
+}
+
+async function forecastBorrar() {
+  if (!forecastCache.id) return showToast("Elige el forecast que quieres borrar");
+  const elegido = forecastElegido();
+  if (!window.confirm('Borrar el forecast "' + (elegido ? elegido.nombre : "") + '" y todas sus cantidades?')) return;
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  const informe = await writer.borrarForecast(forecastCache.id);
+  if (!informe.ok) return showToast("No se pudo borrar: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCancelaAutosave();
+  forecastBorradorDescartar(forecastCache.id);
+  forecastElegidoRecordar("");
+  forecastCache.id = "";
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("Forecast borrado");
+}
+
+async function forecastGuardarCaptura() {
+  if (!forecastCache.id) return showToast("Crea el forecast antes de capturar cantidades");
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return showToast("Este build no trae el escritor de Supabase");
+  // El autoguardado ya escribe solo; este boton fuerza el envio inmediato de lo
+  // que quede pendiente (por ejemplo, si se perdio la sesion al teclear).
+  forecastCancelaAutosave();
+  const pendientes = Object.keys(forecastCache.cambios || {}).length;
+  if (!pendientes) return showToast("Todo esta guardado en Supabase");
+  if (forecastAutosavePromesa) return showToast("Guardando...");
+  const ok = await forecastAutosave();
+  showToast(ok
+    ? "Captura guardada: " + pendientes + " celda(s)"
+    : "No se pudo guardar: lo capturado sigue en este navegador", ok ? 2200 : 9000);
+}
+
+/** Siembra el BOM desde el historico de OTs. Nunca pisa lo que ya es manual. */
+async function forecastSembrarBom() {
+  const core = forecastModulo();
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!core || !writer) return showToast("Este build no trae el motor o el escritor del forecast");
+  // La siembra es DEL ESCENARIO: solo los NP capturados en este forecast. Antes
+  // se sembraba el historico completo y la cuadricula se llenaba de NP que nadie
+  // habia capturado.
+  const npsEscenario = forecastNpsDeCaptura();
+  if (!npsEscenario.length) {
+    return showToast("Captura primero un NP: la siembra arma el BOM solo de los NP del escenario", 9000);
+  }
+  const sembrado = core.sembrarBomDesdeOrdenes({
+    ordenes: state.workOrders || [],
+    materiales: state.materials || [],
+    nps: npsEscenario,
+  });
+  const manuales = forecastCache.bom.filter(function (fila) {
+    return String(fila.origen || "") === "manual";
+  }).map(function (fila) { return String(fila.np).toUpperCase() + "|" + String(fila.componente).toUpperCase(); });
+  if (!sembrado.filas.length) {
+    forecastCache.avisos = sembrado.avisos;
+    renderForecastAvisos();
+    return showToast("El historico de OTs no dejo ninguna linea: no se escribio nada", 9000);
+  }
+  const informe = await writer.sembrarBom(sembrado.filas, { clavesManuales: manuales, avisos: sembrado.avisos });
+  if (!informe.ok) return showToast("No se sembro el BOM: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCache.cargado = false;
+  await cargarForecast(true);
+  showToast("BOM sembrado: " + informe.escritas + " linea(s) de " + sembrado.nps + " NP del escenario");
+}
+
+async function forecastExportar() {
+  const core = forecastModulo();
+  if (!core) return showToast("Este build no trae ForecastCore");
+  const reporte = forecastReporteCalculado();
+  if (!reporte) return showToast("Elige un forecast con horizonte para exportar");
+  const lineas = forecastLineasEnMemoria();
+  // El motor nombra las hojas con `nombre`; el constructor XLSX lee `name`. Sin
+  // este mapeo el archivo salia con "Hoja1, Hoja2..." y no con Reporte/Materiales.
+  const hojas = core.hojasDelReporte(reporte, lineas).map(function (hoja) {
+    return { name: hoja.nombre, headers: hoja.headers, rows: hoja.rows };
+  });
+  const marca = String((forecastElegido() && forecastElegido().nombre) || "forecast")
+    .replace(/[^\w\-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "forecast";
+  const bytes = buildMultiSheetXlsxBytes(hojas);
+  downloadBlob(bytes, "forecast-" + marca + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  showToast("Exportado: " + reporte.filas.length + " material(es) en " + hojas.length + " hojas");
+}
+
 function toolChangeReportData(op) {
   const stored = {
     fromHerramental: reportToolValue(op.toolChangeFromHerramental),
@@ -21230,6 +23585,9 @@ function showTab(tab) {
   // plan). El render es idempotente y usa la cache de la sesion.
   if (tab === "releaseReal") renderReleaseRealReport();
   if (tab === "faltantes") renderFaltantesReport();
+  // FORECAST: la primera vez lee Supabase; despues repinta con la cache de la sesion
+  // (las cantidades del plan pueden haber cambiado, pero el reporte se recalcula).
+  if (tab === "forecast") cargarForecast(false);
 }
 
 function addOperator() {
@@ -25486,7 +27844,10 @@ function normalizeOtResourceAssignments() {
     const subcontractOps = operations.filter(isSubcontractAppOperation);
     const configuration = {
       ot,
-      machine: stored ? normalizeMachineValue(stored.machine || stored.maquina) : derivedMachine,
+      // RULE-OT-060: una fila con `machine` vacia NO debe pisar la maquina que ya tienen las
+      // operaciones de doblez (esa fila vacia la creaba el dialogo al confirmar sin seleccion
+      // o una simple lectura con otConfigurationFor); si la fila trae maquina, sigue mandando.
+      machine: stored ? (normalizeMachineValue(stored.machine || stored.maquina) || derivedMachine) : derivedMachine,
       herramental: stored ? cleanToolValue(stored.herramental || stored.tool) : (bendingOps.map((op) => cleanToolValue(op.herramental)).find(Boolean) || ""),
       additionalHerramentales: stored ? additionalToolListValue(stored.additionalHerramentales || stored.herramentalesExtra) : additionalToolListValue(bendingOps.find((op) => additionalToolListValue(op.additionalHerramentales).length)?.additionalHerramentales),
       kitHerramental: stored ? cleanToolValue(stored.kitHerramental || stored.kit) : derivedKit,
@@ -27163,8 +29524,8 @@ function escapeHtml(value) {
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -27559,8 +29920,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -29443,6 +31804,97 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     };
   }
 
+  // ===========================================================================
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ===========================================================================
+  // Cuatro tablas y dos escritores, NUNCA cruzados: `forecast_bom` y
+  // `forecast_bom_estado` las escribe solo Apps Script; `forecasts` y
+  // `forecast_lineas`, solo la pagina. Aqui se LEE de las cuatro.
+  //
+  // El BOM se lee ENTERO: hoy son ~2123 filas y PostgREST corta en 1000 por
+  // respuesta. `readTableEntero` exige un `order` estable o el offset se salta
+  // filas entre una vuelta y otra.
+  const FORECAST_BOM_ORDEN = "np.asc,componente.asc";
+
+  async function readForecastBom() {
+    const filas = await readTableEntero("forecast_bom", {
+      select: "np,componente,cantidad,unidad,componente_es_ensamble,revision,origen",
+      order: FORECAST_BOM_ORDEN,
+    });
+    return mapForecastBom(filas);
+  }
+
+  /** Una fila de `forecast_bom` con los nombres que espera `forecast-core.js`. */
+  function mapForecastBom(filas) {
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        componente: String(row.componente == null ? "" : row.componente).trim(),
+        // Fraccionaria y sin redondear: hay 0.127 y 0.49742 (RULE-SUP-046).
+        cantidad: number(row.cantidad),
+        unidad: String(row.unidad == null ? "" : row.unidad).trim(),
+        componente_es_ensamble: row.componente_es_ensamble === true,
+        revision: String(row.revision == null ? "" : row.revision).trim(),
+        // De donde salio la linea: historico, manual o netsuite. La pantalla lo
+        // muestra y la siembra lo usa para no pisar lo manual.
+        origen: String(row.origen == null ? "" : row.origen).trim(),
+      };
+    });
+  }
+
+  /** La ultima sincronizacion del BOM, o null si nunca se ha corrido. */
+  async function readForecastBomEstado() {
+    const filas = await readTable("forecast_bom_estado", {
+      select: "id,sincronizado_en,filas,avisos",
+      order: "sincronizado_en.desc",
+      limit: 1,
+    });
+    const row = Array.isArray(filas) ? filas[0] : null;
+    if (!row) return null;
+    return {
+      sincronizadoEn: String(row.sincronizado_en == null ? "" : row.sincronizado_en),
+      filas: number(row.filas),
+      avisos: Array.isArray(row.avisos) ? row.avisos : [],
+    };
+  }
+
+  async function readForecasts() {
+    const filas = await readTableEntero("forecasts", {
+      select: "id,nombre,mes_inicio,meses,creado_por,creado_en,actualizado_en",
+      order: "nombre.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        id: String(row.id == null ? "" : row.id),
+        nombre: String(row.nombre == null ? "" : row.nombre).trim(),
+        mesInicio: String(row.mes_inicio == null ? "" : row.mes_inicio).trim(),
+        meses: number(row.meses),
+        creadoPor: String(row.creado_por == null ? "" : row.creado_por).trim(),
+        creadoEn: String(row.creado_en == null ? "" : row.creado_en),
+        actualizadoEn: String(row.actualizado_en == null ? "" : row.actualizado_en),
+      };
+    });
+  }
+
+  /** Las cantidades de UN forecast. Vaciar la celda borra la fila, por eso no hay ceros. */
+  async function readForecastLineas(forecastId) {
+    const id = String(forecastId == null ? "" : forecastId).trim();
+    if (!id) return [];
+    const filas = await readTableEntero("forecast_lineas", {
+      select: "np,mes,cantidad",
+      filters: { forecast_id: id },
+      order: "mes.asc,np.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        // `date` viaja como texto "aaaa-mm-01", igual que en el resto del lector.
+        mes: String(row.mes == null ? "" : row.mes).trim(),
+        cantidad: number(row.cantidad),
+      };
+    });
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -29535,6 +31987,15 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     mapItems: mapItems,
     mapInventory: mapInventory,
     mapSalesOrders: mapSalesOrders,
+    // FORECAST DE MATERIALES (docs/schema-forecast.sql). Se leen las cuatro
+    // tablas a demanda: no entran a `state` ni al plan. Los mapeos se exportan
+    // para poder probarlos sobre filas sueltas, sin red.
+    mapForecastBom: mapForecastBom,
+    readForecastBom: readForecastBom,
+    readForecastBomEstado: readForecastBomEstado,
+    readForecasts: readForecasts,
+    readForecastLineas: readForecastLineas,
+    FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,
@@ -30614,8 +33075,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -31882,6 +34343,406 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     const dos = function (n) { return String(n).padStart(2, "0"); };
     return dos(ahora.getDate()) + "/" + dos(ahora.getMonth() + 1) + "/" + ahora.getFullYear()
       + " " + dos(ahora.getHours()) + ":" + dos(ahora.getMinutes()) + ":" + dos(ahora.getSeconds());
+  }
+
+  // ---------------------------------------------------------------------------
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ---------------------------------------------------------------------------
+  // `forecasts` y `forecast_lineas` las escribe SOLO esta pagina, con la sesion
+  // abierta (RULE-SUP-015: nunca anon). La otra mitad de la migracion
+  // (`forecast_bom`, `forecast_bom_estado`) NO se escribe aqui: es espejo de
+  // NetSuite y lo escribe solo Apps Script. El boton "Sincronizar BOM" no toca
+  // estas funciones: ordena la corrida por `doPost` y despues lee Supabase.
+  //
+  // POR QUE UN GUARDADO POR CELDA Y NO UN ESPEJO. Cada linea tiene su clave
+  // (forecast_id, np, mes) y se guarda la celda que se toco. Un espejo borraria
+  // las celdas que la otra persona capturo mientras esta tenia la pantalla
+  // abierta. Vaciar una celda SI borra su fila (la cantidad 0 no se guarda),
+  // que es lo mismo que decidio el modelo: no hay filas con cero.
+  //
+  // NOMBRE UNICO. La garantia esta en la base (`forecasts_nombre_key`); aqui
+  // solo se traduce el 409 de PostgREST a una frase que diga que hacer, en vez
+  // de dejar salir un "duplicate key value violates unique constraint".
+  const FORECAST_NOMBRE_MAX = 80;
+  const FORECAST_MESES_DEFECTO = 12;
+
+  /** "2027-01", "2027-01-01" o "2027-01-31" -> "2027-01-01". "" si no se reconoce. */
+  function mesDiaUno(valor) {
+    const s = texto(valor);
+    const m = /^(\d{4})-(\d{2})/.exec(s);
+    if (!m) return "";
+    const mes = Number(m[2]);
+    if (mes < 1 || mes > 12) return "";
+    return m[1] + "-" + m[2] + "-01";
+  }
+
+  /** El preambulo comun: configurado, con modulo de sesion y con token. */
+  async function sesionParaEscribir(informe, t0) {
+    if (!isConfigured()) {
+      return { error: sinEscribir(informe, t0, "Supabase no esta configurado en este build: faltan la URL o la clave publicable") };
+    }
+    const auth = root.PPSupabaseAuth;
+    if (!auth || typeof auth.token !== "function") {
+      return { error: sinEscribir(informe, t0, "no esta PPSupabaseAuth: no hay quien pida el token de sesion") };
+    }
+    const token = await auth.token();
+    if (!token) {
+      return { error: sinEscribir(informe, t0, "no hay sesion de Supabase: entra con tu correo para guardar el forecast. No se escribe nada") };
+    }
+    return {
+      token: token,
+      ctx: { token: token, secretos: [token, config.anonKey].filter(Boolean), t0: t0, avisos: [] },
+    };
+  }
+
+  /**
+   * Crea (sin `id`) o actualiza (con `id`) la cabecera de un forecast.
+   * Devuelve la fila GUARDADA en `fila`, no la que se pidio: la base normaliza
+   * `mes_inicio` a dia 1 y quien llama pinta lo que quedo.
+   */
+  async function guardarForecast(forecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const nombre = texto(forecast && forecast.nombre).slice(0, FORECAST_NOMBRE_MAX);
+    if (!nombre) return sinEscribir(informe, t0, "el forecast necesita un nombre: sin nombre no se puede elegir despues");
+    const mesInicio = mesDiaUno(forecast && forecast.mesInicio);
+    if (!mesInicio) return sinEscribir(informe, t0, "el mes inicial del forecast tiene que ser una fecha aaaa-mm");
+    const pedidos = Number(forecast && forecast.meses);
+    const meses = Math.max(1, Math.min(24, Math.trunc(Number.isFinite(pedidos) && pedidos > 0 ? pedidos : FORECAST_MESES_DEFECTO)));
+    const id = texto(forecast && forecast.id);
+    const cuerpo = { nombre: nombre, mes_inicio: mesInicio, meses: meses };
+    if (id) cuerpo.actualizado_en = new Date().toISOString();
+
+    try {
+      const respuesta = await pedir(sesion.token, id ? "PATCH" : "POST", "forecasts", {
+        cuerpo: cuerpo,
+        condicion: id ? "id=eq." + encodeURIComponent(id) : "",
+        prefer: "return=representation",
+      });
+      let guardado = null;
+      try {
+        const leido = await respuesta.json();
+        if (Array.isArray(leido) && leido.length) guardado = leido[0];
+      } catch (error) {
+        // return=representation es una cortesia: si el cuerpo no se puede leer, lo
+        // que importa es que la escritura salio, y eso ya se sabe por el status.
+      }
+      informe.tablas.forecasts = { insertadas: 1, error: null };
+      informe.fila = guardado || cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, error: crudo };
+      if (Number(error && error.status) === 409 || /duplicate key|23505/i.test(crudo)) {
+        informe.avisos.push('Ya hay un forecast llamado "' + nombre + '". Los nombres son unicos: elige otro.');
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra un forecast. Sus lineas se van solas (on delete cascade). */
+  async function borrarForecast(idForecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", borradas: 0 };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el id del forecast a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecasts", {
+        condicion: "id=eq." + encodeURIComponent(id),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecasts = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO las celdas que cambiaron.
+   * `cambios` = [{np, mes, cantidad}]; cantidad > 0 sube la fila, 0 (o vacio)
+   * la borra. Mandar la cuadricula entera no es necesario y, con celdas en cero,
+   * dispararia un DELETE por celda.
+   */
+  async function guardarLineasForecast(idForecast, cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_lineas" };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el forecast: las lineas no existen sin cabecera");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const actualizadoEn = new Date().toISOString();
+    const lista = cambios || [];
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const np = texto(cambio && cambio.np);
+      const mes = mesDiaUno(cambio && cambio.mes);
+      if (!np || !mes) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ forecast_id: id, np: np, mes: mes, cantidad: cantidad, actualizado_en: actualizadoEn });
+      } else {
+        borrar.push({ np: np, mes: mes });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_lineas", {
+          cuerpo: subir,
+          onConflict: "forecast_id,np,mes",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_lineas le falta la clave unica (forecast_id, np, mes), o es parcial. "
+            + "Es un cambio de schema, no de la pagina: aplica docs/schema-forecast.sql"
+          );
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "forecast_lineas", {
+          condicion: "forecast_id=eq." + encodeURIComponent(id)
+            + "&np=eq." + encodeURIComponent(fila.np)
+            + "&mes=eq." + fila.mes,
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.forecast_lineas = {
+      insertadas: insertadas,
+      borradas: borradas,
+      error: error,
+    };
+    return cerrar(informe, t0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // EL BOM DEL FORECAST (forecast_bom), que desde 2026-12-15 es PROPIO
+  // ---------------------------------------------------------------------------
+  // Ya no es espejo de NetSuite: la cuenta tiene 2140 lineas de componente para
+  // 2123 BOM (maximo 10, promedio 1.5), asi que el maestro del ERP no describe
+  // el producto. El BOM se siembra del historico de OTs y se edita aqui.
+  //
+  // UN SOLO ESCRITOR: la pagina. `forecast_bom` salio de la whitelist del espejo
+  // (docs/schema-forecast-bom-editable.sql), porque el RPC reemplaza la tabla
+  // COMPLETA y habria borrado lo que capturo la planta.
+  //
+  // LA SIEMBRA NO PISA LO MANUAL. Ese es el contrato de `sembrarBom`: quien
+  // llama pasa las claves que ya son manuales y esas no se tocan. La base no
+  // puede expresar "upsert salvo estas filas", asi que la decision viaja desde
+  // la pantalla, que es la que acaba de leer el BOM.
+  const BOM_LOTE = 500;
+
+  /** El correo de la sesion, o "" si no se puede leer. Nunca inventa un nombre. */
+  function correoDeSesion() {
+    try {
+      const auth = root.PPSupabaseAuth;
+      if (auth && typeof auth.correoSesion === "function") return texto(auth.correoSesion());
+    } catch (error) {
+      // Sin correo la fila se guarda igual: es una marca de quien edito, no un
+      // requisito para escribir.
+    }
+    return "";
+  }
+
+  /** Alta o cambio de UNA linea del BOM. Siempre queda como manual. */
+  async function guardarBomLinea(linea) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", fila: null };
+    const np = texto(linea && linea.np).toUpperCase();
+    const componente = texto(linea && linea.componente).toUpperCase();
+    if (!np || !componente) return sinEscribir(informe, t0, "la linea del BOM necesita NP y componente");
+    if (np === componente) return sinEscribir(informe, t0, "un NP no puede contenerse a si mismo");
+    const cantidad = Number(linea && linea.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad < 0) {
+      return sinEscribir(informe, t0, "la cantidad por pieza tiene que ser un numero mayor o igual a 0");
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const fila = {
+      np: np,
+      componente: componente,
+      cantidad: cantidad,
+      unidad: texto(linea && linea.unidad),
+      origen: "manual",
+      actualizado_en: new Date().toISOString(),
+      actualizado_por: correoDeSesion(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "forecast_bom", {
+        cuerpo: fila,
+        onConflict: "np,componente",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 1, error: null };
+      informe.fila = fila;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, error: crudo };
+      if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(crudo)) {
+        informe.avisos.push(
+          "a forecast_bom le falta la clave (np, componente). Es un cambio de schema: "
+          + "aplica docs/schema-forecast.sql"
+        );
+      }
+      if (/forecast_bom_origen_valido/i.test(crudo)) {
+        informe.avisos.push(
+          "la columna origen de forecast_bom no acepta 'manual': aplica docs/schema-forecast-bom-editable.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra una linea del BOM. Se lleva la fila; el NP se queda sin ese componente. */
+  async function borrarBomLinea(np, componente) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", borradas: 0 };
+    const codigoNp = texto(np).toUpperCase();
+    const codigoComponente = texto(componente).toUpperCase();
+    if (!codigoNp || !codigoComponente) return sinEscribir(informe, t0, "faltan el NP y el componente de la linea a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecast_bom", {
+        condicion: "np=eq." + encodeURIComponent(codigoNp) + "&componente=eq." + encodeURIComponent(codigoComponente),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * SIEMBRA el BOM con lo que devuelve ForecastCore.sembrarBomDesdeOrdenes.
+   *
+   * `opciones.clavesManuales` son las claves "NP|COMPONENTE" que ya existen con
+   * origen manual: no se tocan. `opciones.avisos` es lo que el motor aviso al
+   * sembrar (OTs sin piezas, historico vacio) y se guarda tal cual en
+   * forecast_bom_estado para que la pantalla pueda explicar un BOM incompleto.
+   *
+   * Si no queda ninguna fila que escribir NO se llama al estado con 0 filas:
+   * un estado que dice "sembrado, 0 filas" se lee como "el BOM esta vacio a
+   * proposito", y no es lo mismo que "no habia de donde sembrar".
+   */
+  async function sembrarBom(lineas, opciones) {
+    const t0 = Date.now();
+    const opts = opciones || {};
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", escritas: 0, respetadas: 0, estado: false };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const manuales = new Set((opts.clavesManuales || []).map(function (clave) { return texto(clave).toUpperCase(); }));
+    const ahora = new Date().toISOString();
+    const correo = correoDeSesion();
+    const subir = [];
+    const lista = lineas || [];
+    for (let i = 0; i < lista.length; i++) {
+      const linea = lista[i];
+      if (!linea) continue;
+      const np = texto(linea.np).toUpperCase();
+      const componente = texto(linea.componente).toUpperCase();
+      if (!np || !componente || np === componente) continue;
+      const cantidad = Number(linea.cantidad);
+      if (!Number.isFinite(cantidad) || !(cantidad > 0)) continue;
+      if (manuales.has(np + "|" + componente)) { informe.respetadas += 1; continue; }
+      subir.push({
+        np: np,
+        componente: componente,
+        cantidad: cantidad,
+        unidad: texto(linea.unidad),
+        origen: "historico",
+        actualizado_en: ahora,
+        actualizado_por: null,
+      });
+    }
+
+    if (!subir.length) {
+      informe.tablas.forecast_bom = { insertadas: 0, error: null };
+      informe.avisos.push(
+        informe.respetadas
+          ? "No habia lineas nuevas que sembrar: las " + informe.respetadas + " del historico ya estan capturadas a mano."
+          : "No habia nada que sembrar. El estado del BOM no se toco."
+      );
+      return cerrar(informe, t0);
+    }
+
+    let error = null;
+    for (let desde = 0; desde < subir.length; desde += BOM_LOTE) {
+      const lote = subir.slice(desde, desde + BOM_LOTE);
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom", {
+          cuerpo: lote,
+          onConflict: "np,componente",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.escritas += lote.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_bom le falta la clave (np, componente): aplica docs/schema-forecast.sql"
+          );
+        }
+        break;
+      }
+    }
+    informe.tablas.forecast_bom = { insertadas: informe.escritas, error: error };
+
+    if (!error) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom_estado", {
+          cuerpo: {
+            id: "unico",
+            sincronizado_en: ahora,
+            filas: informe.escritas,
+            avisos: opts.avisos || [],
+            actualizado_por: correo,
+          },
+          onConflict: "id",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.tablas.forecast_bom_estado = { insertadas: 1, error: null };
+        informe.estado = true;
+      } catch (fallo) {
+        informe.tablas.forecast_bom_estado = {
+          insertadas: 0,
+          error: sano((fallo && fallo.message) || fallo, sesion.ctx.secretos),
+        };
+      }
+    }
+    return cerrar(informe, t0);
   }
 
   // ---------------------------------------------------------------------------
@@ -33449,6 +36310,18 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // `CATALOGOS` por lo mismo. El dialogo de tramo y la tabla de Catalogos
     // guardan por aqui, y nada mas.
     guardarInspectionRoute: guardarInspectionRoute,
+    // FORECAST DE MATERIALES: `forecasts` y `forecast_lineas` las escribe solo
+    // la pagina. `forecast_bom` y `forecast_bom_estado` NO estan aqui a
+    // proposito: son espejo de NetSuite y las escribe solo Apps Script.
+    guardarForecast: guardarForecast,
+    borrarForecast: borrarForecast,
+    guardarLineasForecast: guardarLineasForecast,
+    mesDiaUno: mesDiaUno,
+    // El BOM del forecast, que desde 2026-12-15 es PROPIO y no espejo: lo
+    // siembra el historico de OTs y lo edita la planta. Un solo escritor.
+    guardarBomLinea: guardarBomLinea,
+    borrarBomLinea: borrarBomLinea,
+    sembrarBom: sembrarBom,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace

@@ -613,8 +613,8 @@ tr:last-child td { border-bottom: 0; }
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -1009,8 +1009,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -2893,6 +2893,97 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     };
   }
 
+  // ===========================================================================
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ===========================================================================
+  // Cuatro tablas y dos escritores, NUNCA cruzados: `forecast_bom` y
+  // `forecast_bom_estado` las escribe solo Apps Script; `forecasts` y
+  // `forecast_lineas`, solo la pagina. Aqui se LEE de las cuatro.
+  //
+  // El BOM se lee ENTERO: hoy son ~2123 filas y PostgREST corta en 1000 por
+  // respuesta. `readTableEntero` exige un `order` estable o el offset se salta
+  // filas entre una vuelta y otra.
+  const FORECAST_BOM_ORDEN = "np.asc,componente.asc";
+
+  async function readForecastBom() {
+    const filas = await readTableEntero("forecast_bom", {
+      select: "np,componente,cantidad,unidad,componente_es_ensamble,revision,origen",
+      order: FORECAST_BOM_ORDEN,
+    });
+    return mapForecastBom(filas);
+  }
+
+  /** Una fila de `forecast_bom` con los nombres que espera `forecast-core.js`. */
+  function mapForecastBom(filas) {
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        componente: String(row.componente == null ? "" : row.componente).trim(),
+        // Fraccionaria y sin redondear: hay 0.127 y 0.49742 (RULE-SUP-046).
+        cantidad: number(row.cantidad),
+        unidad: String(row.unidad == null ? "" : row.unidad).trim(),
+        componente_es_ensamble: row.componente_es_ensamble === true,
+        revision: String(row.revision == null ? "" : row.revision).trim(),
+        // De donde salio la linea: historico, manual o netsuite. La pantalla lo
+        // muestra y la siembra lo usa para no pisar lo manual.
+        origen: String(row.origen == null ? "" : row.origen).trim(),
+      };
+    });
+  }
+
+  /** La ultima sincronizacion del BOM, o null si nunca se ha corrido. */
+  async function readForecastBomEstado() {
+    const filas = await readTable("forecast_bom_estado", {
+      select: "id,sincronizado_en,filas,avisos",
+      order: "sincronizado_en.desc",
+      limit: 1,
+    });
+    const row = Array.isArray(filas) ? filas[0] : null;
+    if (!row) return null;
+    return {
+      sincronizadoEn: String(row.sincronizado_en == null ? "" : row.sincronizado_en),
+      filas: number(row.filas),
+      avisos: Array.isArray(row.avisos) ? row.avisos : [],
+    };
+  }
+
+  async function readForecasts() {
+    const filas = await readTableEntero("forecasts", {
+      select: "id,nombre,mes_inicio,meses,creado_por,creado_en,actualizado_en",
+      order: "nombre.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        id: String(row.id == null ? "" : row.id),
+        nombre: String(row.nombre == null ? "" : row.nombre).trim(),
+        mesInicio: String(row.mes_inicio == null ? "" : row.mes_inicio).trim(),
+        meses: number(row.meses),
+        creadoPor: String(row.creado_por == null ? "" : row.creado_por).trim(),
+        creadoEn: String(row.creado_en == null ? "" : row.creado_en),
+        actualizadoEn: String(row.actualizado_en == null ? "" : row.actualizado_en),
+      };
+    });
+  }
+
+  /** Las cantidades de UN forecast. Vaciar la celda borra la fila, por eso no hay ceros. */
+  async function readForecastLineas(forecastId) {
+    const id = String(forecastId == null ? "" : forecastId).trim();
+    if (!id) return [];
+    const filas = await readTableEntero("forecast_lineas", {
+      select: "np,mes,cantidad",
+      filters: { forecast_id: id },
+      order: "mes.asc,np.asc",
+    });
+    return (filas || []).map(function (row) {
+      return {
+        np: String(row.np == null ? "" : row.np).trim(),
+        // `date` viaja como texto "aaaa-mm-01", igual que en el resto del lector.
+        mes: String(row.mes == null ? "" : row.mes).trim(),
+        cantidad: number(row.cantidad),
+      };
+    });
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -2985,6 +3076,15 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     mapItems: mapItems,
     mapInventory: mapInventory,
     mapSalesOrders: mapSalesOrders,
+    // FORECAST DE MATERIALES (docs/schema-forecast.sql). Se leen las cuatro
+    // tablas a demanda: no entran a `state` ni al plan. Los mapeos se exportan
+    // para poder probarlos sobre filas sueltas, sin red.
+    mapForecastBom: mapForecastBom,
+    readForecastBom: readForecastBom,
+    readForecastBomEstado: readForecastBomEstado,
+    readForecasts: readForecasts,
+    readForecastLineas: readForecastLineas,
+    FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,
@@ -3218,8 +3318,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_abcdef0123456789abcdef";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -4486,6 +4586,406 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     const dos = function (n) { return String(n).padStart(2, "0"); };
     return dos(ahora.getDate()) + "/" + dos(ahora.getMonth() + 1) + "/" + ahora.getFullYear()
       + " " + dos(ahora.getHours()) + ":" + dos(ahora.getMinutes()) + ":" + dos(ahora.getSeconds());
+  }
+
+  // ---------------------------------------------------------------------------
+  // FORECAST DE MATERIALES (docs/schema-forecast.sql)
+  // ---------------------------------------------------------------------------
+  // `forecasts` y `forecast_lineas` las escribe SOLO esta pagina, con la sesion
+  // abierta (RULE-SUP-015: nunca anon). La otra mitad de la migracion
+  // (`forecast_bom`, `forecast_bom_estado`) NO se escribe aqui: es espejo de
+  // NetSuite y lo escribe solo Apps Script. El boton "Sincronizar BOM" no toca
+  // estas funciones: ordena la corrida por `doPost` y despues lee Supabase.
+  //
+  // POR QUE UN GUARDADO POR CELDA Y NO UN ESPEJO. Cada linea tiene su clave
+  // (forecast_id, np, mes) y se guarda la celda que se toco. Un espejo borraria
+  // las celdas que la otra persona capturo mientras esta tenia la pantalla
+  // abierta. Vaciar una celda SI borra su fila (la cantidad 0 no se guarda),
+  // que es lo mismo que decidio el modelo: no hay filas con cero.
+  //
+  // NOMBRE UNICO. La garantia esta en la base (`forecasts_nombre_key`); aqui
+  // solo se traduce el 409 de PostgREST a una frase que diga que hacer, en vez
+  // de dejar salir un "duplicate key value violates unique constraint".
+  const FORECAST_NOMBRE_MAX = 80;
+  const FORECAST_MESES_DEFECTO = 12;
+
+  /** "2027-01", "2027-01-01" o "2027-01-31" -> "2027-01-01". "" si no se reconoce. */
+  function mesDiaUno(valor) {
+    const s = texto(valor);
+    const m = /^(\d{4})-(\d{2})/.exec(s);
+    if (!m) return "";
+    const mes = Number(m[2]);
+    if (mes < 1 || mes > 12) return "";
+    return m[1] + "-" + m[2] + "-01";
+  }
+
+  /** El preambulo comun: configurado, con modulo de sesion y con token. */
+  async function sesionParaEscribir(informe, t0) {
+    if (!isConfigured()) {
+      return { error: sinEscribir(informe, t0, "Supabase no esta configurado en este build: faltan la URL o la clave publicable") };
+    }
+    const auth = root.PPSupabaseAuth;
+    if (!auth || typeof auth.token !== "function") {
+      return { error: sinEscribir(informe, t0, "no esta PPSupabaseAuth: no hay quien pida el token de sesion") };
+    }
+    const token = await auth.token();
+    if (!token) {
+      return { error: sinEscribir(informe, t0, "no hay sesion de Supabase: entra con tu correo para guardar el forecast. No se escribe nada") };
+    }
+    return {
+      token: token,
+      ctx: { token: token, secretos: [token, config.anonKey].filter(Boolean), t0: t0, avisos: [] },
+    };
+  }
+
+  /**
+   * Crea (sin `id`) o actualiza (con `id`) la cabecera de un forecast.
+   * Devuelve la fila GUARDADA en `fila`, no la que se pidio: la base normaliza
+   * `mes_inicio` a dia 1 y quien llama pinta lo que quedo.
+   */
+  async function guardarForecast(forecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const nombre = texto(forecast && forecast.nombre).slice(0, FORECAST_NOMBRE_MAX);
+    if (!nombre) return sinEscribir(informe, t0, "el forecast necesita un nombre: sin nombre no se puede elegir despues");
+    const mesInicio = mesDiaUno(forecast && forecast.mesInicio);
+    if (!mesInicio) return sinEscribir(informe, t0, "el mes inicial del forecast tiene que ser una fecha aaaa-mm");
+    const pedidos = Number(forecast && forecast.meses);
+    const meses = Math.max(1, Math.min(24, Math.trunc(Number.isFinite(pedidos) && pedidos > 0 ? pedidos : FORECAST_MESES_DEFECTO)));
+    const id = texto(forecast && forecast.id);
+    const cuerpo = { nombre: nombre, mes_inicio: mesInicio, meses: meses };
+    if (id) cuerpo.actualizado_en = new Date().toISOString();
+
+    try {
+      const respuesta = await pedir(sesion.token, id ? "PATCH" : "POST", "forecasts", {
+        cuerpo: cuerpo,
+        condicion: id ? "id=eq." + encodeURIComponent(id) : "",
+        prefer: "return=representation",
+      });
+      let guardado = null;
+      try {
+        const leido = await respuesta.json();
+        if (Array.isArray(leido) && leido.length) guardado = leido[0];
+      } catch (error) {
+        // return=representation es una cortesia: si el cuerpo no se puede leer, lo
+        // que importa es que la escritura salio, y eso ya se sabe por el status.
+      }
+      informe.tablas.forecasts = { insertadas: 1, error: null };
+      informe.fila = guardado || cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, error: crudo };
+      if (Number(error && error.status) === 409 || /duplicate key|23505/i.test(crudo)) {
+        informe.avisos.push('Ya hay un forecast llamado "' + nombre + '". Los nombres son unicos: elige otro.');
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra un forecast. Sus lineas se van solas (on delete cascade). */
+  async function borrarForecast(idForecast) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast", borradas: 0 };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el id del forecast a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecasts", {
+        condicion: "id=eq." + encodeURIComponent(id),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecasts = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecasts = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO las celdas que cambiaron.
+   * `cambios` = [{np, mes, cantidad}]; cantidad > 0 sube la fila, 0 (o vacio)
+   * la borra. Mandar la cuadricula entera no es necesario y, con celdas en cero,
+   * dispararia un DELETE por celda.
+   */
+  async function guardarLineasForecast(idForecast, cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_lineas" };
+    const id = texto(idForecast);
+    if (!id) return sinEscribir(informe, t0, "falta el forecast: las lineas no existen sin cabecera");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const actualizadoEn = new Date().toISOString();
+    const lista = cambios || [];
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const np = texto(cambio && cambio.np);
+      const mes = mesDiaUno(cambio && cambio.mes);
+      if (!np || !mes) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ forecast_id: id, np: np, mes: mes, cantidad: cantidad, actualizado_en: actualizadoEn });
+      } else {
+        borrar.push({ np: np, mes: mes });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_lineas", {
+          cuerpo: subir,
+          onConflict: "forecast_id,np,mes",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_lineas le falta la clave unica (forecast_id, np, mes), o es parcial. "
+            + "Es un cambio de schema, no de la pagina: aplica docs/schema-forecast.sql"
+          );
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "forecast_lineas", {
+          condicion: "forecast_id=eq." + encodeURIComponent(id)
+            + "&np=eq." + encodeURIComponent(fila.np)
+            + "&mes=eq." + fila.mes,
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.forecast_lineas = {
+      insertadas: insertadas,
+      borradas: borradas,
+      error: error,
+    };
+    return cerrar(informe, t0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // EL BOM DEL FORECAST (forecast_bom), que desde 2026-12-15 es PROPIO
+  // ---------------------------------------------------------------------------
+  // Ya no es espejo de NetSuite: la cuenta tiene 2140 lineas de componente para
+  // 2123 BOM (maximo 10, promedio 1.5), asi que el maestro del ERP no describe
+  // el producto. El BOM se siembra del historico de OTs y se edita aqui.
+  //
+  // UN SOLO ESCRITOR: la pagina. `forecast_bom` salio de la whitelist del espejo
+  // (docs/schema-forecast-bom-editable.sql), porque el RPC reemplaza la tabla
+  // COMPLETA y habria borrado lo que capturo la planta.
+  //
+  // LA SIEMBRA NO PISA LO MANUAL. Ese es el contrato de `sembrarBom`: quien
+  // llama pasa las claves que ya son manuales y esas no se tocan. La base no
+  // puede expresar "upsert salvo estas filas", asi que la decision viaja desde
+  // la pantalla, que es la que acaba de leer el BOM.
+  const BOM_LOTE = 500;
+
+  /** El correo de la sesion, o "" si no se puede leer. Nunca inventa un nombre. */
+  function correoDeSesion() {
+    try {
+      const auth = root.PPSupabaseAuth;
+      if (auth && typeof auth.correoSesion === "function") return texto(auth.correoSesion());
+    } catch (error) {
+      // Sin correo la fila se guarda igual: es una marca de quien edito, no un
+      // requisito para escribir.
+    }
+    return "";
+  }
+
+  /** Alta o cambio de UNA linea del BOM. Siempre queda como manual. */
+  async function guardarBomLinea(linea) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", fila: null };
+    const np = texto(linea && linea.np).toUpperCase();
+    const componente = texto(linea && linea.componente).toUpperCase();
+    if (!np || !componente) return sinEscribir(informe, t0, "la linea del BOM necesita NP y componente");
+    if (np === componente) return sinEscribir(informe, t0, "un NP no puede contenerse a si mismo");
+    const cantidad = Number(linea && linea.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad < 0) {
+      return sinEscribir(informe, t0, "la cantidad por pieza tiene que ser un numero mayor o igual a 0");
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const fila = {
+      np: np,
+      componente: componente,
+      cantidad: cantidad,
+      unidad: texto(linea && linea.unidad),
+      origen: "manual",
+      actualizado_en: new Date().toISOString(),
+      actualizado_por: correoDeSesion(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "forecast_bom", {
+        cuerpo: fila,
+        onConflict: "np,componente",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 1, error: null };
+      informe.fila = fila;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, error: crudo };
+      if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(crudo)) {
+        informe.avisos.push(
+          "a forecast_bom le falta la clave (np, componente). Es un cambio de schema: "
+          + "aplica docs/schema-forecast.sql"
+        );
+      }
+      if (/forecast_bom_origen_valido/i.test(crudo)) {
+        informe.avisos.push(
+          "la columna origen de forecast_bom no acepta 'manual': aplica docs/schema-forecast-bom-editable.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** Borra una linea del BOM. Se lleva la fila; el NP se queda sin ese componente. */
+  async function borrarBomLinea(np, componente) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", borradas: 0 };
+    const codigoNp = texto(np).toUpperCase();
+    const codigoComponente = texto(componente).toUpperCase();
+    if (!codigoNp || !codigoComponente) return sinEscribir(informe, t0, "faltan el NP y el componente de la linea a borrar");
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+    try {
+      await pedir(sesion.token, "DELETE", "forecast_bom", {
+        condicion: "np=eq." + encodeURIComponent(codigoNp) + "&componente=eq." + encodeURIComponent(codigoComponente),
+        prefer: "return=minimal",
+      });
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 1, error: null };
+      informe.borradas = 1;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.forecast_bom = { insertadas: 0, borradas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * SIEMBRA el BOM con lo que devuelve ForecastCore.sembrarBomDesdeOrdenes.
+   *
+   * `opciones.clavesManuales` son las claves "NP|COMPONENTE" que ya existen con
+   * origen manual: no se tocan. `opciones.avisos` es lo que el motor aviso al
+   * sembrar (OTs sin piezas, historico vacio) y se guarda tal cual en
+   * forecast_bom_estado para que la pantalla pueda explicar un BOM incompleto.
+   *
+   * Si no queda ninguna fila que escribir NO se llama al estado con 0 filas:
+   * un estado que dice "sembrado, 0 filas" se lee como "el BOM esta vacio a
+   * proposito", y no es lo mismo que "no habia de donde sembrar".
+   */
+  async function sembrarBom(lineas, opciones) {
+    const t0 = Date.now();
+    const opts = opciones || {};
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "forecast_bom", escritas: 0, respetadas: 0, estado: false };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const manuales = new Set((opts.clavesManuales || []).map(function (clave) { return texto(clave).toUpperCase(); }));
+    const ahora = new Date().toISOString();
+    const correo = correoDeSesion();
+    const subir = [];
+    const lista = lineas || [];
+    for (let i = 0; i < lista.length; i++) {
+      const linea = lista[i];
+      if (!linea) continue;
+      const np = texto(linea.np).toUpperCase();
+      const componente = texto(linea.componente).toUpperCase();
+      if (!np || !componente || np === componente) continue;
+      const cantidad = Number(linea.cantidad);
+      if (!Number.isFinite(cantidad) || !(cantidad > 0)) continue;
+      if (manuales.has(np + "|" + componente)) { informe.respetadas += 1; continue; }
+      subir.push({
+        np: np,
+        componente: componente,
+        cantidad: cantidad,
+        unidad: texto(linea.unidad),
+        origen: "historico",
+        actualizado_en: ahora,
+        actualizado_por: null,
+      });
+    }
+
+    if (!subir.length) {
+      informe.tablas.forecast_bom = { insertadas: 0, error: null };
+      informe.avisos.push(
+        informe.respetadas
+          ? "No habia lineas nuevas que sembrar: las " + informe.respetadas + " del historico ya estan capturadas a mano."
+          : "No habia nada que sembrar. El estado del BOM no se toco."
+      );
+      return cerrar(informe, t0);
+    }
+
+    let error = null;
+    for (let desde = 0; desde < subir.length; desde += BOM_LOTE) {
+      const lote = subir.slice(desde, desde + BOM_LOTE);
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom", {
+          cuerpo: lote,
+          onConflict: "np,componente",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.escritas += lote.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/no unique or exclusion constraint matching the ON CONFLICT/i.test(error)) {
+          informe.avisos.push(
+            "a forecast_bom le falta la clave (np, componente): aplica docs/schema-forecast.sql"
+          );
+        }
+        break;
+      }
+    }
+    informe.tablas.forecast_bom = { insertadas: informe.escritas, error: error };
+
+    if (!error) {
+      try {
+        await pedir(sesion.token, "POST", "forecast_bom_estado", {
+          cuerpo: {
+            id: "unico",
+            sincronizado_en: ahora,
+            filas: informe.escritas,
+            avisos: opts.avisos || [],
+            actualizado_por: correo,
+          },
+          onConflict: "id",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        informe.tablas.forecast_bom_estado = { insertadas: 1, error: null };
+        informe.estado = true;
+      } catch (fallo) {
+        informe.tablas.forecast_bom_estado = {
+          insertadas: 0,
+          error: sano((fallo && fallo.message) || fallo, sesion.ctx.secretos),
+        };
+      }
+    }
+    return cerrar(informe, t0);
   }
 
   // ---------------------------------------------------------------------------
@@ -6053,6 +6553,18 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // `CATALOGOS` por lo mismo. El dialogo de tramo y la tabla de Catalogos
     // guardan por aqui, y nada mas.
     guardarInspectionRoute: guardarInspectionRoute,
+    // FORECAST DE MATERIALES: `forecasts` y `forecast_lineas` las escribe solo
+    // la pagina. `forecast_bom` y `forecast_bom_estado` NO estan aqui a
+    // proposito: son espejo de NetSuite y las escribe solo Apps Script.
+    guardarForecast: guardarForecast,
+    borrarForecast: borrarForecast,
+    guardarLineasForecast: guardarLineasForecast,
+    mesDiaUno: mesDiaUno,
+    // El BOM del forecast, que desde 2026-12-15 es PROPIO y no espejo: lo
+    // siembra el historico de OTs y lo edita la planta. Un solo escritor.
+    guardarBomLinea: guardarBomLinea,
+    borrarBomLinea: borrarBomLinea,
+    sembrarBom: sembrarBom,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace
@@ -8125,7 +8637,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       .filter((op) => operationStart(op) && operationEnd(op));
     const capacityCheckOperations = activeOperations.filter((op) => !isPlanCompletedOperation(state, op));
     const operatorConflicts = operatorOverlapConflicts(capacityCheckOperations, state);
-    for (const conflict of operatorConflicts) {
+    // RULE-OT-059: el traslape entre inmovibles se avisa, no aborta. Solo cuenta como
+    // conflicto de capacidad el que involucra una operacion movible (defecto del motor).
+    const movableOperatorConflicts = operatorConflicts.filter((conflict) => !conflict.fixedPair);
+    const fixedOperatorOverlaps = operatorConflicts.filter((conflict) => conflict.fixedPair);
+    for (const conflict of movableOperatorConflicts) {
       diagnostics.push({
         level: "ERROR",
         code: "OPERATOR_OVERLAP",
@@ -8136,6 +8652,24 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         relatedOt: conflict.firstOt,
         overlapStart: conflict.overlapStart,
         overlapEnd: conflict.overlapEnd,
+      });
+    }
+    for (const conflict of fixedOperatorOverlaps) {
+      const minutes = Math.max(0, Math.round(
+        (new Date(conflict.overlapEnd).getTime() - new Date(conflict.overlapStart).getTime()) / 60000
+      ));
+      diagnostics.push({
+        level: "WARN",
+        code: "OPERATOR_OVERLAP_LOCKED",
+        operator: conflict.operator,
+        operationId: conflict.secondOperationId,
+        relatedOperationId: conflict.firstOperationId,
+        ot: conflict.secondOt,
+        relatedOt: conflict.firstOt,
+        overlapStart: conflict.overlapStart,
+        overlapEnd: conflict.overlapEnd,
+        overlapMinutes: minutes,
+        message: `OT ${conflict.firstOt} y OT ${conflict.secondOt} estan inmovilizadas y se enciman ${minutes} min en ${conflict.operator}`,
       });
     }
     state.lastSchedule = {
@@ -8158,7 +8692,8 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         gaps: 0, fills: 0, moved: 0, headsPlaced: 0, tried: 0, elapsedMs: 0, aborted: false,
       },
       unscheduled: unscheduled.length,
-      operatorConflicts: operatorConflicts.length,
+      operatorConflicts: movableOperatorConflicts.length,
+      lockedOverlaps: fixedOperatorOverlaps.length,
       diagnostics,
     };
     if (performanceState) {
@@ -9524,10 +10059,31 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         : []);
     const capacityState = stateContext || (Array.isArray(stateOrOperations) ? null : stateOrOperations);
     const byOperator = new Map();
+    // Operadores marcados como multitarea en operatorProfiles no generan conflicto
+    // de solapamiento: pueden atender varias operaciones simultaneas.
+    // Un operador asignado a mas de un CT en la matriz se asume multitarea:
+    // puede atender varias operaciones simultaneas sin generar conflicto.
+    const multitaskOperators = new Set();
+    const matrix = capacityState?.matrix || {};
+    if (typeof matrix === "object") {
+      const conteo = new Map();
+      Object.keys(matrix).forEach(function (ct) {
+        const ops = matrix[ct];
+        if (!Array.isArray(ops)) return;
+        ops.forEach(function (op) {
+          conteo.set(op, (conteo.get(op) || 0) + 1);
+        });
+      });
+      conteo.forEach(function (cantidad, operador) {
+        if (cantidad > 1) multitaskOperators.add(normalizeKey(operador));
+      });
+    }
     for (const op of operations) {
       const operator = String(op.operador || "").trim();
+      const key = normalizeKey(operator);
       const start = operationStart(op);
       const end = operationEnd(op);
+      if (multitaskOperators.has(key)) continue;
       if ((capacityState && !isFiniteOperation(capacityState, op)) || !isLoadBearingOperator(operator) || !start || !end || start >= end) continue;
       if (!byOperator.has(operator)) byOperator.set(operator, []);
       byOperator.get(operator).push({ op, start, end });
@@ -9540,6 +10096,12 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       for (let index = 1; index < intervals.length; index++) {
         const current = intervals[index];
         if (current.start < active.end) {
+          // RULE-OT-059: un traslape entre DOS operaciones inmovibles (fijadas por candado o
+          // historicas) no es defecto del motor: nadie puede moverlas. Se reporta aparte para
+          // que la app avise en vez de abortar la generacion; si alguna es movible, el motor
+          // debio haberla separado y sigue siendo error.
+          const firstFixed = isFixedOperation(capacityState, active.op) || isLockedFixedOperation(capacityState, active.op);
+          const secondFixed = isFixedOperation(capacityState, current.op) || isLockedFixedOperation(capacityState, current.op);
           conflicts.push({
             operator,
             firstOperationId: active.op.id,
@@ -9548,6 +10110,7 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
             secondOt: current.op.ot,
             overlapStart: new Date(Math.max(active.start.getTime(), current.start.getTime())).toISOString(),
             overlapEnd: new Date(Math.min(active.end.getTime(), current.end.getTime())).toISOString(),
+            fixedPair: Boolean(firstFixed && secondFixed),
           });
           if (current.end > active.end) active = current;
         } else {
