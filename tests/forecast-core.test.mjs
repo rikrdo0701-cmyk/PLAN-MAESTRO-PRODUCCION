@@ -259,6 +259,25 @@ test("libre = disponible - material pendiente de OTs abiertas, y nunca negativo"
   cerca(fila(rep2, "MAT").libre, 0, "no queda negativo");
 });
 
+test("la demanda se cubre con la existencia actual, no con el libre de OTs", () => {
+  // Decision del usuario 2026-12-15: "Por pedir" se mide contra la existencia
+  // actual del inventario; las OTs abiertas ya no descuentan ese stock.
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenes: [{ ot: "55", item: "NP2", quantity: 10, builtQuantity: 0, cerrada: false }],
+    inventario: [{ item: "MAT", location: PLASTA, available: 5 }],
+    materiales: [{ ot: "55", component: "MAT", pending: 3 }],
+  });
+  const mat = fila(rep, "MAT");
+  cerca(mat.disponible, 5, "existencia actual");
+  cerca(mat.libre, 2, "el libre de referencia sigue descontando la OT");
+  cercaLista(mat.necesidad, [10], "necesidad del mes");
+  cercaLista(mat.faltante, [5], "faltante = necesidad - existencia actual");
+  cerca(mat.faltanteTotal, 5, "por pedir contra la existencia");
+});
+
 test("el mismo material en dos NPs: una fila, suma y desglose por NP", () => {
   const rep = reporte({
     forecast: {
@@ -344,7 +363,7 @@ test("hoja Materiales: dos columnas por mes, cantidad numerica y total al final"
   const hoja = plano(core.hojaMateriales(reporteDeHojas));
   assert.equal(hoja.nombre, "Materiales");
   assert.deepEqual(hoja.headers.slice(0, 6), [
-    "Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante",
+    "Material", "Descripcion", "Unidad", "Tipo", "Existencia actual", "Primer mes con faltante",
   ]);
   assert.equal(hoja.headers[6], "Nec. ene-27");
   assert.equal(hoja.headers[7], "Falta ene-27");

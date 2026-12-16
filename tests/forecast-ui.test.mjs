@@ -148,8 +148,47 @@ test("el mes inicial vuelve a la pagina como texto aaaa-mm-01, no como Date", ()
 test("la captura guarda SOLO las celdas cambiadas", () => {
   // El escritor documenta que mandar la cuadricula entera dispararia un DELETE
   // por celda en cero. La pagina tiene que mandar `cambios`, no `lineas`.
-  assert.match(app, /const claves = Object\.keys\(forecastCache\.cambios\)/);
-  assert.match(app, /guardarLineasForecast\(forecastCache\.id, cambios\)/);
+  assert.match(app, /const claves = Object\.keys\(forecastCache\.cambios \|\| \{\}\)/);
+  assert.match(app, /guardarLineasForecast\(id, cambios\)/);
+  assert.doesNotMatch(app, /guardarLineasForecast\([^)]*lineas/);
+});
+
+test("autoguardar y teclear no repintan la cuadricula: el cursor se queda en la celda", () => {
+  const desde = app.indexOf("async function forecastAutosave()");
+  const hasta = app.indexOf("function forecastModulo()");
+  assert.ok(desde > 0 && hasta > desde, "no se encontro forecastAutosave");
+  const autosave = app.slice(desde, hasta);
+  // El envio actualiza el estado y el reporte, pero NO vuelve a pintar la captura
+  // (repintarla en medio de la escritura sacaria el cursor de la celda).
+  assert.doesNotMatch(autosave, /renderForecastPanel\(\)/);
+  assert.match(autosave, /renderForecastReporte\(\)/);
+  assert.match(app, /function forecastActualizarTotales\(\)/);
+  assert.match(app, /input\.addEventListener\("change", function \(\) \{\s+\/\/ Sin repintar/);
+  // El boton manual sigue existiendo para forzar el envio si el autoguardado fallo.
+  assert.match(app, /els\.forecastGuardarBtn\?\.addEventListener\("click", forecastGuardarCaptura\)/);
+  assert.match(template, /id="forecastGuardarBtn"/);
+});
+
+test("autoguardado: cada celda se manda sola y el boton solo fuerza el envio", () => {
+  // Decision del usuario 2026-12-15: no quiere pulsar Guardar captura.
+  assert.match(app, /const FORECAST_AUTOSAVE_MS = 900;/);
+  assert.match(app, /function forecastAutosaveProgramar\(\)/);
+  assert.match(app, /async function forecastAutosave\(\)/);
+  assert.match(app, /forecastCancelaAutosave\(\);/);
+  // Lo tecleado durante el envio no se pierde: se reenvia en la siguiente pasada.
+  assert.match(app, /if \(forecastCache\.cambios\[clave\] !== cambio\) return;\s+delete forecastCache\.cambios\[clave\]/);
+  // Si quedan celdas pendientes (se siguio tecleando), se repite el envio.
+  assert.match(app, /if \(pendientes\) forecastAutosaveProgramar\(\);/);
+  // El boton manual ya no escribe por su cuenta: fuerza el envio de lo pendiente.
+  assert.match(app, /const ok = await forecastAutosave\(\);/);
+});
+
+test("un NP agregado sin cantidad no desaparece cuando el autoguardado limpia los cambios", () => {
+  // La fila del NP vive en `nuevos`, no en un cero de `cambios` que el envio borra.
+  assert.match(app, /nuevos: \{\},/);
+  assert.match(app, /forecastCache\.nuevos\[codigo\] = true;/);
+  assert.match(app, /Object\.keys\(forecastCache\.nuevos \|\| \{\}\)\.forEach/);
+  assert.match(app, /nuevos: forecastCache\.nuevos,/);
 });
 
 test("una celda en cero se marca como cambio para que el escritor la borre", () => {
@@ -228,7 +267,7 @@ test("la captura sin guardar sobrevive a un refresco: borrador local por forecas
   assert.match(app, /const FORECAST_BORRADOR_KEY = "plan-forecast-borrador-v1"/);
   assert.match(app, /const FORECAST_ELEGIDO_KEY = "plan-forecast-elegido-v1"/);
   // Se guarda al teclear (no solo al salir de la celda) y al quitar/agregar NP.
-  assert.match(app, /input\.addEventListener\("input", function \(\) \{ anotarCelda\(input\); \}\)/);
+  assert.match(app, /input\.addEventListener\("input", function \(\) \{\s+if \(anotarCelda\(input\)\) forecastActualizarTotales\(\);/);
   assert.match(app, /forecastBorradorGuardar\(\);/);
   // Al cargar se reaplica el borrador y se avisa; al guardar la captura se descarta.
   assert.match(app, /const recuperado = forecastBorradorAplicar\(elegido\.id\)/);

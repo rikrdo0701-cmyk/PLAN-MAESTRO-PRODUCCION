@@ -545,6 +545,7 @@
                 <label class="compact-control"><span>Meses</span><select id="forecastMesesSelect" aria-label="Meses del horizonte"><option>12</option><option>18</option><option>24</option></select></label>
                 <button id="forecastSembrarBtn" class="button small secondary" type="button" title="Arma el BOM con lo que ya consumieron las OTs; no pisa las lineas capturadas a mano">Sembrar BOM</button>
                 <button id="forecastExportBtn" class="button small" type="button" title="Descargar captura y reporte en Excel (.xlsx)">Exportar</button>
+                <button id="forecastGuardarBtn" class="button small secondary" type="button" title="La captura se guarda sola; esto fuerza el envio si quedo algo pendiente">Guardar ahora</button>
               </div>
             </div>
             <output id="forecastEstado" class="report-row-count" aria-live="polite"></output>
@@ -561,7 +562,7 @@
             </div>
             <div class="table-wrap"><table id="forecastBomTabla" class="production-report-table"></table></div>
             <div class="report-toolbar forecast-report-toolbar">
-              <div><h2>Materiales y subensambles del forecast</h2><span id="forecastReporteMeta">Solo los NP capturados en este escenario; se calcula con su BOM, el inventario libre de Planta MM del Llano y las OTs abiertas</span></div>
+              <div><h2>Materiales y subensambles del forecast</h2><span id="forecastReporteMeta">Solo los NP capturados en este escenario; se calcula con su BOM y la existencia actual de Planta MM del Llano</span></div>
             </div>
             <div class="table-wrap"><table id="forecastReport" class="forecast-report-table"></table></div>
             <p id="forecastAvisos" class="calendar-form-hint" role="status"></p>

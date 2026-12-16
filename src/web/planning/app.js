@@ -1190,6 +1190,7 @@ function bindElements() {
     "forecastMesesSelect",
     "forecastSembrarBtn",
     "forecastExportBtn",
+    "forecastGuardarBtn",
     "forecastBomNp",
     "forecastBomComponente",
     "forecastBomCantidad",
@@ -1440,10 +1441,14 @@ function bindEvents() {
   // FORECAST DE MATERIALES (2026-12-15). La pestana lee Supabase al abrirse; los botones
   // de arriba escriben la cabecera y las celdas cambiadas, nunca la cuadricula entera.
   els.forecastSelect?.addEventListener("change", () => forecastElegir(els.forecastSelect.value));
-  els.forecastNuevoBtn?.addEventListener("click", () => {
+  els.forecastNuevoBtn?.addEventListener("click", async () => {
+    forecastCancelaAutosave();
+    if (forecastAutosavePromesa) await forecastAutosavePromesa;
+    if (Object.keys(forecastCache.cambios || {}).length) await forecastAutosave();
     forecastCache.id = "";
     forecastCache.cambios = {};
     forecastCache.quitados = {};
+    forecastCache.nuevos = {};
     forecastCache.lineas = [];
     forecastElegidoRecordar("");
     if (els.forecastNombreInput) {
@@ -1456,6 +1461,7 @@ function bindEvents() {
   els.forecastBorrarBtn?.addEventListener("click", forecastBorrar);
   els.forecastSembrarBtn?.addEventListener("click", forecastSembrarBom);
   els.forecastExportBtn?.addEventListener("click", forecastExportar);
+  els.forecastGuardarBtn?.addEventListener("click", forecastGuardarCaptura);
   els.forecastMesesSelect?.addEventListener("change", async () => {
     forecastCache.meses = forecastMesesDe({ meses: els.forecastMesesSelect.value });
     if (forecastCache.id) {
@@ -1485,7 +1491,9 @@ function bindEvents() {
     forecastCache.mesInicio = mesInicio;
     forecastCache.cambios = {};
     forecastCache.quitados = {};
+    forecastCache.nuevos = {};
     forecastBorradorGuardar();
+    forecastCancelaAutosave();
     if (forecastCache.id) {
       const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
       const elegido = forecastElegido();
@@ -11075,14 +11083,18 @@ var forecastCache = {
   // NP que se sacaron del escenario en pantalla y todavia no se guardaron: el
   // escritor los borra al guardar la captura (van como cantidad 0).
   quitados: {},
+  // NP agregados en esta sesion que todavia no tienen cantidad: sin esto la fila
+  // desapareceria en cuanto el autoguardado vaciara sus cambios.
+  nuevos: {},
   npActivo: "",
 };
 
 // La captura sin guardar vive en la memoria de la pagina: al refrescar se perdia
 // todo lo tecleado. Este borrador local (por forecast y por navegador) conserva
-// las celdas y los NP quitados hasta que se pulsa Guardar captura; recien ahi se
-// escriben en Supabase. La seleccion tambien se recuerda para volver al mismo
-// escenario despues (2026-12-15, pedido del usuario).
+// las celdas y los NP quitados mientras viajan a Supabase: el autoguardado los
+// escribe solo, pero si falla (sin sesion, red) el borrador los devuelve al
+// refrescar. La seleccion tambien se recuerda para volver al mismo escenario
+// (2026-12-15, pedido del usuario).
 const FORECAST_BORRADOR_KEY = "plan-forecast-borrador-v1";
 const FORECAST_ELEGIDO_KEY = "plan-forecast-elegido-v1";
 
@@ -11111,7 +11123,8 @@ function forecastBorradorGuardar() {
   const datos = forecastBorradorLeer();
   const cambios = Object.keys(forecastCache.cambios || {}).length;
   const quitados = Object.keys(forecastCache.quitados || {}).length;
-  if (!cambios && !quitados) {
+  const nuevos = Object.keys(forecastCache.nuevos || {}).length;
+  if (!cambios && !quitados && !nuevos) {
     if (datos[id]) {
       delete datos[id];
       forecastBorradorEscribir(datos);
@@ -11121,6 +11134,7 @@ function forecastBorradorGuardar() {
   datos[id] = {
     cambios: forecastCache.cambios,
     quitados: forecastCache.quitados,
+    nuevos: forecastCache.nuevos,
     actualizadoEn: new Date().toISOString(),
   };
   forecastBorradorEscribir(datos);
@@ -11136,6 +11150,7 @@ function forecastBorradorAplicar(id) {
   if (!borrador) return recuperado;
   const cambios = borrador.cambios && typeof borrador.cambios === "object" ? borrador.cambios : {};
   const quitados = borrador.quitados && typeof borrador.quitados === "object" ? borrador.quitados : {};
+  const nuevos = borrador.nuevos && typeof borrador.nuevos === "object" ? borrador.nuevos : {};
   Object.keys(cambios).forEach(function (llave) {
     const cambio = cambios[llave];
     if (!cambio || !cambio.np || !cambio.mes) return;
@@ -11146,6 +11161,10 @@ function forecastBorradorAplicar(id) {
     if (!np) return;
     forecastCache.quitados[String(np).toUpperCase()] = true;
     recuperado.nps += 1;
+  });
+  Object.keys(nuevos).forEach(function (np) {
+    if (!np) return;
+    forecastCache.nuevos[String(np).toUpperCase()] = true;
   });
   return recuperado;
 }
@@ -11173,6 +11192,116 @@ function forecastElegidoRecordado() {
   } catch (error) {
     return "";
   }
+}
+
+// AUTOGUARDADO (decision del usuario 2026-12-15): cada celda que se escribe se
+// manda sola a Supabase, sin pulsar Guardar captura. Se espera un poco para no
+// mandar una peticion por tecla; el boton sigue existiendo para forzar el envio.
+const FORECAST_AUTOSAVE_MS = 900;
+let forecastAutosaveTimer = 0;
+// Envio en vuelo: cambiar de forecast espera a que termine para no cruzar
+// escenarios (la respuesta del anterior llegaria con el id nuevo en pantalla).
+let forecastAutosavePromesa = null;
+
+function forecastAutosaveProgramar() {
+  if (forecastAutosaveTimer) clearTimeout(forecastAutosaveTimer);
+  forecastAutosaveTimer = setTimeout(function () {
+    forecastAutosaveTimer = 0;
+    forecastAutosave();
+  }, FORECAST_AUTOSAVE_MS);
+}
+
+function forecastCancelaAutosave() {
+  if (!forecastAutosaveTimer) return;
+  clearTimeout(forecastAutosaveTimer);
+  forecastAutosaveTimer = 0;
+}
+
+/** Deja `lineas` igual que Supabase despues de un envio, sin releer todo. */
+function forecastAplicarGuardado(id, enviadas) {
+  if (String(forecastCache.id || "") !== String(id || "")) return;
+  enviadas.forEach(function (cambio) {
+    const np = String(cambio.np).toUpperCase();
+    const mes = String(cambio.mes);
+    const indice = forecastCache.lineas.findIndex(function (linea) {
+      return String(linea.np).toUpperCase() === np && forecastClaveMes(linea.mes) === mes;
+    });
+    const cantidad = Number(cambio.cantidad) || 0;
+    if (cantidad > 0) {
+      const fila = { np: cambio.np, mes: mes + "-01", cantidad: cantidad };
+      if (indice >= 0) forecastCache.lineas[indice] = fila;
+      else forecastCache.lineas.push(fila);
+    } else if (indice >= 0) {
+      forecastCache.lineas.splice(indice, 1);
+    }
+  });
+}
+
+/** Manda a Supabase las celdas pendientes de ESTE forecast. */
+async function forecastAutosave() {
+  const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  const id = String(forecastCache.id || "");
+  if (!writer || !id) return true;
+  if (forecastAutosavePromesa) {
+    forecastAutosaveProgramar();
+    return false;
+  }
+  const claves = Object.keys(forecastCache.cambios || {});
+  if (!claves.length) return true;
+  const enviadas = new Map();
+  const cambios = claves.map(function (clave) {
+    const cambio = forecastCache.cambios[clave];
+    enviadas.set(clave, cambio);
+    return { np: cambio.np, mes: cambio.mes, cantidad: cambio.cantidad };
+  });
+  forecastMensaje("Guardando en Supabase...");
+  let informe = null;
+  try {
+    const promesa = writer.guardarLineasForecast(id, cambios);
+    // La promesa guardada no rechaza: quien espere un cambio de escenario no
+    // puede caer en un error no capturado por un envio fallido.
+    forecastAutosavePromesa = promesa.catch(function () { return null; });
+    informe = await promesa;
+  } catch (error) {
+    informe = { ok: false, motivo: (error && error.message) || "sin detalle" };
+  } finally {
+    forecastAutosavePromesa = null;
+  }
+  if (!informe || !informe.ok) {
+    forecastMensaje(
+      "No se pudo guardar: " + ((informe && informe.motivo) || "sin detalle") + ". Lo capturado sigue en este navegador; se reintenta al escribir.",
+      "error"
+    );
+    return false;
+  }
+  // Solo se descarta lo que viajo tal cual: lo tecleado durante el envio se queda
+  // y se manda en la siguiente pasada. La celda pierde la marca de "sin guardar"
+  // en el sitio, sin repintar la cuadricula (repintarla sacaria el cursor).
+  enviadas.forEach(function (cambio, clave) {
+    if (forecastCache.cambios[clave] !== cambio) return;
+    delete forecastCache.cambios[clave];
+    const np = String(cambio.np).toUpperCase();
+    const mes = String(cambio.mes);
+    document.querySelectorAll("#forecastCaptura input.forecast-cell").forEach(function (input) {
+      if (String(input.getAttribute("data-np") || "").toUpperCase() === np
+        && input.getAttribute("data-mes") === mes) {
+        input.classList.remove("forecast-dirty");
+      }
+    });
+  });
+  forecastAplicarGuardado(id, enviadas);
+  forecastBorradorGuardar();
+  const pendientes = Object.keys(forecastCache.cambios || {}).length;
+  const hora = new Date().toTimeString().slice(0, 5);
+  forecastMensaje(
+    "Guardado en Supabase a las " + hora
+      + (pendientes ? " · quedan " + pendientes + " celda(s) por enviar" : ""),
+    "ok"
+  );
+  // El reporte se recalcula con lo guardado; la captura no se toca.
+  renderForecastReporte();
+  if (pendientes) forecastAutosaveProgramar();
+  return true;
 }
 
 function forecastModulo() {
@@ -11279,6 +11408,7 @@ function forecastNpsDeCaptura() {
     const cambio = forecastCache.cambios[clave];
     if (cambio && cambio.np) agregar(cambio.np);
   });
+  Object.keys(forecastCache.nuevos || {}).forEach(function (np) { agregar(np); });
   // El BOM NO crea filas: si se tomara de las filas del BOM, sembrar el BOM
   // llenaria la cuadricula con todos los NP que tienen historia de OTs.
   return orden.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
@@ -11331,10 +11461,10 @@ function forecastFiltrarEnsambles(lista, filtro) {
 }
 
 /**
- * Saca un NP del escenario. No toca el BOM (es compartido) ni escribe en la base:
- * deja en cero los meses que tenian cantidad guardada, marca el NP como quitado
- * para que desaparezca de la captura y del reporte, y el borrado real ocurre al
- * pulsar Guardar captura.
+ * Saca un NP del escenario. No toca el BOM (es compartido): deja en cero los
+ * meses que tenian cantidad guardada y marca el NP como quitado para que
+ * desaparezca de la captura y del reporte; el borrado real lo manda el
+ * autoguardado (o el boton Guardar ahora si falta).
  */
 function forecastQuitarNp(np) {
   const core = forecastModulo();
@@ -11354,11 +11484,13 @@ function forecastQuitarNp(np) {
     forecastCache.cambios[codigo + "|" + mes] = { np: codigo, mes: mes, cantidad: 0 };
   }
   forecastCache.quitados[codigo] = true;
+  delete forecastCache.nuevos[codigo];
   if (forecastCache.npActivo === codigo) forecastCache.npActivo = "";
   renderForecastPanel();
   forecastBorradorGuardar();
+  forecastAutosaveProgramar();
   showToast(forecastCache.id
-    ? "NP " + codigo + " quitado del escenario: pulsa Guardar captura para borrarlo en Supabase"
+    ? "NP " + codigo + " quitado del escenario; se borra solo al enviar"
     : "NP " + codigo + " quitado del escenario", 9000);
 }
 
@@ -11385,22 +11517,12 @@ function forecastAgregarNp(np) {
     });
   }
   forecastCache.npActivo = codigo;
-  // Un NP con lineas YA guardadas vuelve con sus cantidades: no se inventa un
-  // cero en el primer mes, porque ese cero borraria lo que estaba capturado.
-  const teniaLineas = forecastCache.lineas.some(function (linea) {
-    return linea && String(linea.np).toUpperCase() === codigo && Number(linea.cantidad) > 0;
-  });
-  if (!teniaLineas) {
-    // El primer mes arranca en cero para que la fila exista desde ya; la cantidad
-    // se escribe en la celda.
-    forecastCache.cambios[codigo + "|" + forecastClaveMes(forecastCache.mesInicio)] = {
-      np: codigo,
-      mes: forecastClaveMes(forecastCache.mesInicio),
-      cantidad: 0,
-    };
-  }
+  // La fila vive en `nuevos` hasta que tenga cantidad: si dependiera de un cero
+  // en `cambios`, el autoguardado la haria desaparecer al vaciar los cambios.
+  forecastCache.nuevos[codigo] = true;
   renderForecastPanel();
   forecastBorradorGuardar();
+  forecastAutosaveProgramar();
   return true;
 }
 
@@ -11455,6 +11577,7 @@ async function cargarForecast(forzar) {
     forecastCache.avisos = [];
     forecastCache.cambios = {};
     forecastCache.quitados = {};
+    forecastCache.nuevos = {};
     forecastCache.cargado = true;
 
     // Si el elegido desaparecio (lo borro otra persona), se cae al primero.
@@ -11479,7 +11602,10 @@ async function cargarForecast(forzar) {
         const partes = [];
         if (recuperado.celdas) partes.push(recuperado.celdas + " celda(s)");
         if (recuperado.nps) partes.push(recuperado.nps + " NP quitado(s)");
-        forecastMensaje("Se recuperaron " + partes.join(" y ") + " sin guardar de este forecast. Pulsa Guardar captura para enviarlos.", "ok");
+        forecastMensaje("Se recuperaron " + partes.join(" y ") + " sin guardar de este forecast; se envian solas a Supabase en un momento.", "ok");
+        // Lo recuperado esta pendiente: el autoguardado lo escribe solo. El
+        // borrador se descarta cuando el envio termine bien.
+        forecastAutosaveProgramar();
       } else {
         forecastMensaje("");
       }
@@ -11581,6 +11707,22 @@ function renderForecastAvisos() {
   salida.textContent = lineas.join("\n");
 }
 
+function forecastActualizarTotales() {
+  const tabla = document.getElementById("forecastCaptura");
+  if (!tabla) return;
+  tabla.querySelectorAll("tbody tr").forEach(function (fila) {
+    const celdas = fila.querySelectorAll("input.forecast-cell");
+    if (!celdas.length) return;
+    let total = 0;
+    celdas.forEach(function (celda) {
+      const valor = Number(celda.value);
+      if (Number.isFinite(valor) && valor > 0) total += valor;
+    });
+    const celdaTotal = fila.querySelector(".forecast-total");
+    if (celdaTotal) celdaTotal.textContent = formatMaterialQuantity(total);
+  });
+}
+
 function renderForecastCaptura() {
   // La lista de NP se cuelga del body (para que el scroll de la tabla no la
   // recorte); si la tabla se repinta, la anterior se retira.
@@ -11652,16 +11794,25 @@ function renderForecastCaptura() {
     if (!np || !mes) return false;
     const cantidad = Number(input.value);
     forecastCache.cambios[np + "|" + mes] = { np: np, mes: mes, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0 };
+    // Con una cantidad la fila ya se sostiene sola: deja de ser un "NP nuevo vacio".
+    if (Number.isFinite(cantidad) && cantidad > 0) delete forecastCache.nuevos[np];
     input.classList.toggle("forecast-dirty", true);
     // Se guarda mientras se teclea: si refrescan sin salir de la celda, `change`
     // nunca dispara y la cantidad se perderia.
     forecastBorradorGuardar();
+    forecastAutosaveProgramar();
     return true;
   };
   tabla.querySelectorAll("input.forecast-cell").forEach(function (input) {
-    input.addEventListener("input", function () { anotarCelda(input); });
+    input.addEventListener("input", function () {
+      if (anotarCelda(input)) forecastActualizarTotales();
+    });
     input.addEventListener("change", function () {
-      if (anotarCelda(input)) renderForecastPanel();
+      // Sin repintar la cuadricula: el total de la fila y el reporte se
+      // actualizan en el sitio y el cursor se queda donde estaba.
+      if (!anotarCelda(input)) return;
+      forecastActualizarTotales();
+      renderForecastReporte();
     });
   });
   tabla.querySelectorAll(".forecast-np-quitar").forEach(function (boton) {
@@ -11922,9 +12073,15 @@ function renderForecastReporte() {
 
 /** Elige un forecast del selector y relee sus lineas. */
 async function forecastElegir(id) {
+  forecastCancelaAutosave();
+  // Cambiar de escenario no puede dejar celdas del anterior a medio camino: se
+  // espera el envio en vuelo y, si quedan celdas, se mandan antes de cambiar.
+  if (forecastAutosavePromesa) await forecastAutosavePromesa;
+  if (Object.keys(forecastCache.cambios || {}).length) await forecastAutosave();
   forecastCache.id = String(id || "");
   forecastCache.cambios = {};
   forecastCache.quitados = {};
+  forecastCache.nuevos = {};
   forecastCache.npActivo = "";
   forecastElegidoRecordar(forecastCache.id);
   const elegido = forecastElegido();
@@ -12006,6 +12163,7 @@ async function forecastBorrar() {
   if (!writer) return showToast("Este build no trae el escritor de Supabase");
   const informe = await writer.borrarForecast(forecastCache.id);
   if (!informe.ok) return showToast("No se pudo borrar: " + (informe.motivo || "sin detalle"), 9000);
+  forecastCancelaAutosave();
   forecastBorradorDescartar(forecastCache.id);
   forecastElegidoRecordar("");
   forecastCache.id = "";
@@ -12018,17 +12176,16 @@ async function forecastGuardarCaptura() {
   if (!forecastCache.id) return showToast("Crea el forecast antes de capturar cantidades");
   const writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
   if (!writer) return showToast("Este build no trae el escritor de Supabase");
-  const claves = Object.keys(forecastCache.cambios);
-  if (!claves.length) return showToast("No hay celdas que guardar");
-  const cambios = claves.map(function (clave) { return forecastCache.cambios[clave]; });
-  const informe = await writer.guardarLineasForecast(forecastCache.id, cambios);
-  if (!informe.ok) return showToast("No se guardo la captura: " + (informe.motivo || "sin detalle"), 9000);
-  // Ya esta en Supabase: el borrador local sobra (si quedara, el proximo refresco
-  // volveria a mostrar celdas "sin guardar" que ya se enviaron).
-  forecastBorradorDescartar(forecastCache.id);
-  forecastCache.cargado = false;
-  await cargarForecast(true);
-  showToast("Captura guardada: " + claves.length + " celda(s)");
+  // El autoguardado ya escribe solo; este boton fuerza el envio inmediato de lo
+  // que quede pendiente (por ejemplo, si se perdio la sesion al teclear).
+  forecastCancelaAutosave();
+  const pendientes = Object.keys(forecastCache.cambios || {}).length;
+  if (!pendientes) return showToast("Todo esta guardado en Supabase");
+  if (forecastAutosavePromesa) return showToast("Guardando...");
+  const ok = await forecastAutosave();
+  showToast(ok
+    ? "Captura guardada: " + pendientes + " celda(s)"
+    : "No se pudo guardar: lo capturado sigue en este navegador", ok ? 2200 : 9000);
 }
 
 /** Siembra el BOM desde el historico de OTs. Nunca pisa lo que ya es manual. */

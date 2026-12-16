@@ -20,14 +20,16 @@
 //      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
 //   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
 //      primero (FIFO). Lo ya ensamblado no cuenta: solo `cantidad - ensamblada`.
-//   4. Libre(X) = max(0, disponible(X) - material pendiente de las OTs abiertas
-//      que consumen X). El inventario libre se consume FIFO mes a mes.
+//   4. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
+//      que cubre la demanda, FIFO mes a mes (decision del usuario 2026-12-15: el
+//      reporte se lee contra la existencia, no contra el libre neto de OTs).
+//      `libre` (disponible - pendiente de OTs abiertas) se conserva como dato.
 //   5. La explosion es multinivel y netea en CADA nivel: un subensamble primero
-//      usa su inventario y sus OTs, y solo lo que hay que producir se abre a sus
-//      componentes. El inventario del NP terminado tambien netea.
+//      usa su existencia actual y sus OTs, y solo lo que hay que producir se abre
+//      a sus componentes. El inventario del NP terminado tambien netea.
 //   6. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
 //   7. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
-//      libre). Una necesidad de marzo que no se cubre sigue faltando en abril.
+//      existencia). Una necesidad de marzo que no se cubre sigue faltando en abril.
 //
 // Mismo patron de modulo que planner-core.js: `window.ForecastCore` en la
 // pagina y `module.exports` en las pruebas.
@@ -371,15 +373,17 @@
         restanteOts -= cubre;
         nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
       }
-      // 3. Inventario libre, FIFO mes a mes.
+      // 3. Existencia actual, FIFO mes a mes. El reporte cubre la demanda con el
+      // inventario disponible; `libre` (disponible menos lo pendiente de OTs
+      // abiertas) queda como dato de referencia, no como cobertura.
       const disponible = inventario.get(nodo.np) || 0;
       const consumo = consumoPendiente.get(nodo.np) || 0;
       nodo.disponible = disponible;
       nodo.libre = Math.max(0, disponible - consumo);
-      let restanteLibre = nodo.libre;
+      let restanteExistencia = nodo.disponible;
       for (let m = 1; m <= totalMeses; m++) {
-        const cubre = Math.min(restanteLibre, nodo.demandaNeta[m]);
-        restanteLibre -= cubre;
+        const cubre = Math.min(restanteExistencia, nodo.demandaNeta[m]);
+        restanteExistencia -= cubre;
         nodo.aProducir[m] = Math.max(0, nodo.demandaNeta[m] - cubre);
       }
       // 4. Explosion multinivel: solo lo que hay que producir se abre.
@@ -430,7 +434,7 @@
       let primerMesFaltante = 0;
       for (let m = 1; m <= totalMeses; m++) {
         acumuladoNecesidad += nodo.demandaNeta[m];
-        const falta = Math.max(0, acumuladoNecesidad - nodo.libre);
+        const falta = Math.max(0, acumuladoNecesidad - nodo.disponible);
         necesidad.push(nodo.demandaNeta[m]);
         faltante.push(falta);
         if (!primerMesFaltante && falta > 0) primerMesFaltante = m;
@@ -641,7 +645,7 @@
   /** Hoja "Materiales": una fila por articulo, dos columnas por mes. */
   function hojaMateriales(reporte) {
     const horizonte = (reporte && reporte.horizonte) || [];
-    const headers = ["Material", "Descripcion", "Unidad", "Tipo", "Libre", "Primer mes con faltante"];
+    const headers = ["Material", "Descripcion", "Unidad", "Tipo", "Existencia actual", "Primer mes con faltante"];
     for (let i = 0; i < horizonte.length; i++) {
       headers.push("Nec. " + horizonte[i].etiqueta);
       headers.push("Falta " + horizonte[i].etiqueta);
@@ -657,7 +661,7 @@
         fila.descripcion || "",
         fila.unidad || "",
         fila.tipo || "",
-        numero(fila.libre),
+        numero(fila.disponible != null ? fila.disponible : fila.libre),
         fila.primerMesFaltante ? horizonte[fila.primerMesFaltante - 1].etiqueta : "",
       ];
       for (let m = 0; m < horizonte.length; m++) {
