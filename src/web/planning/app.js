@@ -11283,10 +11283,16 @@ async function forecastAutosave() {
     const np = String(cambio.np).toUpperCase();
     const mes = String(cambio.mes);
     document.querySelectorAll("#forecastCaptura input.forecast-cell").forEach(function (input) {
-      if (String(input.getAttribute("data-np") || "").toUpperCase() === np
-        && input.getAttribute("data-mes") === mes) {
-        input.classList.remove("forecast-dirty");
-      }
+      if (String(input.getAttribute("data-np") || "").toUpperCase() !== np
+        || input.getAttribute("data-mes") !== mes) return;
+      input.classList.remove("forecast-dirty");
+      // La cuadricula no se repinta tras un autoguardado: si el NP se agrego
+      // en esta sesion, la celda se pinto sin valor (no estaba en lineas aun)
+      // y el envio no la actualiza. Poner el valor desde `cambio` deja la
+      // pantalla igual que Supabase sin mover el cursor.
+      const val = Number(cambio.cantidad) || 0;
+      if (val > 0) input.value = String(val);
+      else if (input.value !== "") input.value = "";
     });
   });
   forecastAplicarGuardado(id, enviadas);
