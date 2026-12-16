@@ -2014,14 +2014,23 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     const byOperator = new Map();
     // Operadores marcados como multitarea en operatorProfiles no generan conflicto
     // de solapamiento: pueden atender varias operaciones simultaneas.
+    // Un operador asignado a mas de un CT en la matriz se asume multitarea:
+    // puede atender varias operaciones simultaneas sin generar conflicto.
     const multitaskOperators = new Set();
-    const perfiles = capacityState?.operatorProfiles || {};
-    Object.keys(perfiles).forEach(function (clave) {
-      const perfil = perfiles[clave];
-      if (perfil && (perfil.category === "MULTITAREA" || perfil.multitask)) {
-        multitaskOperators.add(normalizeKey(clave));
-      }
-    });
+    const matrix = capacityState?.matrix || {};
+    if (typeof matrix === "object") {
+      const conteo = new Map();
+      Object.keys(matrix).forEach(function (ct) {
+        const ops = matrix[ct];
+        if (!Array.isArray(ops)) return;
+        ops.forEach(function (op) {
+          conteo.set(op, (conteo.get(op) || 0) + 1);
+        });
+      });
+      conteo.forEach(function (cantidad, operador) {
+        if (cantidad > 1) multitaskOperators.add(normalizeKey(operador));
+      });
+    }
     for (const op of operations) {
       const operator = String(op.operador || "").trim();
       const key = normalizeKey(operator);
