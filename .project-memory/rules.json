@@ -3476,6 +3476,18 @@
         "tests/forecast-core.test.mjs"
       ],
       "updated_at": "2026-12-15"
+    },
+    {
+      "rule_id": "RULE-BAL-026",
+      "name": "Operador multitarea si esta en >1 CT de la matriz: excluido de deteccion de solapamiento",
+      "status": "implementada",
+      "domain": "Planificacion",
+      "rule": "Un operador asignado a mas de un CT en state.matrix se considera multitarea y se excluye de la deteccion OPERATOR_OVERLAP en operatorOverlapConflicts (planner-core.js). La logia cuenta en cuantos CTs aparece cada operador; si aparece en mas de uno, no genera conflicto. Esto evita hardcodear nombres de operador. Decidido 2026-12-15 tras bug del usuario: operador COMPONENTES/PERF. HERMETICIDAD en dos OTs simultaneas (4517 y 4555) abortaba la generacion. Fuente: src/web/planning/planner-core.js (variable multitaskOperators dentro de operatorOverlapConflicts).",
+      "source": "bug del usuario 2026-12-15, decision conjunta; src/web/planning/planner-core.js (operatorOverlapConflicts)",
+      "applies_to": [
+        "src/web/planning/planner-core.js"
+      ],
+      "updated_at": "2026-12-15"
     }
   ]
 }
