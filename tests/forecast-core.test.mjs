@@ -156,17 +156,19 @@ test("las OVs no crean filas por su cuenta: solo refuerzan un NP capturado en el
   assert.equal(sinForecast.filas.length, 0, "sin captura el reporte queda vacio y no duplica la pestana Faltantes");
 });
 
-test("las OTs abiertas del NP cubren primero los meses mas proximos", () => {
+test("las OTs abiertas de un subensamble intermedio netean su demanda heredada", () => {
+  // El NP capturado directamente NO netea contra OTs (decision 2026-12-15).
+  // Pero el subensamble intermedio (SUB) si netea su demanda heredada.
   const rep = reporte({
     forecast: {
       mesInicio: "2027-01-01", meses: 3,
       lineas: [1, 2, 3].map((m) => ({ np: "NP1", mes: "2027-0" + m + "-01", cantidad: 10 })),
     },
-    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
-    items: [ART("NP1", "Assembly"), ART("MAT")],
-    ordenes: [{ ot: "100", item: "NP1", quantity: 20, builtQuantity: 5, cerrada: false }],
+    bom: [{ np: "NP1", componente: "SUB", cantidad: 1 }, { np: "SUB", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("SUB", "Assembly"), ART("MAT")],
+    ordenes: [{ ot: "100", item: "SUB", quantity: 20, builtQuantity: 5, cerrada: false }],
   });
-  cercaLista(fila(rep, "MAT").necesidad, [0, 5, 10], "OT de 15 cubre enero y parte de febrero");
+  cercaLista(fila(rep, "MAT").necesidad, [0, 5, 10], "OT del subensamble descuenta su demanda");
 });
 
 test("una OT cerrada no cubre demanda, y sus materiales pendientes no consumen inventario", () => {

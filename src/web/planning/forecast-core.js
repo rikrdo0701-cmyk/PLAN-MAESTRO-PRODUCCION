@@ -18,8 +18,9 @@
 //      forecast: si el forecast ya la cubre, la OV no agrega demanda.
 //   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
 //      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
-//   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
-//      primero (FIFO). Lo ya ensamblado no cuenta: solo `cantidad - ensamblada`.
+//   3. Las OTs abiertas NO descuentan la demanda de los NP capturados directamente
+//      (decision del usuario 2026-12-15: el forecast es un escenario hipotetico).
+//      Solo los subensambles intermedios heredan y netean contra OTs abiertas.
 //   4. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
 //      que cubre la demanda, FIFO mes a mes (decision del usuario 2026-12-15: el
 //      reporte se lee contra la existencia, no contra el libre neto de OTs).
@@ -378,12 +379,19 @@
           nodo.fuentes[m].set(nodo.np, (nodo.fuentes[m].get(nodo.np) || 0) + propia);
         }
       }
-      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos.
-      let restanteOts = otsProducen.get(nodo.np) || 0;
-      for (let m = 1; m <= totalMeses; m++) {
-        const cubre = Math.min(restanteOts, nodo.demanda[m]);
-        restanteOts -= cubre;
-        nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos, PERO solo
+      // para los NP que NO se capturaron directamente en el forecast. Un NP
+      // capturado en el forecast es un escenario hipotetico: su demanda no se
+      // netea contra la produccion real (decision del usuario 2026-12-15).
+      if (npsDelForecast.has(nodo.np)) {
+        for (let m = 1; m <= totalMeses; m++) nodo.demandaNeta[m] = nodo.demanda[m];
+      } else {
+        let restanteOts = otsProducen.get(nodo.np) || 0;
+        for (let m = 1; m <= totalMeses; m++) {
+          const cubre = Math.min(restanteOts, nodo.demanda[m]);
+          restanteOts -= cubre;
+          nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+        }
       }
       // 3. Existencia actual, FIFO mes a mes. El reporte cubre la demanda con el
       // inventario disponible; `libre` (disponible menos lo pendiente de OTs
