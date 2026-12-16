@@ -270,6 +270,7 @@
           aProducir: new Array(totalMeses + 1).fill(0),
           fuentes: [],
           unidad: "",
+          disponible: 0,
           libre: 0,
         };
         for (let m = 0; m <= totalMeses; m++) nodo.fuentes.push(new Map());
@@ -373,6 +374,7 @@
       // 3. Inventario libre, FIFO mes a mes.
       const disponible = inventario.get(nodo.np) || 0;
       const consumo = consumoPendiente.get(nodo.np) || 0;
+      nodo.disponible = disponible;
       nodo.libre = Math.max(0, disponible - consumo);
       let restanteLibre = nodo.libre;
       for (let m = 1; m <= totalMeses; m++) {
@@ -453,6 +455,7 @@
         unidad: nodo.unidad,
         tipo: tipo,
         libre: nodo.libre,
+        disponible: nodo.disponible || 0,
         necesidad: necesidad,
         faltante: faltante,
         primerMesFaltante: primerMesFaltante,
@@ -747,8 +750,50 @@
   }
 
   /** Las tres hojas, en el orden en que se leen. */
+  /**
+   * La hoja que replica la tabla de la pagina: meses en filas, un material por
+   * columna, con su existencia actual y lo que hay que pedir. Se omiten los
+   * meses sin demanda, igual que en pantalla (si no, el Excel se llena de ceros).
+   */
+  function hojaReporte(reporte) {
+    const horizonte = (reporte && reporte.horizonte) || [];
+    const filas = (reporte && reporte.filas) || [];
+    const meses = [];
+    for (let m = 0; m < horizonte.length; m++) {
+      for (let f = 0; f < filas.length; f++) {
+        if (numero(filas[f].necesidad && filas[f].necesidad[m]) > 0) { meses.push(m); break; }
+      }
+    }
+    const headers = ["Mes"];
+    for (let f = 0; f < filas.length; f++) headers.push(filas[f].material);
+    const rows = [];
+    const porMaterial = function (valor) {
+      const renglon = [""];
+      for (let f = 0; f < filas.length; f++) renglon.push(valor(filas[f]));
+      return renglon;
+    };
+    const conEtiqueta = function (etiqueta, valor) {
+      const renglon = porMaterial(valor);
+      renglon[0] = etiqueta;
+      return renglon;
+    };
+    rows.push(conEtiqueta("Descripcion", function (fila) { return fila.descripcion || ""; }));
+    rows.push(conEtiqueta("Tipo", function (fila) { return fila.tipo || ""; }));
+    rows.push(conEtiqueta("Existencia actual", function (fila) {
+      return numero(fila.disponible != null ? fila.disponible : fila.libre);
+    }));
+    for (let i = 0; i < meses.length; i++) {
+      const m = meses[i];
+      rows.push(conEtiqueta(horizonte[m].etiqueta, function (fila) {
+        return numero(fila.necesidad && fila.necesidad[m]);
+      }));
+    }
+    rows.push(conEtiqueta("Por pedir", function (fila) { return numero(fila.faltanteTotal); }));
+    return { nombre: "Reporte", headers: headers, rows: rows };
+  }
+
   function hojasDelReporte(reporte, lineas) {
-    return [hojaMateriales(reporte), hojaPorNp(reporte), hojaCaptura(reporte, lineas)];
+    return [hojaReporte(reporte), hojaMateriales(reporte), hojaPorNp(reporte), hojaCaptura(reporte, lineas)];
   }
 
   return {
@@ -756,6 +801,7 @@
     construirHorizonte: construirHorizonte,
     normalizarMesInicio: normalizarMesInicio,
     claveDeFecha: claveDeFecha,
+    hojaReporte: hojaReporte,
     hojaMateriales: hojaMateriales,
     hojaPorNp: hojaPorNp,
     hojaCaptura: hojaCaptura,

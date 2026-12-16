@@ -11743,17 +11743,18 @@ function renderForecastReporte() {
     return;
   }
 
-  // Encabezado: una columna por material, con codigo, descripcion, unidad y tipo.
+  // Encabezado centrado: una columna por material con su NP, descripcion y tipo.
+  // La unidad queda en el tooltip para no cargar la cabecera; el aviso de BOM
+  // vacio se ve como marca "sin BOM".
   let cabecera = '<th class="forecast-reporte-mes">Mes</th>';
   for (let f = 0; f < materiales.length; f++) {
     const fila = materiales[f];
     const tipo = String(fila.tipo || "");
     cabecera += '<th class="forecast-reporte-material" title="'
-      + escapeHtml((fila.descripcion || "") + (fila.aviso ? " · " + fila.aviso : "")) + '">'
+      + escapeHtml([fila.descripcion || "", fila.unidad ? "Unidad: " + fila.unidad : "", fila.aviso || ""].filter(Boolean).join(" · ")) + '">'
       + '<span class="forecast-reporte-codigo">' + escapeHtml(fila.material) + "</span>"
       + '<span class="forecast-reporte-desc">' + escapeHtml(fila.descripcion || "") + "</span>"
-      + '<span class="forecast-reporte-unidad">' + escapeHtml(fila.unidad || "")
-      + (fila.unidad ? " · " : "") + escapeHtml(tipo)
+      + '<span class="forecast-reporte-unidad">' + escapeHtml(tipo)
       + (tipo === "Sin BOM" ? ' <span class="forecast-reporte-alerta">sin BOM</span>' : "")
       + "</span></th>";
   }
@@ -11766,11 +11767,11 @@ function renderForecastReporte() {
     return "<tr>" + celdas + "</tr>";
   }
 
-  let cuerpo = filaDe("Libre", materiales.map(function (fila) {
-    return formatMaterialQuantity(fila.libre);
-  }), "forecast-reporte-suave");
-  cuerpo += filaDe("Primer faltante", materiales.map(function (fila) {
-    return fila.primerMesFaltante ? escapeHtml(horizonte[fila.primerMesFaltante - 1].etiqueta) : "—";
+  // Existencia actual = lo disponible en inventario de Planta MM del Llano, sin
+  // descontar OTs: es el dato que el usuario compara contra lo que va a pedir.
+  let cuerpo = filaDe("Existencia actual", materiales.map(function (fila) {
+    const existencia = fila.disponible != null ? fila.disponible : fila.libre;
+    return formatMaterialQuantity(existencia);
   }), "forecast-reporte-suave");
 
   for (let i = 0; i < meses.length; i++) {
@@ -11934,12 +11935,16 @@ async function forecastExportar() {
   const reporte = forecastReporteCalculado();
   if (!reporte) return showToast("Elige un forecast con horizonte para exportar");
   const lineas = forecastLineasEnMemoria();
-  const hojas = core.hojasDelReporte(reporte, lineas);
+  // El motor nombra las hojas con `nombre`; el constructor XLSX lee `name`. Sin
+  // este mapeo el archivo salia con "Hoja1, Hoja2..." y no con Reporte/Materiales.
+  const hojas = core.hojasDelReporte(reporte, lineas).map(function (hoja) {
+    return { name: hoja.nombre, headers: hoja.headers, rows: hoja.rows };
+  });
   const marca = String((forecastElegido() && forecastElegido().nombre) || "forecast")
     .replace(/[^\w\-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "forecast";
   const bytes = buildMultiSheetXlsxBytes(hojas);
   downloadBlob(bytes, "forecast-" + marca + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  showToast("Exportado: " + reporte.filas.length + " material(es) en 3 hojas");
+  showToast("Exportado: " + reporte.filas.length + " material(es) en " + hojas.length + " hojas");
 }
 
 function toolChangeReportData(op) {

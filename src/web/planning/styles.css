@@ -2479,7 +2479,7 @@ tr:last-child td { border-bottom: 0; }
    columna (Mes) se queda fija al hacer scroll horizontal. */
 .forecast-report-table { border-collapse: collapse; font-size: 11px; }
 .forecast-report-table th, .forecast-report-table td { border-bottom: 1px solid var(--line); padding: 4px 7px; text-align: right; white-space: nowrap; }
-.forecast-report-table thead th { background: var(--surface-subtle); vertical-align: bottom; }
+.forecast-report-table thead th { background: var(--surface-subtle); vertical-align: bottom; text-align: center; }
 .forecast-report-table th.forecast-reporte-material { min-width: 96px; max-width: 150px; }
 .forecast-report-table .forecast-reporte-codigo { display: block; font-weight: 700; }
 .forecast-report-table .forecast-reporte-desc { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 9px; font-weight: 500; }

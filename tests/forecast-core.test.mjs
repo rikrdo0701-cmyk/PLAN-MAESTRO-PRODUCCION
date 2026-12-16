@@ -399,9 +399,33 @@ test("hoja Captura: la cuadricula del forecast, con 0 donde no se capturo", () =
   assert.equal(sinCaptura.rows.length, 0, "sin captura no se inventan filas");
 });
 
-test("hojasDelReporte devuelve las tres, en orden, y con el mismo horizonte", () => {
+test("hojaReporte replica la matriz de la pagina: meses en filas y existencia actual", () => {
+  const hoja = plano(core.hojaReporte(reporteDeHojas));
+  assert.equal(hoja.headers[0], "Mes");
+  assert.equal(hoja.rows[0][0], "Descripcion");
+  assert.equal(hoja.rows[1][0], "Tipo");
+  assert.equal(hoja.rows[2][0], "Existencia actual");
+  // La existencia es la del inventario disponible, no el libre neto de OTs.
+  const rep = reporte({
+    forecast: { mesInicio: "2027-01-01", meses: 1, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 10 }] },
+    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
+    items: [ART("NP1", "Assembly"), ART("MAT")],
+    ordenes: [{ ot: "55", item: "NP2", quantity: 10, builtQuantity: 0, cerrada: false }],
+    inventario: [{ item: "MAT", location: PLASTA, available: 5 }],
+    materiales: [{ ot: "55", component: "MAT", pending: 3 }],
+  });
+  const filaMat = fila(rep, "MAT");
+  cerca(filaMat.disponible, 5, "existencia actual es el disponible del inventario");
+  cerca(filaMat.libre, 2, "el libre sigue siendo el disponible menos OTs abiertas");
+  const reporteHoja = plano(core.hojaReporte(rep));
+  assert.equal(reporteHoja.rows[2][reporteHoja.headers.indexOf("MAT")], 5);
+  const ultima = reporteHoja.rows[reporteHoja.rows.length - 1];
+  assert.equal(ultima[0], "Por pedir");
+});
+
+test("hojasDelReporte devuelve la del reporte visible y las tres de siempre, en orden", () => {
   const hojas = plano(core.hojasDelReporte(reporteDeHojas, [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }]));
-  assert.deepEqual(hojas.map((h) => h.nombre), ["Materiales", "Por NP", "Captura"]);
+  assert.deepEqual(hojas.map((h) => h.nombre), ["Reporte", "Materiales", "Por NP", "Captura"]);
   for (const hoja of hojas) {
     assert.ok(Array.isArray(hoja.headers) && hoja.headers.length > 0, hoja.nombre + " sin encabezados");
     assert.ok(Array.isArray(hoja.rows), hoja.nombre + " sin filas");

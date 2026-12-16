@@ -185,15 +185,26 @@ test("el reporte es una matriz: meses en filas y un material por columna", () =>
   assert.match(app, /let cabecera = '<th class="forecast-reporte-mes">Mes<\/th>';/);
   assert.match(app, /'<span class="forecast-reporte-codigo">' \+ escapeHtml\(fila\.material\)/);
   assert.match(app, /forecast-reporte-total/);
-  assert.match(app, /fila\.primerMesFaltante/);
   assert.match(app, /fila\.faltanteTotal/);
   assert.match(app, /Number\(materiales\[f\]\.necesidad\[m\]\) > 0/);
   assert.doesNotMatch(app, /cabecera2\.push\("Falta"\)/);
   assert.doesNotMatch(app, /<th colspan="2">/);
+  // Pedido del usuario 2026-12-15: se quita "Primer faltante" y "Libre" pasa a ser
+  // la existencia actual del inventario (available), no el libre neto de OTs.
+  assert.doesNotMatch(app, /"Primer faltante"/);
+  assert.doesNotMatch(app, /fila\.primerMesFaltante/);
+  assert.match(app, /filaDe\("Existencia actual"/);
+  assert.match(app, /fila\.disponible != null \? fila\.disponible : fila\.libre/);
+  // El encabezado de cada material (NP, descripcion y tipo) va centrado.
+  assert.match(estilos, /\.forecast-report-table thead th \{[^}]*text-align: center/);
 });
 
-test("el Excel sale de las tres hojas del motor", () => {
+test("el Excel sale de las hojas del motor, incluida la del reporte visible", () => {
   assert.match(app, /core\.hojasDelReporte\(reporte, lineas\)/);
+  assert.match(app, /hojas\.length \+ " hojas"/);
+  // El motor usa `nombre` y el constructor XLSX `name`: sin el mapeo el archivo
+  // salia con hojas "Hoja1, Hoja2, Hoja3" en vez de Reporte/Materiales/Por NP.
+  assert.match(app, /return \{ name: hoja\.nombre, headers: hoja\.headers, rows: hoja\.rows \};/);
   assert.match(app, /buildMultiSheetXlsxBytes\(hojas\)/);
   assert.match(app, /downloadBlob\(bytes, "forecast-"/);
 });
