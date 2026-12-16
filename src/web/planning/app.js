@@ -11545,7 +11545,6 @@ function forecastReporteCalculado() {
     bom: forecastCache.bom,
     items: state.items || [],
     inventario: state.inventory || [],
-    ordenesVenta: state.salesOrders || [],
     ordenes: state.workOrders || [],
     materiales: state.materials || [],
   });

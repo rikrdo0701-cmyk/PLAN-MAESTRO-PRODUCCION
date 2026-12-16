@@ -13,23 +13,22 @@
 //      demanda; las OVs de un NP que no esta en el escenario no entran (esas
 //      son las de la pestana Faltantes). Con el forecast vacio, el reporte
 //      queda vacio.
-//   1. El forecast es un TECHO, no una suma. La demanda del mes de un NP
-//      capturado es max(forecast, OV del mes). Una OV nunca se suma encima del
-//      forecast: si el forecast ya la cubre, la OV no agrega demanda.
-//   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
-//      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
-//   3. Las OTs abiertas NO descuentan la demanda de los NP capturados directamente
+//   1. La demanda del mes de un NP capturado es EXACTAMENTE lo capturado. Las OVs
+//      abiertas de ese mismo NP NO suben la demanda (decision del usuario
+//      2026-12-16: el reporte contesta "que me falta para lo que capturo"). Las
+//      OVs siguen alimentando la pestana Faltantes, que es otro reporte.
+//   2. Las OTs abiertas NO descuentan la demanda de los NP capturados directamente
 //      (decision del usuario 2026-12-15: el forecast es un escenario hipotetico).
 //      Solo los subensambles intermedios heredan y netean contra OTs abiertas.
-//   4. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
+//   3. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
 //      que cubre la demanda, FIFO mes a mes (decision del usuario 2026-12-15: el
 //      reporte se lee contra la existencia, no contra el libre neto de OTs).
 //      `libre` (disponible - pendiente de OTs abiertas) se conserva como dato.
-//   5. La explosion es multinivel y netea en CADA nivel: un subensamble primero
+//   4. La explosion es multinivel y netea en CADA nivel: un subensamble primero
 //      usa su existencia actual y sus OTs, y solo lo que hay que producir se abre
 //      a sus componentes. El inventario del NP terminado tambien netea.
-//   6. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
-//   7. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
+//   5. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
+//   6. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
 //      existencia). Una necesidad de marzo que no se cubre sigue faltando en abril.
 //
 // Mismo patron de modulo que planner-core.js: `window.ForecastCore` en la
@@ -179,17 +178,6 @@
     return false;
   }
 
-  function pendienteDeLineaOV(linea) {
-    const cantidad = noNegativo(linea.cantidad);
-    if (linea.pendiente != null && String(linea.pendiente) !== "" && Number.isFinite(Number(linea.pendiente))) {
-      return Math.abs(Number(linea.pendiente));
-    }
-    if (linea.enviado != null && String(linea.enviado) !== "" && Number.isFinite(Number(linea.enviado))) {
-      return Math.max(0, cantidad - numero(linea.enviado));
-    }
-    return cantidad;
-  }
-
   /**
    * El reporte completo. Ver el encabezado del archivo para las reglas.
    *
@@ -198,9 +186,10 @@
    *   bom           filas de `forecast_bom` ({np, componente, cantidad, unidad, componente_es_ensamble})
    *   items         catalogo mapeado ({code, description, type, isAssembly}) o filas crudas
    *   inventario    filas de `inventory` ({item, location, available})
-   *   ordenesVenta  filas de `sales_orders` ({date, status, lines:[{item, cantidad, enviado, pendiente}]})
    *   ordenes       filas de `work_orders` ({ot, item, quantity, builtQuantity, cerrada})
    *   materiales    filas de `materials` ({ot, component, pending})
+   *   ordenesVenta  se acepta por compatibilidad y NO se usa: las OVs no son demanda
+   *                 del forecast (decision del usuario 2026-12-16).
    * @returns {{horizonte: object[], filas: object[], avisos: object[]}}
    */
   function construirReporte(entrada) {
@@ -266,7 +255,6 @@
         nodo = {
           np: np,
           forecast: new Array(totalMeses + 1).fill(0),
-          ov: new Array(totalMeses + 1).fill(0),
           heredada: new Array(totalMeses + 1).fill(0),
           demanda: new Array(totalMeses + 1).fill(0),
           demandaNeta: new Array(totalMeses + 1).fill(0),
@@ -284,10 +272,10 @@
 
     // EL ESCENARIO MANDA. Este reporte contesta "que necesito para ESTE forecast",
     // no "que falta hoy": los NP con demanda son SOLO los que se capturaron en el
-    // forecast. Las OVs no crean filas por su cuenta (si lo hicieran, con el
-    // forecast vacio el reporte seria una copia de la pestana Faltantes); solo
-    // refuerzan la demanda de un NP que ya esta en el escenario, por la regla
-    // max(forecast, OV). Una OV de un NP no capturado pertenece a Faltantes.
+    // forecast, y su demanda es EXACTAMENTE la capturada. Las OVs abiertas de ese
+    // NP no suben la demanda (decision del usuario 2026-12-16): el reporte
+    // contesta "que me falta para lo que capturo", no "que falta hoy". Las OVs de
+    // cualquier NP pertenecen a la pestana Faltantes.
     const npsDelForecast = new Set();
     const lineas = pronostico.lineas || [];
     for (let i = 0; i < lineas.length; i++) {
@@ -300,30 +288,6 @@
       npsDelForecast.add(np);
       const nodo = nodoDe(np);
       nodo.forecast[mes] += cantidad;
-    }
-
-    let ovFueraDeHorizonte = 0;
-    const ordenesVenta = datos.ordenesVenta || [];
-    for (let i = 0; i < ordenesVenta.length; i++) {
-      const ov = ordenesVenta[i];
-      if (!ov) continue;
-      const estatus = codigo(ov.status != null ? ov.status : ov.estatus);
-      if (estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0 || estatus.indexOf("FACTURAD") >= 0) continue;
-      const clave = claveDeFecha(ov.date != null ? ov.date : ov.fecha);
-      let mes = indiceMes[clave] || 0;
-      if (!mes && clave && clave < horizonte[0].clave) mes = 1;
-      const detalle = ov.lines || [];
-      for (let l = 0; l < detalle.length; l++) {
-        const linea = detalle[l];
-        if (!linea) continue;
-        const np = codigo(linea.item);
-        if (!np || esLineaNoArticulo(np)) continue;
-        if (!npsDelForecast.has(np)) continue;
-        const pendiente = pendienteDeLineaOV(linea);
-        if (!(pendiente > 0)) continue;
-        if (!mes) { ovFueraDeHorizonte++; continue; }
-        nodoDe(np).ov[mes] += pendiente;
-      }
     }
 
     // --- Nodos del BOM: los componentes sin demanda propia tambien se crean ---
@@ -371,9 +335,9 @@
     function procesarNodo(nodo) {
       if (nodo.procesado) return;
       nodo.procesado = true;
-      // 1. Demanda: heredada de los padres + techo propio (max(forecast, OV)).
+      // 1. Demanda: heredada de los padres + lo capturado en el forecast.
       for (let m = 1; m <= totalMeses; m++) {
-        const propia = Math.max(nodo.forecast[m], nodo.ov[m]);
+        const propia = nodo.forecast[m];
         nodo.demanda[m] = nodo.heredada[m] + propia;
         if (propia > 0) {
           nodo.fuentes[m].set(nodo.np, (nodo.fuentes[m].get(nodo.np) || 0) + propia);
@@ -505,14 +469,6 @@
       if (b.faltanteTotal !== a.faltanteTotal) return b.faltanteTotal - a.faltanteTotal;
       return a.material < b.material ? -1 : a.material > b.material ? 1 : 0;
     });
-
-    if (ovFueraDeHorizonte > 0) {
-      avisos.push({
-        tipo: "ov_fuera_horizonte",
-        cantidad: ovFueraDeHorizonte,
-        mensaje: ovFueraDeHorizonte + " linea(s) de OV con fecha posterior al horizonte no se contaron: no son demanda de estos meses.",
-      });
-    }
 
     return { horizonte: horizonte, filas: filas, avisos: avisos };
   }

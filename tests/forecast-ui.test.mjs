@@ -214,7 +214,8 @@ test("el reporte se calcula con el motor y no se guarda", () => {
   assert.match(app, /forecast: \{\s*mesInicio: forecastCache\.mesInicio,/);
   assert.match(app, /bom: forecastCache\.bom/);
   assert.match(app, /inventario: state\.inventory/);
-  assert.match(app, /ordenesVenta: state\.salesOrders/);
+  // Decision 2026-12-16: las OVs no son demanda del forecast; solo lo capturado.
+  assert.doesNotMatch(app, /ordenesVenta: state\.salesOrders/);
   assert.match(app, /ordenes: state\.workOrders/);
   assert.match(app, /materiales: state\.materials/);
 });

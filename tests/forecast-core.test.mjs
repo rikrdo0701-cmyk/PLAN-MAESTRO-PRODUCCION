@@ -100,7 +100,8 @@ test("NP sin OTs ni OV: la necesidad es forecast x cantidad y el faltante se arr
   cercaLista(np.necesidad, [10, 10, 10], "necesidad NP");
 });
 
-test("la OV es techo, nunca suma: forecast 100 con OV 100 da 100; con OV 150 da 150", () => {
+test("las OVs abiertas del NP capturado no alteran la demanda: manda solo lo capturado", () => {
+  // Decision del usuario 2026-12-16: el reporte contesta "que falta de lo que capturo".
   const ov = (cantidad) => [{
     date: "2027-01-10", status: "Abierta",
     lines: [{ item: "NP1", cantidad: cantidad, pendiente: cantidad }],
@@ -110,26 +111,34 @@ test("la OV es techo, nunca suma: forecast 100 con OV 100 da 100; con OV 150 da 
     bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
     items: [ART("NP1", "Assembly"), ART("MAT")],
   };
-  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(100) })), "MAT").necesidad[0], 100, "OV igual al forecast");
-  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(150) })), "MAT").necesidad[0], 150, "OV mayor que el forecast");
+  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(150) })), "MAT").necesidad[0], 100, "OV mayor no sube la demanda");
+  cerca(fila(reporte(Object.assign({}, base, { ordenesVenta: ov(40) })), "MAT").necesidad[0], 100, "OV menor tampoco la baja");
 });
 
-test("una OV anterior al horizonte cae al mes 1; una posterior queda fuera y se avisa", () => {
+test("regresion 2026-12-16: captura 35 en enero con OV abierta de 95 y dos OTs de 60 sigue dando 35", () => {
   const rep = reporte({
-    // El escenario tiene que existir: las OVs solo refuerzan un NP capturado.
-    forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }] },
-    bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
-    items: [ART("NP1", "Assembly"), ART("MAT")],
+    forecast: { mesInicio: "2027-01-01", meses: 2, lineas: [{ np: "1402784000", mes: "2027-01-01", cantidad: 35 }] },
+    bom: [
+      { np: "1402784000", componente: "BRIDA-4000", cantidad: 1 },
+      { np: "1402784000", componente: "MP00082", cantidad: 0.0635 },
+    ],
+    items: [ART("1402784000", "Assembly"), ART("BRIDA-4000"), ART("MP00082", "Purchase")],
+    inventario: [],
     ordenesVenta: [
-      { date: "2026-12-20", status: "Abierta", lines: [{ item: "NP1", cantidad: 7, pendiente: 7 }] },
-      { date: "2027-09-01", status: "Abierta", lines: [{ item: "NP1", cantidad: 4, pendiente: 4 }] },
+      { date: "2027-01-10", status: "Abierta", lines: [{ item: "1402784000", cantidad: 95, pendiente: 95 }] },
+    ],
+    ordenes: [
+      { ot: "4553", item: "1402784000", quantity: 12, builtQuantity: 0, cerrada: false },
+      { ot: "4565", item: "1402784000", quantity: 48, builtQuantity: 0, cerrada: false },
     ],
   });
-  cercaLista(fila(rep, "MAT").necesidad, [7, 0, 0], "OV de diciembre");
-  assert.ok(rep.avisos.some((a) => a.tipo === "ov_fuera_horizonte"), "tiene que avisar de la OV fuera del horizonte");
+  cercaLista(fila(rep, "1402784000").necesidad, [35, 0], "la demanda del NP es lo capturado");
+  cercaLista(fila(rep, "BRIDA-4000").necesidad, [35, 0], "BRIDA x1");
+  cerca(fila(rep, "MP00082").necesidad[0], 35 * 0.0635, "MP00082 x0.0635");
+  assert.ok(!rep.avisos.some((a) => a.tipo === "ov_fuera_horizonte"), "las OVs ya no se leen: no hay aviso de OV");
 });
 
-test("las OVs no crean filas por su cuenta: solo refuerzan un NP capturado en el forecast", () => {
+test("las OVs no crean filas ni refuerzan la demanda de un NP capturado", () => {
   const conForecast = reporte({
     forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 1 }] },
     bom: [
@@ -145,7 +154,7 @@ test("las OVs no crean filas por su cuenta: solo refuerzan un NP capturado en el
   assert.ok(fila(conForecast, "NP1"), "el NP capturado si sale");
   assert.equal(fila(conForecast, "NP2"), undefined, "el NP no capturado no sale");
   assert.equal(fila(conForecast, "MAT2"), undefined, "su componente tampoco sale");
-  cerca(fila(conForecast, "MAT").necesidad[0], 2, "la OV del NP capturado si refuerza");
+  cerca(fila(conForecast, "MAT").necesidad[0], 1, "la OV del NP capturado no refuerza: queda lo capturado");
 
   const sinForecast = reporte({
     forecast: { mesInicio: "2027-01-01", meses: 3, lineas: [] },
@@ -342,14 +351,14 @@ test("el horizonte llega a 24 meses y no inventa meses fuera del rango", () => {
   cerca(fila(rep, "MAT").necesidad[0], 5, "la linea de junio queda fuera");
 });
 
-test("la OV de un mes posterior al horizonte no se cuenta ni se mueve al ultimo mes", () => {
+test("una OV de un mes posterior al horizonte no mueve la demanda capturada", () => {
   const rep = reporte({
-    forecast: { mesInicio: "2027-01-01", meses: 2, lineas: [] },
+    forecast: { mesInicio: "2027-01-01", meses: 2, lineas: [{ np: "NP1", mes: "2027-01-01", cantidad: 5 }] },
     bom: [{ np: "NP1", componente: "MAT", cantidad: 1 }],
     items: [ART("NP1", "Assembly"), ART("MAT")],
     ordenesVenta: [{ date: "2027-05-01", status: "Abierta", lines: [{ item: "NP1", cantidad: 9, pendiente: 9 }] }],
   });
-  assert.equal(fila(rep, "MAT"), undefined, "sin demanda no hay fila");
+  cercaLista(fila(rep, "MAT").necesidad, [5, 0], "solo lo capturado");
 });
 
 // ---------------------------------------------------------------------------

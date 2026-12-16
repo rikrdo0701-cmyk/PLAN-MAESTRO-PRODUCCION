@@ -3336,23 +3336,23 @@
     },
     {
       "rule_id": "RULE-FOR-005",
-      "name": "Demanda del mes: solo los NP capturados en el forecast; el forecast es techo y max(forecast, OVs del mes), nunca la suma",
+      "name": "Demanda del mes: solo los NP capturados en el forecast y exactamente lo capturado (las OVs no la alteran)",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-14; ALCANCE ACLARADO POR EL USUARIO 2026-12-15. El reporte contesta 'que necesito para ESTE forecast', no 'que falta hoy': **solo los NP capturados en el forecast tienen demanda**. Una OV de un NP que no esta en el escenario NO entra al reporte (esa demanda es la de la pestana Faltantes); con el forecast vacio el reporte queda vacio. Para un NP capturado, la demanda propia del mes m es `max(forecast_m, OV_m)` (el forecast es techo; nunca la suma). Las OVs salen de `sales_orders`: se ignoran estados con CERRAD/CLOSED/FACTURAD; la fecha del mes es `sales_orders.fecha` (`date`); la cantidad pendiente de una linea es `pendiente` si viene finito, si no `cantidad - enviado`; las lineas no-articulo (IVA/impuesto/flete/servicio) se descartan. Una OV anterior al horizonte suma al mes 1; una posterior queda fuera del horizonte (se cuenta en `ovFueraDeHorizonte`, no se mueve al ultimo mes).",
-      "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, pendienteDeLineaOV, esLineaNoArticulo); tests/forecast-core.test.mjs",
+      "rule": "DECISION DEL USUARIO 2026-12-16, que reemplaza la regla del 2026-12-14 y su alcance del 2026-12-15 (antes: max(forecast, OV_m)). El reporte contesta 'que me falta para lo que capturo': **solo los NP capturados en el forecast tienen demanda** y la demanda del mes m de un NP capturado es **exactamente la cantidad capturada** en ese mes. Las OVs abiertas de ese mismo NP ya NO suben la demanda ni se leen en el motor: `datos.ordenesVenta` se acepta por compatibilidad y se ignora, y se elimino el aviso `ov_fuera_horizonte`, `pendienteDeLineaOV` y el arreglo `nodo.ov`. Caso medido 2026-12-16: captura 35 en ene-27 de 1402784000 con 3 OVs abiertas por 95 pendientes daba necesidad 95 en el NP, BRIDA-4000 95 y MP00082 6.033; ahora da 35, 35 y 2.2225. Las OVs siguen siendo la fuente de la pestana Faltantes, que es otro reporte. Con el forecast vacio el reporte queda vacio.",
+      "source": "decision del usuario 2026-12-16; src/web/planning/forecast-core.js (construirReporte); src/web/planning/app.js (forecastReporteCalculado ya no pasa ordenesVenta); tests/forecast-core.test.mjs; tests/forecast-ui.test.mjs",
       "applies_to": [
         "src/web/planning/forecast-core.js",
         "tests/forecast-core.test.mjs"
       ],
-      "updated_at": "2026-12-15"
+      "updated_at": "2026-12-16"
     },
     {
       "rule_id": "RULE-FOR-006",
-      "name": "OTs abiertas del NP restan FIFO a los meses proximos; el faltante es por saldo acumulado que se arrastra",
+      "name": "OTs abiertas restan FIFO solo a subensambles intermedios; el faltante es por saldo acumulado que se arrastra",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-14, cobertura ajustada 2026-12-15. Las OTs abiertas que fabrican un NP (`quantity - builtQuantity`; si no viene `cerrada` se deriva de `status`/`estatus` con CERRAD/CLOSED/COMPLET/CANCEL) restan FIFO a los meses mas proximos. El faltante de cada mes es `max(0, acumuladoNecesidad - existencia actual)`: el saldo acumulado se arrastra de un mes al siguiente. `primerMesFaltante` = primer mes con faltante > 0 (0 si nunca); `faltanteTotal` = faltante del ultimo mes del horizonte. El desglose 'Por NP' reparte la necesidad neta del mes en proporcion a las fuentes para que su suma cuadre con Materiales.",
+      "rule": "DECISION DEL USUARIO 2026-12-14, cobertura ajustada 2026-12-15, alcance de OTs ajustado 2026-12-15 y 2026-12-16. Las OTs abiertas que fabrican un NP (`quantity - builtQuantity`; si no viene `cerrada` se deriva de `status`/`estatus` con CERRAD/CLOSED/COMPLET/CANCEL) restan FIFO a los meses mas proximos, PERO no a los NP capturados directamente en el forecast (decision 2026-12-15: el forecast es un escenario hipotetico y lo ya en produccion no reduce lo que hay que pedir); solo restan a los subensambles intermedios que heredan demanda. El inventario disponible si cubre la demanda de todos los nodos. El faltante de cada mes es `max(0, acumuladoNecesidad - existencia actual)`: el saldo acumulado se arrastra de un mes al siguiente. `primerMesFaltante` = primer mes con faltante > 0 (0 si nunca); `faltanteTotal` = faltante del ultimo mes del horizonte. El desglose 'Por NP' reparte la necesidad neta del mes en proporcion a las fuentes para que su suma cuadre con Materiales.",
       "source": "decision del usuario 2026-12-14; src/web/planning/forecast-core.js (construirReporte, otCerrada); tests/forecast-core.test.mjs",
       "applies_to": [
         "src/web/planning/forecast-core.js",
@@ -3365,7 +3365,7 @@
       "name": "El reporte es UNA matriz mes x material DEL ESCENARIO (solo NP capturados), con materiales compartidos sumados, y no se guarda",
       "status": "implementada",
       "domain": "Forecast",
-      "rule": "DECISION DEL USUARIO 2026-12-15 (ajustada el mismo dia): el reporte se lee como lista de compra por mes. Meses en filas y materiales en columnas; encabezado CENTRADO por material con NP, descripcion y tipo (unidad y aviso de BOM en el tooltip). Filas fijas: Existencia actual arriba y Por pedir (faltanteTotal) al cierre; se quito Primer faltante por pedido del usuario. Existencia actual es el inventario DISPONIBLE de Planta MM del Llano (inventory.available), no el libre neto de OTs. Meses sin demanda se omiten; columna Mes fija al hacer scroll. Un material o subensamble compartido por varios NP se muestra en UNA sola columna con la necesidad SUMADA (construirReporte ya agrupa). Solo NP capturados en el escenario; demanda max(forecast, OV); OVs de NP no capturados no crean filas. Se calcula al vuelo; no hay tabla de reporte.",
+      "rule": "DECISION DEL USUARIO 2026-12-15 (ajustada el mismo dia): el reporte se lee como lista de compra por mes. Meses en filas y materiales en columnas; encabezado CENTRADO por material con NP, descripcion y tipo (unidad y aviso de BOM en el tooltip). Filas fijas: Existencia actual arriba y Por pedir (faltanteTotal) al cierre; se quito Primer faltante por pedido del usuario. Existencia actual es el inventario DISPONIBLE de Planta MM del Llano (inventory.available), no el libre neto de OTs. Meses sin demanda se omiten; columna Mes fija al hacer scroll. Un material o subensamble compartido por varios NP se muestra en UNA sola columna con la necesidad SUMADA (construirReporte ya agrupa). Solo NP capturados en el escenario; demanda = solo lo capturado (RULE-FOR-005, ya sin OVs); OVs de NP no capturados no crean filas. Se calcula al vuelo; no hay tabla de reporte.",
       "source": "decision del usuario 2026-12-15; src/web/planning/app.js (forecastReporteCalculado, renderForecastReporte); src/web/planning/forecast-core.js (fila.disponible); src/web/planning/styles.css (forecast-report-table); tests/forecast-ui.test.mjs; tests/forecast-core.test.mjs",
       "applies_to": [
         "src/web/planning/app.js",
