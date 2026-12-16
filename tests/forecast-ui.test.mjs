@@ -164,7 +164,7 @@ test("autoguardar y teclear no repintan la cuadricula: el cursor se queda en la 
   assert.match(autosave, /renderForecastReporte\(\)/);
   assert.match(app, /function forecastActualizarTotales\(\)/);
   assert.match(app, /input\.addEventListener\("change", function \(\) \{\s+\/\/ Sin repintar/);
-  assert.match(app, /if \(val > 0\) input\.value = String\(val\);/);
+  assert.match(app, /forecastActualizarTotales\(\);/);
   // El boton manual sigue existiendo para forzar el envio si el autoguardado fallo.
   assert.match(app, /els\.forecastGuardarBtn\?\.addEventListener\("click", forecastGuardarCaptura\)/);
   assert.match(template, /id="forecastGuardarBtn"/);

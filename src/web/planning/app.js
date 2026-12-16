@@ -11286,13 +11286,6 @@ async function forecastAutosave() {
       if (String(input.getAttribute("data-np") || "").toUpperCase() !== np
         || input.getAttribute("data-mes") !== mes) return;
       input.classList.remove("forecast-dirty");
-      // La cuadricula no se repinta tras un autoguardado: si el NP se agrego
-      // en esta sesion, la celda se pinto sin valor (no estaba en lineas aun)
-      // y el envio no la actualiza. Poner el valor desde `cambio` deja la
-      // pantalla igual que Supabase sin mover el cursor.
-      const val = Number(cambio.cantidad) || 0;
-      if (val > 0) input.value = String(val);
-      else if (input.value !== "") input.value = "";
     });
   });
   forecastAplicarGuardado(id, enviadas);
@@ -11716,13 +11709,24 @@ function renderForecastAvisos() {
 function forecastActualizarTotales() {
   const tabla = document.getElementById("forecastCaptura");
   if (!tabla) return;
+  const lineas = forecastLineasEnMemoria();
+  const porClave = new Map();
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i];
+    porClave.set(String(l.np).toUpperCase() + "|" + String(l.mes), Number(l.cantidad) || 0);
+  }
   tabla.querySelectorAll("tbody tr").forEach(function (fila) {
     const celdas = fila.querySelectorAll("input.forecast-cell");
     if (!celdas.length) return;
     let total = 0;
     celdas.forEach(function (celda) {
-      const valor = Number(celda.value);
-      if (Number.isFinite(valor) && valor > 0) total += valor;
+      const np = String(celda.getAttribute("data-np") || "").toUpperCase();
+      const mes = String(celda.getAttribute("data-mes") || "");
+      const clave = np + "|" + mes;
+      const cantidad = porClave.get(clave) || 0;
+      const textValue = cantidad > 0 ? String(cantidad) : "";
+      if (celda.value !== textValue) celda.value = textValue;
+      total += cantidad;
     });
     const celdaTotal = fila.querySelector(".forecast-total");
     if (celdaTotal) celdaTotal.textContent = formatMaterialQuantity(total);
