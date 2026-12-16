@@ -1896,6 +1896,14 @@ function normalizeState() {
   state.matrix = state.matrix && typeof state.matrix === "object" ? state.matrix : {};
   state.operators = Array.isArray(state.operators) ? state.operators : [];
   state.operatorProfiles = state.operatorProfiles && typeof state.operatorProfiles === "object" ? state.operatorProfiles : {};
+  // Operadores multitarea: categoría MULTITAREA indica que pueden atender
+  // varias operaciones simultaneas sin generar conflicto de solapamiento.
+  // Si el perfil ya existe y no tiene categoría explícita, se asigna aquí.
+  ["COMPONENTES/PERF. HERMETICIDAD"].forEach(function (nombre) {
+    const clave = String(nombre).trim().toUpperCase();
+    if (!state.operatorProfiles[clave]) state.operatorProfiles[clave] = { name: nombre };
+    if (!state.operatorProfiles[clave].category) state.operatorProfiles[clave].category = "MULTITAREA";
+  });
   state.operatorPerformance = normalizeOperatorPerformance(state.operatorPerformance, state.operators);
   state.cts = Array.isArray(state.cts) ? state.cts : [];
   ensureToolChangeCapability();

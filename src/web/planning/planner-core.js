@@ -2012,10 +2012,22 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         : []);
     const capacityState = stateContext || (Array.isArray(stateOrOperations) ? null : stateOrOperations);
     const byOperator = new Map();
+    // Operadores marcados como multitarea en operatorProfiles no generan conflicto
+    // de solapamiento: pueden atender varias operaciones simultaneas.
+    const multitaskOperators = new Set();
+    const perfiles = capacityState?.operatorProfiles || {};
+    Object.keys(perfiles).forEach(function (clave) {
+      const perfil = perfiles[clave];
+      if (perfil && (perfil.category === "MULTITAREA" || perfil.multitask)) {
+        multitaskOperators.add(normalizeKey(clave));
+      }
+    });
     for (const op of operations) {
       const operator = String(op.operador || "").trim();
+      const key = normalizeKey(operator);
       const start = operationStart(op);
       const end = operationEnd(op);
+      if (multitaskOperators.has(key)) continue;
       if ((capacityState && !isFiniteOperation(capacityState, op)) || !isLoadBearingOperator(operator) || !start || !end || start >= end) continue;
       if (!byOperator.has(operator)) byOperator.set(operator, []);
       byOperator.get(operator).push({ op, start, end });
@@ -2104,16 +2116,9 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
     map.set(resource, current);
   }
 
-  /** Operadores que pueden atender multiples operaciones simultaneas (no cargan
-   *  capacidad como recurso unico). Ej: personal de cuello de botella compartido,
-   *  supervisores, o un operador que atiende varias maquinas a la vez. */
-  const MULTITASK_OPERATORS = new Set();
-  function addMultitaskOperator(nombre) { MULTITASK_OPERATORS.add(normalizeKey(nombre)); }
-  addMultitaskOperator("COMPONENTES/PERF. HERMETICIDAD");
-
   function isLoadBearingOperator(operator) {
     const key = normalizeKey(operator);
-    return Boolean(key) && key !== "SIN_OPERADOR" && key !== "SUBCONTRATO" && !MULTITASK_OPERATORS.has(key);
+    return Boolean(key) && key !== "SIN_OPERADOR" && key !== "SUBCONTRATO";
   }
 
   function hasMachineResource(machine) {
