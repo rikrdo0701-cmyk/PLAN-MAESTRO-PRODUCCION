@@ -178,24 +178,24 @@
    *   3. `articulo|`                                     — SOLO si el material esta
    *      vacio y hay dibujo. Es el dibujo a NIVEL DE ORDEN DE TRABAJO (RULE-INS-001):
    *      una fila mas, no un dato incompleto.
-   * Y aparte, `byMaterialDrawing[materialLaxo]`: el primer dibujo que aparece para un
-   * material, IGNORANDO el articulo. Es el tercer nivel del dibujo
-   * (PP_Inspection_materialDrawingMatchV2_) y es el unico que se llena "si no hay":
-   * por eso es `if (... && !index.byMaterialDrawing[...])` y no una asignacion.
+   *
+   * SE QUITO EL CUARTO NIVEL (decision del usuario 2026-12-17). Antes habia un
+   * `byMaterialDrawing[materialLaxo]` con el primer dibujo de CUALQUIER articulo que
+   * usara ese material, sin mirar el articulo, y se usaba como respaldo cuando el
+   * articulo no tenia dibujo. Por eso una parte NUEVA (sin filas en
+   * `inspection_routes`) salia con la ruta de dibujo de otra parte que comparte la
+   * MP: un dato que nadie capturo. Ya no existe: sin fila propia, el dibujo queda
+   * vacio. Las dos copias (esta y 17-inspection-drawing-service.js) se quitaron el
+   * mismo dia para no dejar una verdad distinta en el respaldo.
    *
    * GANA LA ULTIMA en los niveles 1, 2 y 3, que es como armaba el indice la hoja
-   * (RULE-INS-001: la deduplicacion del importador deja la ultima). En el 4 gana la
-   * PRIMERA, y esa asimetria es del servidor: `PP_Inspection_routeIndexV2_` tiene el
-   * mismo `if` ahi. No se unifica porque unificarla cambiaria que dibujo se ve en una
-   * OT que usa dos articulos con el mismo material.
+   * (RULE-INS-001: la deduplicacion del importador deja la ultima).
    *
    * `rows` sale de `inspectionRouteRows`, o sea que las filas sin articulo ya estan
-   * fuera y los dibujos ya vienen limpios de la lectura del mapa. Un indice con
-   * `byMaterialDrawing` pero sin claves es un indice valido y solo sirve para el
-   * nivel 4: es lo que pasa cuando el catalogo esta vacio.
+   * fuera y los dibujos ya vienen limpios de la lectura del mapa.
    */
   function inspectionRoutesIndex(rows) {
-    const index = { byMaterialDrawing: {}, rows: [] };
+    const index = { rows: [] };
     const porClave = {};
     inspectionRouteRows(rows).forEach((row) => {
       const articuloKey = inspectionRouteNormalize(row.article);
@@ -207,9 +207,6 @@
       if (!row.material && row.drawing) {
         index[`${articuloKey}|`] = row;
         index[`${articuloLaxo}|`] = row;
-      }
-      if (row.material && row.drawing && !index.byMaterialDrawing[materialLaxo]) {
-        index.byMaterialDrawing[materialLaxo] = row;
       }
       porClave[`${articuloKey}|${materialKey}`] = row;
     });
@@ -332,12 +329,6 @@
       || sinFilaDeTramo();
   }
 
-  /** El DIBUJO de un material, sin mirar el articulo. Nivel 4. Copia de PP_Inspection_materialDrawingMatchV2_. */
-  function inspectionMaterialDrawingMatch(index, material) {
-    if (!index || !index.byMaterialDrawing) return sinFilaDeTramo();
-    return index.byMaterialDrawing[inspectionRouteLooseKey(material)] || sinFilaDeTramo();
-  }
-
   /**
    * Una fecha larga en espanol, como la que pondia la hoja en la columna de entrega.
    *
@@ -401,7 +392,7 @@
    */
   function inspectionDetail(lectura) {
     const entrada = lectura || {};
-    const indice = entrada.routes || { byMaterialDrawing: {}, rows: [] };
+    const indice = entrada.routes || { rows: [] };
     const disponibles = entrada.disponibles || {};
     const articulo = String(entrada.workOrder?.item == null ? "" : entrada.workOrder.item).trim();
     const folio = String(entrada.workOrder?.ot == null ? "" : entrada.workOrder.ot).trim();
@@ -423,8 +414,11 @@
     const materials = inspectionMaterialsUnicos((entrada.materials || []).map((material) => {
       const nombre = String(material?.component == null ? "" : material.component).trim();
       const fila = inspectionRouteMatch(indice, articulo, nombre);
-      const dibujo = inspectionCleanDrawing(fila.drawing)
-        || inspectionCleanDrawing(inspectionMaterialDrawingMatch(indice, nombre).drawing);
+      // SOLO el dibujo de la fila (articulo, material) de ESTE articulo. Se quito el
+      // respaldo que buscaba el dibujo por material ignorando el articulo (decision
+      // del usuario 2026-12-17): una parte nueva sin filas en `inspection_routes`
+      // heredaba la ruta de otra parte y se veia como si tuviera dibujo capturado.
+      const dibujo = inspectionCleanDrawing(fila.drawing);
       if (!dibujoDeRespaldo && dibujo) dibujoDeRespaldo = dibujo;
       // `required` es lo que va en la columna "Tubo/pzas" y es lo que decide si el
       // material cuenta como pendiente y si falta tramo (inspectionPrintDiagnostic).
@@ -600,7 +594,7 @@
     return `<svg class="inspection-barcode-svg" viewBox="0 0 ${CAJA_ANCHO} ${CAJA_ALTO}" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras de la OT ${etiqueta}" ${SVG_NAMESPACE}><rect width="${CAJA_ANCHO}" height="${CAJA_ALTO}" fill="#fff"/><g fill="#000">${barras.join("")}</g></svg>`;
   }
 
-  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionMaterialDrawingMatch, inspectionLongDate, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
+  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
 
   function inspectionRouteSavedValue(saved, field, fallback) {
     const aliases = {

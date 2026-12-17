@@ -57,9 +57,12 @@ function getInspectionWorkOrderBundle(wo, options) {
  * con la clave laxa, que ademas quita la puntuacion: sin este, un material escrito
  * "MP-1" y otro "MP 1" no se encontrarian y el tramo salia vacio en silencio.
  * (3) `articulo|` con material vacio es el DIBUJO A NIVEL DE OT, que en la hoja es
- * una fila mas y no un caso aparte, y `byMaterialDrawing` es el ultimo recurso:
- * el dibujo guardado contra la materia prima, para cuando el material de la OT no
- * tiene fila propia.
+ * una fila mas y no un caso aparte.
+ *
+ * SE QUITO EL CUARTO NIVEL (decision del usuario 2026-12-17), igual que en
+ * inspection-core.js: antes `byMaterialDrawing` guardaba el primer dibujo de
+ * cualquier articulo que usara el material y una parte nueva heredaba la ruta de
+ * dibujo de otra parte. Ahora, sin fila propia, el dibujo queda vacio.
  *
  * `rows` es lo que ve la tabla de Catálogos, y sale de `rowsByKey` (nivel 1) para
  * NO salir duplicado: una fila que esta en los tres niveles es un tramo, no tres.
@@ -84,7 +87,7 @@ function PP_Inspection_routeIndexV2_() {
     }
   }
   const lectura = PP_Inspection_routeIndexConFuente_();
-  const index = { rows: [], byMaterialDrawing: {}, fuente: lectura.fuente, aviso: lectura.aviso };
+  const index = { rows: [], fuente: lectura.fuente, aviso: lectura.aviso };
   const rowsByKey = {};
   Object.keys(lectura.index).forEach(function (clave) {
     const item = lectura.index[clave];
@@ -97,9 +100,6 @@ function PP_Inspection_routeIndexV2_() {
     if (!item.MATERIAL && item.DIBUJO) {
       index[articleKey + '|'] = item;
       index[looseArticle + '|'] = item;
-    }
-    if (item.MATERIAL && item.DIBUJO && !index.byMaterialDrawing[looseMaterial]) {
-      index.byMaterialDrawing[looseMaterial] = item;
     }
     rowsByKey[articleKey + '|' + materialKey] = item;
   });
@@ -123,10 +123,6 @@ function PP_Inspection_articleDrawingMatchV2_(routes, article) {
   return routes[PP_normalizeKey_(article) + '|'] || routes[PP_Inspection_routeLooseKey_(article) + '|'] || {};
 }
 
-function PP_Inspection_materialDrawingMatchV2_(routes, material) {
-  return routes.byMaterialDrawing[PP_Inspection_routeLooseKey_(material)] || {};
-}
-
 function getInspectionWorkOrder(wo) {
   return PP_Inspection_result_(function() {
     const folio = PP_Inspection_text_(wo, 80);
@@ -141,8 +137,7 @@ function getInspectionWorkOrder(wo) {
     const materials = (response.materiales || response.materials || []).map(function(row) {
       const material = PP_Inspection_text_(PP_Inspection_value_(row, ['componente', 'component_name', 'component', 'Material']));
       const route = PP_Inspection_routeMatchV2_(routes, article, material);
-      const materialDrawing = PP_Inspection_materialDrawingMatchV2_(routes, material);
-      const drawing = PP_Inspection_cleanDrawing_(route.DIBUJO) || PP_Inspection_cleanDrawing_(materialDrawing.DIBUJO);
+      const drawing = PP_Inspection_cleanDrawing_(route.DIBUJO);
       if (!drawingFallback && drawing) drawingFallback = drawing;
       const requiredOriginal = PP_Inspection_number_(PP_Inspection_value_(row, ['requerido', 'Requerido', 'required', 'quantity', 'Cantidad requerida', 'requeridoOriginal', 'requiredOriginal']));
       const pendingRaw = PP_Inspection_value_(row, ['pendiente', 'Pendiente', 'pending', 'Cantidad pendiente']);

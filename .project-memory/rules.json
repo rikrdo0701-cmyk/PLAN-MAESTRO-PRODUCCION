@@ -3227,6 +3227,20 @@
       "updated_at": "2026-12-11"
     },
     {
+      "rule_id": "RULE-INS-004",
+      "name": "La hoja de inspeccion NO hereda la ruta de dibujo de otra parte: sin dibujo propio queda en blanco",
+      "status": "implementada",
+      "domain": "inspeccion",
+      "rule": "DECISION DEL USUARIO 2026-12-17: 'LO IDEAL ES QUE ESTE EN BLANCO PORQUE NO HAY DATO'. Antes `inspectionDetail` (src/web/inspection/inspection-core.js) resolvia el dibujo de cada material como `fila (articulo, material).drawing || byMaterialDrawing[material].drawing`, donde `byMaterialDrawing` guardaba el PRIMER dibujo de CUALQUIER articulo que use ese material, sin mirar el articulo; y el primer dibujo no vacio pasaba a `dibujoDeRespaldo`, que era el `workOrder.drawing` cuando el articulo no tenia fila `articulo|` (dibujo a nivel de OT). Por eso una parte NUEVA (sin filas en `inspection_routes`) salia con la ruta de dibujo de otra parte que comparte la MP: el dialogo abria con DIBUJO lleno, el diagnostico decia 'Dibujo OK' y la impresion no se bloqueaba; ademas al guardar un tramo el dibujo prestado se escribia en la fila del articulo nuevo. Ahora solo cuenta el dato propio: el tramo/dibujo del par (articulo, material) y el nivel 3 `articulo|` (fila del mismo articulo con material vacio). Se elimino el indice `byMaterialDrawing`, la funcion `inspectionMaterialDrawingMatch` y el respaldo en `inspectionDetail`; lo mismo en la copia legada `src/server/17-inspection-drawing-service.js`. Consecuencia querida: una parte sin dibujo capturado queda en blanco, el diagnostico la marca 'Sin dibujo'/'Dibujo: Sin enlace' y la impresion se bloquea hasta capturar el dibujo (regla ya existente de inspection-app.js). Los materiales de un mismo articulo siguen pudiendo dar el dibujo de respaldo de la OT (es dato del mismo articulo).",
+      "source": "decision del usuario 2026-12-17; src/web/inspection/inspection-core.js (inspectionRoutesIndex, inspectionDetail, inspectionMaterialDrawingMatch eliminada); src/server/17-inspection-drawing-service.js (17-inspection-drawing-service); tests/inspection-core.test.mjs",
+      "applies_to": [
+        "src/web/inspection/inspection-core.js",
+        "src/server/17-inspection-drawing-service.js",
+        "tests/inspection-core.test.mjs"
+      ],
+      "updated_at": "2026-12-17"
+    },
+    {
       "rule_id": "RULE-UI-017",
       "name": "La reprogramacion de una OT es SOLO regenerando el plan: el Gantt ya no es editor",
       "status": "implementada",

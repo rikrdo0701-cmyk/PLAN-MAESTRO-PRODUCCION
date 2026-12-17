@@ -238,6 +238,32 @@ test("el detalle de la OT ya no trae la copia: una MP, una fila", () => {
   assert.deepEqual(structuredClone(core.inspectionMaterials(detail.materials)).map((item) => item.material), ["MP00153"]);
   assert.equal(core.inspectionMaterials(detail.materials).length, 1, "la hoja imprime una vez");
 });
+test("parte nueva sin filas propias no hereda la ruta de dibujo de otra parte (decision 2026-12-17)", () => {
+  const routes = core.inspectionRoutesIndex([
+    { article: "PARTE-VIEJA", material: "MP00082", route: "650 mm", drawing: "vieja.pdf", updated: "" },
+    { article: "OTRA-PARTE", material: "", route: "", drawing: "conjunto.pdf", updated: "" }
+  ]);
+  const detalle = core.inspectionDetail({
+    workOrder: { item: "PARTE-NUEVA", ot: "5000", quantity: 3 },
+    materials: [{ component: "MP00082", description: "Tubo", required: 1, pending: 1, lineId: "2" }],
+    routes,
+    disponibles: {}
+  });
+  assert.equal(detalle.materials[0].route, "", "sin fila articulo|material el tramo es vacio");
+  assert.equal(detalle.materials[0].drawing, "", "no hereda el dibujo de PARTE-VIEJA");
+  assert.equal(detalle.workOrder.drawing, "", "la OT tampoco recibe dibujo prestado");
+  assert.equal(core.inspectionPrintDiagnostic(detalle.materials, Boolean(detalle.workOrder.drawing)).withoutDrawing, true);
+
+  const propia = core.inspectionDetail({
+    workOrder: { item: "PARTE-VIEJA", ot: "5001", quantity: 1 },
+    materials: [{ component: "MP00082", description: "Tubo", required: 1, pending: 1, lineId: "2" }],
+    routes,
+    disponibles: {}
+  });
+  assert.equal(propia.materials[0].route, "650 mm");
+  assert.equal(propia.materials[0].drawing, "vieja.pdf");
+});
+
 test("aplica el guardado a la fila vigente por clave aunque la cache se reemplace", () => {
   const selectedBeforeRefresh = {
     article: " A-100 ",
