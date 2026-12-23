@@ -34,13 +34,16 @@ jobs:
       - run: npm ci
       - name: Run tests (reporting only)
         run: npm test || true
-      - run: npm run build
+      - name: Build y verificacion RULE-ORD-001 (orderIndex 2026-12-23)
+        run: npm run build
       - name: Verificar frontend generado
         run: |
           test -f site/index.html
           grep -q "PlannerCore" site/index.html
           grep -q "scheduleCurrentPlan" site/index.html
           grep -q "subcontractWindowEnd" site/index.html
+      - name: Validar RULE-ORD-001
+        run: grep -q "orderIndex) manda SIEMPRE" site/index.html
       - name: Validar sincronización de Liberación Real
         run: |
           grep -q "syncReleaseRealBtn" site/index.html

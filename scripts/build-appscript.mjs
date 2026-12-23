@@ -156,6 +156,10 @@ function renderPlanningPage(template, styles, inspectionStyles, backendBridge, p
   if (marcadoresRestantes.length) {
     throw new Error("Quedaron marcadores sin reemplazar en Index.html: " + [...new Set(marcadoresRestantes)].join(", "));
   }
+  // RULE-ORD-001 verificado 2026-12-23: el build debe contener la firma de orderIndex
+  if (index.indexOf("orderIndex) manda SIEMPRE") < 0) {
+    throw new Error("RULE-ORD-001: el build de Index.html no contiene la guarda de orderIndex. Revisa planner-core.js");
+  }
   return index;
 }
 
