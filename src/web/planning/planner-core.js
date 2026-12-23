@@ -2417,14 +2417,18 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
   }
 
   function compareReadyCandidates(a, b, firstOperation, strategy, context) {
-    const anchorTierA = a.job?.hasAnchor ? 0 : 1;
-    const anchorTierB = b.job?.hasAnchor ? 0 : 1;
-    if (anchorTierA !== anchorTierB) return anchorTierA - anchorTierB;
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden visible de la cola (orderIndex / prioridad)
+    // define el arranque de cada OT incluso cuando una operacion ya tiene fecha+ancla de un plan
+    // anterior. Antes el anchorTier (hasAnchor) ganaba siempre el primer hueco sobre OTs nuevas,
+    // lo que reordenaba la cola al generar si una OT ya programada conservaba sus fechas viejas.
+    // El orderIndex para primera operacion y la prioridad van ANTES que anchorTier.
     const isFirstA = Boolean(a.job.operations[0]) && a.op === a.job.operations[0];
     const isFirstB = Boolean(b.job.operations[0]) && b.op === b.job.operations[0];
+    // Primera operacion: manda el orden de cola (orderIndex dentro de usesOrderedStartFlow
+    // y prioridad despues). Las OTs ancladas (hasAnchor) ya no tienen tier prioritario.
+    if (isFirstA && isFirstB) return compareFirstOperationCandidates(a, b, strategy, context);
     if (isFirstA && !isFirstB) return usesOrderedStartFlow(strategy, context) ? compareFirstAndSuccessorCandidates(a, b) : -1;
     if (!isFirstA && isFirstB) return usesOrderedStartFlow(strategy, context) ? -compareFirstAndSuccessorCandidates(b, a) : 1;
-    if (isFirstA && isFirstB) return compareFirstOperationCandidates(a, b, strategy, context);
     if (strategy === "flow_balanced" || context?.fastQualityMode === true) return compareFlowReadyCandidates(a, b, context);
     const stateA = a.job?.state || a.context?.state || {};
     const stateB = b.job?.state || b.context?.state || {};

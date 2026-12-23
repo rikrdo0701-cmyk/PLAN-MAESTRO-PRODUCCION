@@ -756,7 +756,7 @@ test("OPERACION anclada se adelanta cuando hay hueco antes de su fecha ancla", a
   assert.equal(operation.horaInicio, "07:00");
 });
 
-test("OPERACION anclada tiene prioridad sobre OT nueva aunque la nueva este antes en selectedOts", async () => {
+test("OPERACION puede tener ancla pero el orden de cola manda (RULE-ORD-001 actualizado 2026-12-23)", async () => {
   const core = loadPlannerCore();
   const result = await core.schedulePlan({
     selectedOts: ["100", "200"],
@@ -780,10 +780,14 @@ test("OPERACION anclada tiene prioridad sobre OT nueva aunque la nueva este ante
     workSchedule: ANCHOR_WORK_SCHEDULE,
   }, ANCHOR_PLAN_OPTIONS);
 
+  // La OT 100 esta PRIMERO en selectedOts aunque sea nueva; la OT 200 es segunda aunque tenga ancla.
+  // RULE-ORD-001 actualizado: el orden de cola manda incluso sobre anclas.
   const anchored = result.operations.find((item) => item.id === "anchored-op");
   const created = result.operations.find((item) => item.id === "new-op");
-  assert.equal(anchored.fechaInicio, "2026-07-13");
-  assert.equal(created.fechaInicio, "2026-07-14");
+  // OT 100 (nueva, primero en cola) arranca antes que OT 200 (anclada, segundo en cola)
+  assert.equal(created.fechaInicio, "2026-07-13");
+  // OT 200 (anclada, segundo en cola) arranca despues
+  assert.equal(anchored.fechaInicio, "2026-07-14");
 });
 
 test("OPERACION anclada conserva su operador previo si sigue disponible", async () => {
