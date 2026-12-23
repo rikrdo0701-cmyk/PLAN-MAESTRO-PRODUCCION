@@ -2045,11 +2045,14 @@ function normalizeState() {
   state.expandedCts = Array.isArray(state.expandedCts) ? state.expandedCts : [];
   for (const op of state.operations) op.locked = state.lockedOts.includes(op.ot);
   let movablePriority = 1;
+  // RULE-ORD-001: El orden visible de la cola define la prioridad 1..N para TODAS las OTs,
+  // incluidas las programadas. Antes se saltaban las programadas (isProgrammedJobStatus) para
+  // alinear con applyQueuePriorities, pero eso dejaba su prioridad vieja (p. ej. 1 de un plan
+  // anterior) y buildJobs (planner-core.js) ordenaba los jobs por esa prioridad vieja, haciendo
+  // que una OT al final de la cola con prioridad residual 1 se programara antes que una al inicio
+  // con prioridad 2. Ahora se asigna prioridad fresca a TODAS las OTs segun su posicion en la
+  // cola. applyQueuePriorities (linea 4931) se actualiza igual.
   state.selectedOts.forEach((ot) => {
-    // Mismo criterio que applyQueuePriorities (RULE-BAL-008): una OT programada no recibe
-    // prioridad de cola ni consume un numero; antes este lazo la numeraba y al siguiente
-    // applyQueuePriorities las no programadas saltaban de numero.
-    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => { op.prioridad = movablePriority; });
     movablePriority += 1;
   });
@@ -4929,9 +4932,13 @@ function canReorderSelectedJobs(sourceOt, targetOt, options = {}) {
 }
 
 function applyQueuePriorities() {
+  // RULE-ORD-001 (ACTUALIZADO 2026-12-23): asigna prioridad 1..N a TODAS las OTs segun su
+  // posicion en la cola, incluidas programadas. Antes se saltaban las programadas para que
+  // buildJobs (planner-core.js) no las ordenara por prioridad vieja, pero eso hacia que una
+  // OT programada al final de la cola conservara prioridad 1 de un plan anterior y el motor
+  // la programara antes que OTs al inicio de la cola.
   let priority = 1;
   state.selectedOts.forEach((ot) => {
-    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => {
       op.prioridad = priority;
       op.log = appendLog(op.log, "PRIORIDAD_COLA_APP");
