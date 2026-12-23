@@ -1511,7 +1511,7 @@
       "rule_id": "RULE-BAL-025",
       "name": "Ancla de fecha: ops incompletas seleccionadas conservan fechas+operador, prioridad sobre OTs nuevas y preferencia de operador previo",
       "status": "implementada",
-      "rule": "DECISION 2026-09-23: (1) PREPARACION: una operacion incompleta SELECCIONADA con inicio completo (fechaInicio y horaInicio no vacios) conserva fechas y operador en prepareDraftForReschedule (ancla); las sin inicio completo se limpian como antes (RULE-OT-017). Ancla = fecha+hora de INICIO; fecha parcial sin hora NO ancla y se limpia. (2) COLOCACION: el forward scheduling produce el comportamiento pedido sin pin explicito: findEarliestSlot busca el primer hueco desde windowStart, asi que si hay hueco antes de la ancla la op se adelanta; si la capacidad esta ocupada hasta la ancla, el primer hueco libre es la fecha-ancla y se conserva; si la ocupacion excede la ancla, la op cae en el primer hueco posterior (desplazamiento aceptado, sin reservas de ventana). (3) PRIORIDAD: jobs con hasAnchor (alguna op del job con inicio completo, capturado en buildJobs) ganan SIEMPRE el primer hueco sobre jobs sin ancla (OTs nuevas): tier al inicio de compareReadyCandidates (anchorTier 0 vs 1) ANTES de orderIndex y reglas existentes; dentro del mismo tier manda RULE-BAL-008/orden de lista; entre ops ancladas NO decide la fecha-ancla sino el orden de lista. (4) OPERADOR: para ops ancladas, si el operador previo (op.operador, distinto de SIN_OPERADOR) tiene candidata en el minStart entre candidatas, se elige ese (selectOperationAssignment, stat anchoredOperatorPreferenceHits) sin pasar por selectTopKAssignment; si el previo esta ocupado o no calificado en esa ventana, gana la candidata de minStart con otro operador disponible (nunca se espera al previo si hay hueco antes con otro operador); ops NUEVAS sin ancla no tienen preferencia y siguen RULE-BAL-006. commitAssignment limpia autoFrozen al reprogramar. Gap-fill (RULE-BAL-024, default OFF) no esta adaptado a anclas. SUPUESTOS: ancla exige fecha+hora completas; el tier tambien eleva la cabecera no-dated del job anclado; la preferencia de operador solo aplica a ops ancladas; displacement entre pares anclados se resuelve por orden de lista (sin reservas de ventana). ACTUALIZADO 2026-12-23: el usuario confirma que las OTs que cambian de orden al generar NO estan ancladas, por lo que el tier hasAnchor no es la causa del reordenamiento reportado. Los fixes de las quejas «Generar plan no respeta orden» y «Orden se mueve erraticamente» son RULE-BAL-028 (normalizeState conserva orden) y RULE-BAL-029 (applyImported conserva orden local).",
+      "rule": "DECISION 2026-09-23: (1) PREPARACION: una operacion incompleta SELECCIONADA con inicio completo (fechaInicio y horaInicio no vacios) conserva fechas y operador en prepareDraftForReschedule (ancla); las sin inicio completo se limpian como antes (RULE-OT-017). Ancla = fecha+hora de INICIO; fecha parcial sin hora NO ancla y se limpia. (2) COLOCACION: el forward scheduling produce el comportamiento pedido sin pin explicito: findEarliestSlot busca el primer hueco desde windowStart, asi que si hay hueco antes de la ancla la op se adelanta; si la capacidad esta ocupada hasta la ancla, el primer hueco libre es la fecha-ancla y se conserva; si la ocupacion excede la ancla, la op cae en el primer hueco posterior (desplazamiento aceptado, sin reservas de ventana). (3) PRIORIDAD: jobs con hasAnchor (alguna op del job con inicio completo, capturado en buildJobs) ganan SIEMPRE el primer hueco sobre jobs sin ancla (OTs nuevas): tier al inicio de compareReadyCandidates (anchorTier 0 vs 1) ANTES de orderIndex y reglas existentes; dentro del mismo tier manda RULE-BAL-008/orden de lista; entre ops ancladas NO decide la fecha-ancla sino el orden de lista. (4) OPERADOR: para ops ancladas, si el operador previo (op.operador, distinto de SIN_OPERADOR) tiene candidata en el minStart entre candidatas, se elige ese (selectOperationAssignment, stat anchoredOperatorPreferenceHits) sin pasar por selectTopKAssignment; si el previo esta ocupado o no calificado en esa ventana, gana la candidata de minStart con otro operador disponible (nunca se espera al previo si hay hueco antes con otro operador); ops NUEVAS sin ancla no tienen preferencia y siguen RULE-BAL-006. commitAssignment limpia autoFrozen al reprogramar. Gap-fill (RULE-BAL-024, default OFF) no esta adaptado a anclas. SUPUESTOS: ancla exige fecha+hora completas; el tier tambien eleva la cabecera no-dated del job anclado; la preferencia de operador solo aplica a ops ancladas; displacement entre pares anclados se resuelve por orden de lista (sin reservas de ventana). ACTUALIZADO 2026-12-23: el usuario confirma que las OTs que cambian de orden al generar NO estan ancladas. Los fixes de las quejas «Generar plan no respeta orden» y «Orden se mueve erraticamente» son RULE-BAL-028 (normalizeState conserva orden), RULE-BAL-029 (applyImported conserva orden local), RULE-BAL-030 (refuerzo orderIndex en candidates sort), RULE-BAL-031 (selectedOtsSlice explicito) y RULE-BAL-032 (prepareDraft solo conserva ancla si locked).",
       "source": "decision usuario 2026-09-23 (conservar fecha/operador de ops incompletas seleccionadas con programa, prioridad sobre nuevas, adelantar si hay hueco antes); src/web/planning/planning-workflow-core.js prepareDraftForReschedule:126-156; src/web/planning/planner-core.js buildJobs hasAnchor / compareReadyCandidates anchor tier / selectOperationAssignment+anchorPreferredOperator+hasOperationAnchor / commitAssignment autoFrozen; tests/planner-core.test.mjs (6 tests de ancla), tests/planning-workflow-core.test.mjs (prepareDraft ancla); suite 567/567, npm run check y build OK",
       "domain": "Balanceo",
       "updated_at": "2026-12-23"
@@ -3581,6 +3581,43 @@
         "src/web/planning/app.js",
         "tests/build.test.mjs",
         "tests/orden-cola-estable.test.mjs"
+      ],
+      "updated_at": "2026-12-23"
+    },
+    {
+      "rule_id": "RULE-BAL-030",
+      "name": "Refuerzo de orderIndex en sort de candidates (compareReadyCandidates)",
+      "status": "implementada",
+      "domain": "planning",
+      "rule": "FIX 2026-12-23: se agregó candidates.sort((a,b) => (jobOrderIndex(b.job) - jobOrderIndex(a.job)) || compareReadyCandidates(...)) en schedulePlanOnce (planner-core.js) para garantizar que el orderIndex (posición en selectedOts) sea EL PRIMER criterio al seleccionar qué OT programar en cada iteración del motor. Antes compareReadyCandidates ya usaba orderIndex pero en ciertos casos (operaciones sin ancla con assignment.start similar) otros criterios como prioridad o fechaReq podían anteponer una OT con orderIndex mayor.",
+      "source": "reportes usuario 2026-12-23; src/web/planning/planner-core.js (schedulePlanOnce); tests/orden-cola-estable.test.mjs",
+      "applies_to": [
+        "src/web/planning/planner-core.js"
+      ],
+      "updated_at": "2026-12-23"
+    },
+    {
+      "rule_id": "RULE-BAL-031",
+      "name": "selectedOtsSlice explicito para buildJobs",
+      "status": "implementada",
+      "domain": "planning",
+      "rule": "FIX 2026-12-23: scheduleCurrentPlanImpl pasa selectedOtsSlice = engineSelectedOts.slice() junto al state; buildJobs (planner-core.js) usa selectedOtsSlice si existe en lugar de state.selectedOts para calcular orderIndex, garantizando que el orden de cola se mantenga independientemente de cómo llegue state.selectedOts al motor.",
+      "source": "reportes usuario 2026-12-23; src/web/planning/app.js (scheduleCurrentPlanImpl), src/web/planning/planner-core.js (buildJobs); tests/orden-cola-estable.test.mjs",
+      "applies_to": [
+        "src/web/planning/app.js",
+        "src/web/planning/planner-core.js"
+      ],
+      "updated_at": "2026-12-23"
+    },
+    {
+      "rule_id": "RULE-BAL-032",
+      "name": "prepareDraftForReschedule solo conserva ancla si OT en lockedOts",
+      "status": "implementada",
+      "domain": "planning",
+      "rule": "DECISION DEL USUARIO 2026-12-23: prepareDraftForReschedule (planning-workflow-core.js) solo conserva fechaInicio+horaInicio (ancla) de operaciones incompletas seleccionadas si la OT está en lockedOts (bloqueada con candado). Antes conservaba el ancla de toda operación con fecha+hora completa, lo que permitía que OTs con fechas residuales de planes anteriores se programaran antes que OTs con mejor posición en la cola.",
+      "source": "decision usuario 2026-12-23; src/web/planning/planning-workflow-core.js (prepareDraftForReschedule); tests/orden-cola-estable.test.mjs",
+      "applies_to": [
+        "src/web/planning/planning-workflow-core.js"
       ],
       "updated_at": "2026-12-23"
     }
