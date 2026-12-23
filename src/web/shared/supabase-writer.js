@@ -229,7 +229,7 @@
 
   const INTENTOS = 3;
   const ESPERAS_MS = [400, 1200, 3000];
-  const TIMEOUT_POR_INTENTO_MS = 30000;
+  const TIMEOUT_POR_INTENTO_MS = 60000;
   // MEDIDO 2026-10-10 (diagnostico del guardado que parecia "fallar" sin llegar a la
   // base): la SUBIDA del enlace real es de ~21-26 KB/s (256 KB tardaron 10,4 s; 512 KB,
   // 19,4 s; 1 MB, 48,7 s; 2 MB no terminaron en 90 s), mientras que la bajada es de
@@ -237,10 +237,14 @@
   // que con un reloj FIJO de 30 s por intento el cuerpo nunca terminaba de subir: el POST
   // no llegaba a la base y la pagina mostraba `signal is aborted without reason` (el abort
   // del reloj) tras los tres intentos. El reloj ahora se calcula con el TAMANO del cuerpo
-  // y un piso de subida conservador: un cuerpo chico sigue con 30 s y uno grande tiene los
+  // y un piso de subida conservador: un cuerpo chico sigue con 60 s y uno grande tiene los
   // minutos que de verdad necesita a esta velocidad.
-  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 240000;
-  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 10000;
+  // ACTUALIZADO 2026-12-23: SUBIDA_MINIMA bajada de 10000 a 8000 B/s (media empirica
+  // ~8 KB/s para payload ~2 MB con poda de opPlanStatuses) y TIMEOUT_MAXIMO subido a
+  // 360 s (6 min) para que un cuerpo de ~2 MB tenga tiempo suficiente incluso en
+  // conexiones lentas.
+  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 360000;
+  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 8000;
   // Arriba de este tamano el reintento se apaga: tres subidas de mas de un minuto solo
   // triplican la espera cuando lo que falla es el enlace, no la base. Un cuerpo chico
   // conserva los tres intentos de siempre (un 5xx pasajero si mejora esperando).
@@ -2578,6 +2582,7 @@
   function filasMaterials(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     (Array.isArray(state.materials) ? state.materials : []).forEach((m) => {
       if (!m || typeof m !== "object") return;
       const ot = texto(m.ot);
@@ -2604,6 +2609,8 @@
       // hay mejor clave, y es la misma que habia antes.
       const linea = texto(m.lineId) || texto(m.id);
       if (!ot || !linea) return;
+      // RULE-PERF-026 (2026-12-23): podar materiales de OTs fuera del plan.
+      if (planOts && !planOts.has(claveOt(ot))) return;
       const clave = ot + "|" + linea;
       if (vistas.has(clave)) return;
       vistas.add(clave);
@@ -2658,6 +2665,7 @@
   function filasPlanStatuses(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     const fuente = state.operationPlanStatuses;
     const lista = Array.isArray(fuente) ? fuente : Object.keys(fuente && typeof fuente === "object" ? fuente : {}).map((k) => fuente[k]);
     lista.forEach((item) => {
@@ -2665,6 +2673,10 @@
       const key = texto(item.key);
       if (!key) return;
       if (vistas.has(key)) return;
+      // RULE-PERF-026 (2026-12-23): podar statuses de OTs fuera del plan. MEDIDO:
+      // 998 de 1172 entradas eran de OTs que ya no estan en selectedOts/lockedOts,
+      // sumando ~225 KB de basura en cada guardado.
+      if (planOts && !planOts.has(claveOt(item.ot))) return;
       vistas.add(key);
       filas.push({
         key: key,
