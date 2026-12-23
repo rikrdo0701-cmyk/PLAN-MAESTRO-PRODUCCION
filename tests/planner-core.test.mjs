@@ -784,9 +784,10 @@ test("OPERACION puede tener ancla pero el orden de cola manda (RULE-ORD-001 actu
   // RULE-ORD-001 actualizado: el orden de cola manda incluso sobre anclas.
   const anchored = result.operations.find((item) => item.id === "anchored-op");
   const created = result.operations.find((item) => item.id === "new-op");
-  // OT 100 (nueva, primero en cola) arranca antes que OT 200 (anclada, segundo en cola)
+  // RULE-ORD-001: el orderIndex (posicion en selectedOts) manda siempre para primera operacion
+  // OT 100 primero en cola -> arranca antes
   assert.equal(created.fechaInicio, "2026-07-13");
-  // OT 200 (anclada, segundo en cola) arranca despues
+  // OT 200 segundo en cola -> arranca despues aunque tenga ancla
   assert.equal(anchored.fechaInicio, "2026-07-14");
 });
 

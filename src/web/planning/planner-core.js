@@ -2358,7 +2358,12 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
   }
 
   function compareFirstOperationCandidates(a, b, strategy, context) {
-    if (usesOrderedStartFlow(strategy, context)) {
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden de cola (orderIndex) manda SIEMPRE para
+    // la primera operacion de cada OT, no solo en modo rapido. Antes solo se usaba orderIndex
+    // en usesOrderedStartFlow (fastQualityMode/flow_balanced); en otros modos la prioridad
+    // (normalizePriority) decidia, y si una OT programada conservaba prioridad 1 de un plan
+    // anterior, saltaba al frente aunque estuviera al final de la cola.
+    {
       const order = jobOrderIndex(a.job) - jobOrderIndex(b.job);
       if (order) return order;
     }
