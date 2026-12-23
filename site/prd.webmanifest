@@ -1,0 +1,26 @@
+{
+  "name": "Tiempos de piso",
+  "short_name": "Tiempos",
+  "description": "Inicio y fin de operaciones por lectura de OT",
+  "start_url": "./prd.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070d13",
+  "theme_color": "#070d13",
+  "lang": "es-MX",
+  "icons": [
+    {
+      "src": "./prd-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./prd-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

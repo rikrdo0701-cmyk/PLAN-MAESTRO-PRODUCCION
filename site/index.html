@@ -5386,7 +5386,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       last: null,
       hasAnchor: items.some((op) => hasOperationAnchor(op)),
       orderIndex: selectedOrder.has(normalizeKey(items[0]?.ot)) ? selectedOrder.get(normalizeKey(items[0]?.ot)) : Number.MAX_SAFE_INTEGER,
-    })).sort((a, b) => normalizePriority(a.operations[0]?.prioridad) - normalizePriority(b.operations[0]?.prioridad));
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden de cola (orderIndex) define el orden en que
+    // el motor evalua los jobs, no la prioridad de las operaciones. Antes se ordenaba por prioridad
+    // (normalizePriority), y si dos OTs tenian prioridades cercanas (ej. 91 y 93) el orden relativo
+    // no coincidia con la cola. orderIndex es la posicion exacta en selectedOts.
+    })).sort((a, b) => (a.orderIndex ?? Number.MAX_SAFE_INTEGER) - (b.orderIndex ?? Number.MAX_SAFE_INTEGER));
   }
 
   function expandAdditionalToolOperations(state, operations) {
@@ -5590,7 +5594,12 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
   }
 
   function compareFirstOperationCandidates(a, b, strategy, context) {
-    if (usesOrderedStartFlow(strategy, context)) {
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden de cola (orderIndex) manda SIEMPRE para
+    // la primera operacion de cada OT, no solo en modo rapido. Antes solo se usaba orderIndex
+    // en usesOrderedStartFlow (fastQualityMode/flow_balanced); en otros modos la prioridad
+    // (normalizePriority) decidia, y si una OT programada conservaba prioridad 1 de un plan
+    // anterior, saltaba al frente aunque estuviera al final de la cola.
+    {
       const order = jobOrderIndex(a.job) - jobOrderIndex(b.job);
       if (order) return order;
     }
@@ -5649,14 +5658,18 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
   }
 
   function compareReadyCandidates(a, b, firstOperation, strategy, context) {
-    const anchorTierA = a.job?.hasAnchor ? 0 : 1;
-    const anchorTierB = b.job?.hasAnchor ? 0 : 1;
-    if (anchorTierA !== anchorTierB) return anchorTierA - anchorTierB;
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden visible de la cola (orderIndex / prioridad)
+    // define el arranque de cada OT incluso cuando una operacion ya tiene fecha+ancla de un plan
+    // anterior. Antes el anchorTier (hasAnchor) ganaba siempre el primer hueco sobre OTs nuevas,
+    // lo que reordenaba la cola al generar si una OT ya programada conservaba sus fechas viejas.
+    // El orderIndex para primera operacion y la prioridad van ANTES que anchorTier.
     const isFirstA = Boolean(a.job.operations[0]) && a.op === a.job.operations[0];
     const isFirstB = Boolean(b.job.operations[0]) && b.op === b.job.operations[0];
+    // Primera operacion: manda el orden de cola (orderIndex dentro de usesOrderedStartFlow
+    // y prioridad despues). Las OTs ancladas (hasAnchor) ya no tienen tier prioritario.
+    if (isFirstA && isFirstB) return compareFirstOperationCandidates(a, b, strategy, context);
     if (isFirstA && !isFirstB) return usesOrderedStartFlow(strategy, context) ? compareFirstAndSuccessorCandidates(a, b) : -1;
     if (!isFirstA && isFirstB) return usesOrderedStartFlow(strategy, context) ? -compareFirstAndSuccessorCandidates(b, a) : 1;
-    if (isFirstA && isFirstB) return compareFirstOperationCandidates(a, b, strategy, context);
     if (strategy === "flow_balanced" || context?.fastQualityMode === true) return compareFlowReadyCandidates(a, b, context);
     const stateA = a.job?.state || a.context?.state || {};
     const stateB = b.job?.state || b.context?.state || {};
@@ -8227,6 +8240,7 @@ function operationToolKey(op, state) {
 
   function prepareDraftForReschedule(state, ots) {
     const selected = new Set((ots || state?.selectedOts || []).map(normalize).filter(Boolean));
+    const locked = new Set((state?.lockedOts || []).map(normalize).filter(Boolean));
     return {
       ...(state || {}),
       operations: (state?.operations || [])
@@ -8236,10 +8250,11 @@ function operationToolKey(op, state) {
             normalize(operation?.operationState) === "COMPLETADA";
           const preserved = !selected.has(ot) || isHistorical(operation) || completed;
           if (preserved) return { ...operation };
-          // Ancla: operaciones incompletas seleccionadas con inicio completo
-          // (fecha + hora) conservan fechas y operador; el motor las adelanta
-          // si hay hueco antes o las mantiene en su fecha si no lo hay.
-          if (String(operation?.fechaInicio || "").trim() && String(operation?.horaInicio || "").trim()) {
+          // Ancla (fechaInicio + horaInicio) SOLO se conserva si la OT esta bloqueada
+          // con candado (lockedOts). DECISION DEL USUARIO 2026-12-23: una OT sin candado
+          // pierde sus fechas viejas al regenerar, asi el orden de cola (RULE-ORD-001)
+          // define el arranque sin que anclas residuales de planes anteriores reordenen.
+          if (locked.has(ot) && String(operation?.fechaInicio || "").trim() && String(operation?.horaInicio || "").trim()) {
             return {
               ...operation,
               needsReschedule: false,
@@ -12784,11 +12799,14 @@ function normalizeState() {
   state.expandedCts = Array.isArray(state.expandedCts) ? state.expandedCts : [];
   for (const op of state.operations) op.locked = state.lockedOts.includes(op.ot);
   let movablePriority = 1;
+  // RULE-ORD-001: El orden visible de la cola define la prioridad 1..N para TODAS las OTs,
+  // incluidas las programadas. Antes se saltaban las programadas (isProgrammedJobStatus) para
+  // alinear con applyQueuePriorities, pero eso dejaba su prioridad vieja (p. ej. 1 de un plan
+  // anterior) y buildJobs (planner-core.js) ordenaba los jobs por esa prioridad vieja, haciendo
+  // que una OT al final de la cola con prioridad residual 1 se programara antes que una al inicio
+  // con prioridad 2. Ahora se asigna prioridad fresca a TODAS las OTs segun su posicion en la
+  // cola. applyQueuePriorities (linea 4931) se actualiza igual.
   state.selectedOts.forEach((ot) => {
-    // Mismo criterio que applyQueuePriorities (RULE-BAL-008): una OT programada no recibe
-    // prioridad de cola ni consume un numero; antes este lazo la numeraba y al siguiente
-    // applyQueuePriorities las no programadas saltaban de numero.
-    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => { op.prioridad = movablePriority; });
     movablePriority += 1;
   });
@@ -15668,9 +15686,13 @@ function canReorderSelectedJobs(sourceOt, targetOt, options = {}) {
 }
 
 function applyQueuePriorities() {
+  // RULE-ORD-001 (ACTUALIZADO 2026-12-23): asigna prioridad 1..N a TODAS las OTs segun su
+  // posicion en la cola, incluidas programadas. Antes se saltaban las programadas para que
+  // buildJobs (planner-core.js) no las ordenara por prioridad vieja, pero eso hacia que una
+  // OT programada al final de la cola conservara prioridad 1 de un plan anterior y el motor
+  // la programara antes que OTs al inicio de la cola.
   let priority = 1;
   state.selectedOts.forEach((ot) => {
-    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => {
       op.prioridad = priority;
       op.log = appendLog(op.log, "PRIORIDAD_COLA_APP");

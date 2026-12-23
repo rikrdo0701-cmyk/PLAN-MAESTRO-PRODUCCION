@@ -1,0 +1,1992 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <!-- Fuente de la pagina de piso. Edita src/web/prd y ejecuta npm run build. -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#070d13" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="./prd.webmanifest" />
+    <link rel="icon" href="data:," />
+    <title>Tiempos de piso</title>
+    <style>
+/* ESTILOS DE /prd.html — telefono del piso, una mano, con guantes.
+ *
+ * REGLAS QUE NO SON DECORACION:
+ * - Todo se mide en `dvh`, no en `vh`: con la barra de direcciones de Chrome, `100vh`
+ *   deja el boton de abajo debajo del borde. Y con `env(safe-area-inset-bottom)` el
+ *   boton no cae en la barra de gestos del telefono.
+ * - El video NO se apaga al cambiar de pantalla: sigue encendido detras de la hoja. Las
+ *   pantallas de datos son opacas a proposito (ver "hojas"): ya leida la OT, lo que importa
+ *   es el dato, no el video, y no se vuelve a pedir permiso de camara.
+ * - Objetivos tactiles de 56px minimo: se usa de pie, con prisa y a veces con guantes.
+ * - El color del ciclo (verde / ambar / rojo / gris) sale de `data-tono`, que pone
+ *   prd-app.js con la decision de prd-core.js. Aqui solo se elige el color.
+ * - `prefers-reduced-motion` apaga la linea del escaner y las transiciones.
+ */
+:root {
+  --fondo: #070d13;
+  --panel: rgba(15, 23, 32, 0.94);
+  --panel-suave: rgba(148, 163, 184, 0.12);
+  --borde: rgba(148, 163, 184, 0.24);
+  --texto: #f1f5f9;
+  --texto-tenue: #94a3b8;
+  --acento: #14b8a6;
+  --acento-fuerte: #0d9488;
+  --verde: #22c55e;
+  --ambar: #f59e0b;
+  --rojo: #ef4444;
+  --gris: #64748b;
+  --radio: 18px;
+  --radio-chico: 12px;
+  --sombra: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+body {
+  overflow: hidden;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.prd-app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ------------------------------ camara ------------------------------ */
+
+#video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.velo {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, 0.55) 78%),
+    linear-gradient(to bottom, rgba(3, 7, 12, 0.85), rgba(3, 7, 12, 0) 22%, rgba(3, 7, 12, 0) 70%, rgba(3, 7, 12, 0.9));
+}
+
+.pantalla {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(14px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+/* ------------------------------ escanear ------------------------------ */
+
+.pantalla-escanear {
+  justify-content: space-between;
+}
+
+.barra {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kicker {
+  margin: 0;
+  color: var(--acento);
+  font-size: clamp(1rem, min(3.2vw, 2vh), 1.2rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 6px 0 0;
+  font-size: clamp(1.8rem, min(8vw, 5vh), 2.6rem);
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.marco {
+  position: relative;
+  align-self: center;
+  width: min(92vw, 55vh, 700px);
+  aspect-ratio: 2 / 1;
+  border: 2px solid rgba(20, 184, 166, 0.85);
+  border-radius: 20px;
+  box-shadow: 0 0 0 9999px rgba(4, 8, 14, 0.28), inset 0 0 30px rgba(20, 184, 166, 0.14);
+  overflow: hidden;
+}
+
+.marco::before,
+.marco::after {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--acento);
+  border-radius: 8px;
+}
+
+.marco::before {
+  top: -2px;
+  left: -2px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.marco::after {
+  right: -2px;
+  bottom: -2px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.linea {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--acento), transparent);
+  box-shadow: 0 0 14px rgba(20, 184, 166, 0.8);
+  animation: barrido 2.1s ease-in-out infinite;
+}
+
+@keyframes barrido {
+  0% { top: 12%; opacity: 0.2; }
+  50% { top: 86%; opacity: 1; }
+  100% { top: 12%; opacity: 0.2; }
+}
+
+.pista {
+  margin: 0;
+  align-self: center;
+  max-width: 30ch;
+  text-align: center;
+  color: var(--texto-tenue);
+  font-size: clamp(1.2rem, min(4.8vw, 2.8vh), 1.6rem);
+  line-height: 1.4;
+}
+
+.estado {
+  min-height: 1.5rem;
+  align-self: center;
+  text-align: center;
+  font-size: clamp(1.2rem, min(5vw, 3vh), 1.6rem);
+  font-weight: 600;
+  color: var(--texto);
+}
+
+.sin-camara {
+  align-self: center;
+  max-width: 32ch;
+  padding: 16px 18px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  border-radius: var(--radio-chico);
+  background: rgba(127, 29, 29, 0.35);
+  color: #fecaca;
+  font-size: clamp(1.1rem, min(4.6vw, 2.6vh), 1.4rem);
+  line-height: 1.45;
+}
+
+.icono {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--borde);
+  border-radius: 50%;
+  background: rgba(15, 23, 32, 0.7);
+  color: var(--texto);
+  cursor: pointer;
+}
+
+.icono[aria-pressed="true"] {
+  background: var(--acento);
+  color: #04211d;
+  border-color: var(--acento);
+}
+
+.icono svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------ hojas ------------------------------ */
+
+/* LA CAMARA DESAPARECE CUANDO YA LEYO. Decision del usuario (2026-11-12): al leer la OT
+ * no hace falta ver el video, hacen falta los DATOS. Antes la hoja era una tarjeta al pie
+ * del video y el texto quedaba en 0.9rem: de pie, con guantes y con la luz del piso, no se
+ * leia. Ahora la hoja ocupa toda la pantalla, el video queda detras (sigue encendido, no se
+ * vuelve a pedir permiso) y la letra crece con `clamp()`: el numero de OT manda y los datos
+ * se leen de un vistazo. El boton de abajo se queda pegado al borde: con la lista larga no
+ * hay que buscar el boton.
+ */
+.pantalla-hoja {
+  justify-content: stretch;
+  padding: 0;
+  background: var(--fondo);
+}
+
+.hoja {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: calc(18px + env(safe-area-inset-top)) 20px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: var(--fondo);
+  animation: aparecer 0.18s ease-out;
+}
+
+/* Ningun bloque de la hoja se encoge cuando el contenido no cabe: sin esto, con el aviso
+ * de cantidad o dos corridas abiertas, la fila de corridas se aplastaba y se veian solo
+ * las puntas de las pastillas. Lo que no cabe se desplaza; no se deforma. */
+.hoja > * {
+  flex: 0 0 auto;
+}
+
+@keyframes aparecer {
+  from { opacity: 0.35; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.ot {
+  margin: 6px 0 10px;
+  font-size: clamp(3.6rem, min(20vw, 8.5vh), 6rem);
+  line-height: 1;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.operacion {
+  margin: 0 0 4px;
+  color: var(--texto);
+  font-size: clamp(1.3rem, min(5.2vw, 3vh), 1.8rem);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* Etiqueta arriba y valor abajo, a todo el ancho: la descripcion es larga y en dos
+ * columnas se partia en tiras de dos palabras. La tarjeta crece con la pantalla y las
+ * filas se reparten dentro de ella, con una linea entre cada una: el espacio en blanco
+ * queda DENTRO de una ficha y se lee como tabla, no como un hueco suelto. */
+.datos {
+  display: grid;
+  gap: 0;
+  margin: 14px 0 4px;
+  padding: 4px 20px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--panel-suave);
+}
+
+.datos > div {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--borde);
+}
+
+.datos > div:first-child {
+  border-top: 0;
+}
+
+.datos dt {
+  color: var(--texto-tenue);
+  font-size: clamp(0.95rem, min(3.5vw, 2.2vh), 1.2rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.datos dd {
+  margin: 0;
+  text-align: left;
+  font-size: clamp(2.2rem, min(9vw, 6vh), 3.8rem);
+  font-weight: 650;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* EL DATO OCUPA LA PANTALLA, no se apila arriba (RULE-PRD-009, ajuste 2026-11-12).
+ * Antes, en un telefono alto, los datos quedaban apiñados arriba y media pantalla en
+ * blanco. Aqui el bloque crece y reparte sus filas a lo alto; en la pantalla de
+ * finalizar crece el ciclo, que es el numero que se mira. `flex` solo reparte lo que
+ * sobra: en un telefono corto cada bloque conserva su alto natural y la hoja se
+ * desplaza. */
+#pantalla-verificar .datos {
+  flex: 1 1 auto;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+/* En finalizar el espacio libre va al campo de piezas, que es lo unico que se teclea:
+ * un campo alto se acierta con el pulgar y no deja media pantalla muerta. */
+#pantalla-finalizar .cantidad {
+  flex: 1 1 auto;
+  min-height: clamp(76px, 11vh, 108px);
+  max-height: 16vh;
+}
+
+#pantalla-finalizar .ciclo {
+  flex: 0 0 auto;
+}
+
+.campo {
+  display: block;
+  margin: 20px 0 8px;
+  color: var(--texto-tenue);
+  font-size: clamp(0.95rem, min(3.5vw, 2.2vh), 1.15rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.selector,
+.cantidad {
+  width: 100%;
+  min-height: clamp(76px, 10vh, 96px);
+  padding: 14px 18px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: rgba(2, 6, 12, 0.6);
+  color: var(--texto);
+  font: inherit;
+}
+
+.selector {
+  font-size: clamp(1.25rem, min(5vw, 3vh), 1.7rem);
+}
+
+.selector:focus-visible,
+.cantidad:focus-visible,
+.boton:focus-visible,
+.enlace:focus-visible,
+.icono:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.cantidad {
+  min-height: clamp(88px, 13vh, 124px);
+  font-size: clamp(2.8rem, min(14vw, 7.5vh), 4.4rem);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Las flechitas del input numerico no se usan (se teclea con el teclado del telefono) y
+ * en la captura se comen 40 px del campo. */
+.cantidad::-webkit-outer-spin-button,
+.cantidad::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.objetivo {
+  margin: 8px 0 0;
+  min-height: 1.5rem;
+  color: var(--texto-tenue);
+  font-size: clamp(1.1rem, min(4.4vw, 2.5vh), 1.35rem);
+}
+
+.acciones {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  gap: 12px;
+  margin: auto -20px 0;
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--borde);
+  background: var(--fondo);
+}
+
+.boton {
+  flex: 1 1 0;
+  min-height: clamp(76px, 10vh, 96px);
+  padding: 0 22px;
+  border-radius: var(--radio-chico);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: clamp(1.3rem, min(5.2vw, 3vh), 1.6rem);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boton.primario {
+  background: var(--acento);
+  color: #04211d;
+}
+
+.boton.primario:active {
+  background: var(--acento-fuerte);
+}
+
+.boton.secundario {
+  background: transparent;
+  border-color: var(--borde);
+  color: var(--texto);
+}
+
+.boton[disabled] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.boton[data-procesando="true"] {
+  color: transparent;
+  position: relative;
+}
+
+.boton[data-procesando="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  border-top-color: transparent;
+  color: #04211d;
+  animation: girar 0.7s linear infinite;
+}
+
+@keyframes girar {
+  to { transform: rotate(360deg); }
+}
+
+.enlace {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  margin: 14px 0 0;
+  padding: 16px;
+  border: 0;
+  background: none;
+  color: var(--acento);
+  font: inherit;
+  font-size: clamp(1.15rem, min(4.6vw, 2.7vh), 1.4rem);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.error {
+  margin: 12px 0 0;
+  min-height: 1.5rem;
+  color: #fca5a5;
+  font-size: clamp(1.1rem, min(4.4vw, 2.6vh), 1.35rem);
+  line-height: 1.4;
+}
+
+.aviso {
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: var(--radio-chico);
+  background: rgba(120, 53, 15, 0.35);
+  color: #fde68a;
+  font-size: clamp(1.1rem, min(4.4vw, 2.6vh), 1.35rem);
+  line-height: 1.4;
+}
+
+/* ------------------------------ reloj y ciclo ------------------------------ */
+
+.reloj {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.reloj span {
+  font-size: clamp(2.4rem, min(12vw, 6.5vh), 3.8rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.reloj small {
+  color: var(--texto-tenue);
+  font-size: clamp(1rem, min(4vw, 2.3vh), 1.2rem);
+}
+
+.inicio {
+  width: 100%;
+  margin: 4px 0 0;
+  color: var(--texto-tenue);
+  font-size: clamp(0.95rem, min(3.8vw, 2.2vh), 1.15rem);
+}
+
+.ciclo {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  align-content: center;
+  column-gap: 8px;
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--panel-suave);
+}
+
+.ciclo-valor {
+  font-size: clamp(3.6rem, min(18vw, 9.5vh), 6.2rem);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--gris);
+}
+
+.ciclo-unidad {
+  color: var(--texto-tenue);
+  font-size: clamp(1.1rem, min(4.4vw, 2.6vh), 1.4rem);
+  font-weight: 600;
+}
+
+.ciclo-objetivo {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  color: var(--texto-tenue);
+  font-size: clamp(1.1rem, min(4.2vw, 2.5vh), 1.3rem);
+}
+
+.ciclo-desviacion {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  font-size: clamp(1.2rem, min(4.8vw, 2.8vh), 1.5rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--gris);
+}
+
+.ciclo .barra {
+  grid-column: 1 / -1;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.ciclo .barra > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gris);
+  transition: width 0.18s linear;
+}
+
+.ciclo[data-tono="verde"] .ciclo-valor { color: var(--verde); }
+.ciclo[data-tono="ambar"] .ciclo-valor { color: var(--ambar); }
+.ciclo[data-tono="rojo"] .ciclo-valor { color: var(--rojo); }
+/* `sin-referencia` no pinta alerta: se queda en el gris de arriba. La regla esta
+   escrita para que se vea que el caso existe y no es un olvido. */
+.ciclo[data-tono="sin-referencia"] .ciclo-valor { color: var(--gris); }
+
+.ciclo[data-tono="verde"] .barra > span { background: var(--verde); }
+.ciclo[data-tono="ambar"] .barra > span { background: var(--ambar); }
+.ciclo[data-tono="rojo"] .barra > span { background: var(--rojo); }
+
+.ciclo[data-tono="verde"] .ciclo-desviacion { color: var(--verde); }
+.ciclo[data-tono="ambar"] .ciclo-desviacion { color: var(--ambar); }
+.ciclo[data-tono="rojo"] .ciclo-desviacion { color: var(--rojo); }
+
+/* ------------------------------ corridas abiertas ------------------------------ */
+
+.corridas {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.corridas::-webkit-scrollbar {
+  display: none;
+}
+
+.corrida {
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 12px 18px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-tenue);
+  font: inherit;
+  font-size: clamp(1.1rem, min(4.4vw, 2.6vh), 1.35rem);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.corrida[aria-pressed="true"] {
+  border-color: var(--acento);
+  background: rgba(20, 184, 166, 0.16);
+  color: var(--texto);
+}
+
+/* ------------------------------ aviso flotante ------------------------------ */
+
+.toast {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 10;
+  padding: 18px 22px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: rgba(15, 23, 32, 0.97);
+  box-shadow: var(--sombra);
+  text-align: center;
+  font-size: clamp(1.2rem, min(4.8vw, 2.8vh), 1.5rem);
+  font-weight: 700;
+  line-height: 1.35;
+  animation: aparecer 0.18s ease-out;
+}
+
+.toast[data-tono="verde"] { border-color: var(--verde); color: var(--verde); }
+.toast[data-tono="ambar"] { border-color: var(--ambar); color: var(--ambar); }
+.toast[data-tono="rojo"] { border-color: var(--rojo); color: #fca5a5; }
+.toast[data-tono="error"] { border-color: var(--rojo); color: #fca5a5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .linea { animation: none; top: 50%; }
+  .hoja,
+  .toast { animation: none; }
+  .ciclo .barra > span { transition: none; }
+  .boton[data-procesando="true"]::after { animation: none; }
+}
+    </style>
+  </head>
+  <body>
+    <div class="prd-app" id="app">
+      <!-- El video vive fuera de las pantallas: al pasar de escanear a verificar o a
+           finalizar NO se apaga. Solo se pausa el reconocimiento. -->
+      <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+      <div class="velo" aria-hidden="true"></div>
+
+      <!-- ------------------------------ escanear ------------------------------ -->
+      <section class="pantalla pantalla-escanear" id="pantalla-escanear" aria-label="Escanear OT">
+        <header class="barra">
+          <div>
+            <p class="kicker">Tiempos de piso</p>
+            <h1>Escanea la OT</h1>
+          </div>
+          <button class="icono" id="boton-linterna" type="button" aria-label="Linterna" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 5-2 3v9h-4v-9L8 8z" /></svg>
+          </button>
+        </header>
+
+        <div class="marco" aria-hidden="true"><span class="linea"></span></div>
+
+        <p class="pista" id="pista">Apunta al código de barras de la hoja, en horizontal.</p>
+        <div class="estado" id="estado-escanear" role="status" aria-live="polite"></div>
+        <div class="sin-camara" id="sin-camara" hidden></div>
+      </section>
+
+      <!-- ------------------------------ verificar ------------------------------ -->
+      <section class="pantalla pantalla-hoja" id="pantalla-verificar" hidden aria-label="Verificar OT">
+        <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="verificar-titulo">
+          <p class="kicker" id="verificar-titulo">OT escaneada</p>
+          <p class="ot" id="verificar-ot">—</p>
+
+          <dl class="datos">
+            <div><dt>Artículo</dt><dd id="verificar-articulo">—</dd></div>
+            <div><dt>Descripción</dt><dd id="verificar-descripcion">—</dd></div>
+            <div><dt>Cantidad</dt><dd id="verificar-cantidad">—</dd></div>
+          </dl>
+
+          <label class="campo" for="selector-operacion">Operación a iniciar</label>
+          <select id="selector-operacion" class="selector">
+            <option value="">Elegir operación…</option>
+          </select>
+          <p class="objetivo" id="verificar-objetivo"></p>
+
+          <p class="error" id="error-verificar" role="alert"></p>
+
+          <div class="acciones">
+            <button class="boton secundario" id="boton-cancelar-verificar" type="button">Cancelar</button>
+            <button class="boton primario" id="boton-iniciar" type="button" disabled>Iniciar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------ finalizar ------------------------------ -->
+      <section class="pantalla pantalla-hoja" id="pantalla-finalizar" hidden aria-label="Finalizar corrida">
+        <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="finalizar-ot">
+          <p class="kicker">Corrida abierta</p>
+          <p class="ot" id="finalizar-ot">—</p>
+          <p class="operacion" id="finalizar-operacion">—</p>
+
+          <div class="corridas" id="corridas" role="group" aria-label="Corridas abiertas de esta OT"></div>
+
+          <div class="reloj">
+            <span id="reloj">00:00</span>
+            <small>desde el inicio</small>
+            <p class="inicio" id="inicio"></p>
+          </div>
+
+          <label class="campo" for="cantidad">Piezas de esta corrida</label>
+          <input
+            id="cantidad"
+            class="cantidad"
+            type="number"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            min="1"
+            step="1"
+            placeholder="0"
+            autocomplete="off"
+          />
+          <p class="aviso" id="aviso-cantidad" hidden></p>
+
+          <div class="ciclo" id="ciclo" data-tono="sin-referencia">
+            <span class="ciclo-valor" id="ciclo-valor">—</span>
+            <span class="ciclo-unidad">min/pza</span>
+            <span class="ciclo-desviacion" id="ciclo-desviacion"></span>
+            <span class="ciclo-objetivo" id="ciclo-objetivo">sin ciclo de referencia</span>
+            <div class="barra" aria-hidden="true"><span id="ciclo-barra"></span></div>
+          </div>
+
+          <p class="error" id="error-finalizar" role="alert"></p>
+
+          <button class="enlace" id="boton-otra-operacion" type="button" hidden>Iniciar otra operación de esta OT</button>
+
+          <div class="acciones">
+            <button class="boton secundario" id="boton-cancelar-finalizar" type="button">Cancelar</button>
+            <button class="boton primario" id="boton-finalizar" type="button" disabled>Finalizar</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <script>
+/**
+ * LOGICA PURA DE LA PAGINA DE PISO (/prd.html).
+ *
+ * POR QUE ESTE ARCHIVO EXISTE SEPARADO DE prd-app.js. Todo lo que se puede probar sin
+ * camara ni red vive aqui: leer el codigo del lector, armar los cuerpos de las tres
+ * llamadas, calcular el ciclo por pieza, decidir el color y redactar los mensajes. La
+ * pagina solo mueve cosas y pinta; si una regla se equivoca, se ve en la prueba y no
+ * en el piso.
+ *
+ * LAS TRES REGLAS QUE NO SE PUEDEN MOVER DE AQUI, y por que:
+ *
+ * 1. EL CICLO POR PIEZA ES EL MISMO QUE CALCULA LA BASE. `prdtiempo_finalizar`
+ *    (docs/schema-prdtiempo.sql) hace round(segundos / 60 / cantidad, 2). Aqui se
+ *    calcula igual para poder ensenar el numero EN VIVO mientras se teclea la
+ *    cantidad. Despues de guardar manda el numero que devuelve la funcion, no este:
+ *    el de aqui es una vista previa y puede diferir en el ultimo centesimo por el
+ *    redondeo de punto flotante.
+ *
+ * 2. EL COLOR COMPARA EL CICLO REAL CONTRA `operations.tiempo_ciclo`, que esta en
+ *    MINUTOS POR PIEZA (el plan hace ciclo x piezas). Verde cuando el real es igual o
+ *    menor al objetivo, ambar hasta 10% arriba, rojo arriba de eso, y gris cuando la
+ *    operacion no trae objetivo (tiempo_ciclo en 0). El 10% es una decision del
+ *    usuario: un 2% arriba de rojo pintaria todo de rojo y el color dejaria de decir
+ *    algo.
+ *
+ * 3. LA HORA ES LA DEL TELEFONO, por decision del usuario, y viaja como instante ISO
+ *    (con zona). No se convierte a hora local ni se recorta: la base la guarda como
+ *    timestamptz y el ciclo sale de la diferencia de instantes, no de la hora de
+ *    pared.
+ *
+ * NO HACE RED. No conoce fetch, ni Supabase, ni el DOM: recibe datos y devuelve
+ * datos. Es lo que permite probarla con `node --test` sin navegador.
+ */
+(function prdCoreFactory(root) {
+  "use strict";
+
+  /** Las cuatro salidas del semaforo. `sin-referencia` no es un color de alerta:
+   *  es "no hay con que comparar" y se pinta gris. */
+  const TONOS = Object.freeze({
+    VERDE: "verde",
+    AMBAR: "ambar",
+    ROJO: "rojo",
+    SIN_REFERENCIA: "sin-referencia",
+  });
+
+  /** Margen sobre el objetivo que todavia se considera "casi". Decision del usuario. */
+  const MARGEN_AMBAR = 0.10;
+
+  /** El codigo Code 128 de la OT imprime solo digitos. Se acepta hasta 20 por si el
+   *  folio crece; mas que eso es ruido de lectura o un codigo de otro documento. */
+  const FORMATO_OT = /^[0-9]{1,20}$/;
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  /** Los motivos que devuelven las funciones de la base. Se nombran aqui para que la
+   *  pagina no escriba cadenas sueltas: si el SQL cambia un motivo, esta lista es el
+   *  unico lugar que hay que tocar. */
+  const MOTIVOS = Object.freeze({
+    OT_INVALIDA: "ot_invalida",
+    NO_ENCONTRADA: "no_encontrada",
+    CERRADA: "cerrada",
+    OPERACION_INVALIDA: "operacion_invalida",
+    HORA_INVALIDA: "hora_invalida",
+    CANTIDAD_INVALIDA: "cantidad_invalida",
+    ID_INVALIDA: "id_invalida",
+    YA_FINALIZADA: "ya_finalizada",
+  });
+
+  function texto(valor) {
+    return String(valor == null ? "" : valor).trim();
+  }
+
+  function numero(valor) {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /**
+   * El codigo que entrego el lector, con lo que sobra quitado.
+   *
+   * Code 128 puede venir con espacios o saltos de linea al final, y el lector a veces
+   * entrega el texto con relleno. Se recorta; NO se quitan caracteres de en medio ni
+   * se "corrige" O por 0: si el codigo trae letras es otro documento o una lectura
+   * mala, y adivinar produce una OT equivocada con datos de otra.
+   */
+  function leerOt(codigo) {
+    const ot = texto(codigo);
+    if (!FORMATO_OT.test(ot)) {
+      return { ok: false, motivo: MOTIVOS.OT_INVALIDA, ot };
+    }
+    return { ok: true, ot };
+  }
+
+  function esOtValida(codigo) {
+    return FORMATO_OT.test(texto(codigo));
+  }
+
+  /** La hora del telefono como instante ISO, que es lo que acepta `timestamptz`. */
+  function horaISO(fecha) {
+    const valor = fecha instanceof Date ? fecha : new Date(fecha);
+    if (!(valor instanceof Date) || Number.isNaN(valor.getTime())) return "";
+    return valor.toISOString();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cuerpos de las tres llamadas.
+  //
+  // Se arman aqui y no en la pagina por una razon concreta: probar que el nombre del
+  // parametro coincide con el de la funcion en SQL (`p_ot`, `p_operacion_id`,
+  // `p_hora_inicio`, `p_dispositivo`, `p_id`, `p_cantidad`, `p_hora_fin`) es barato
+  // en una prueba y caro en el piso: PostgREST responde 404 "function not found" y
+  // desde el telefono eso se ve igual que "no hay red".
+  // ---------------------------------------------------------------------------
+
+  function cuerpoEscanear(codigo) {
+    const lectura = leerOt(codigo);
+    if (!lectura.ok) return { ok: false, motivo: lectura.motivo };
+    return { ok: true, cuerpo: { p_ot: lectura.ot } };
+  }
+
+  function cuerpoIniciar(partes) {
+    const datos = partes || {};
+    const lectura = leerOt(datos.ot);
+    if (!lectura.ok) return { ok: false, motivo: lectura.motivo };
+
+    const operacionId = texto(datos.operacionId);
+    if (!operacionId) return { ok: false, motivo: MOTIVOS.OPERACION_INVALIDA };
+
+    const hora = horaISO(datos.horaInicio);
+    if (!hora) return { ok: false, motivo: MOTIVOS.HORA_INVALIDA };
+
+    return {
+      ok: true,
+      cuerpo: {
+        p_ot: lectura.ot,
+        p_operacion_id: operacionId,
+        p_hora_inicio: hora,
+        p_dispositivo: texto(datos.dispositivo).slice(0, 80),
+      },
+    };
+  }
+
+  function esCantidadValida(cantidad) {
+    const n = Number(cantidad);
+    return Number.isInteger(n) && n > 0;
+  }
+
+  function cuerpoFinalizar(partes) {
+    const datos = partes || {};
+
+    const id = texto(datos.id);
+    if (!UUID.test(id)) return { ok: false, motivo: MOTIVOS.ID_INVALIDA };
+
+    if (!esCantidadValida(datos.cantidad)) return { ok: false, motivo: MOTIVOS.CANTIDAD_INVALIDA };
+
+    const hora = horaISO(datos.horaFin);
+    if (!hora) return { ok: false, motivo: MOTIVOS.HORA_INVALIDA };
+
+    return {
+      ok: true,
+      cuerpo: {
+        p_id: id,
+        p_cantidad: Number(datos.cantidad),
+        p_hora_fin: hora,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ciclo por pieza.
+  // ---------------------------------------------------------------------------
+
+  /** Redondeo a 2 decimales, el mismo que hace `round(..., 2)` en la base. */
+  function redondear2(valor) {
+    return Math.round((valor + Number.EPSILON) * 100) / 100;
+  }
+
+  /**
+   * Minutos por pieza a partir de los segundos de la corrida.
+   *
+   * Devuelve null cuando no hay con que calcular (cantidad no positiva o tiempo
+   * negativo): null se pinta "sin ciclo", no 0, para no ensenar un ciclo perfecto que
+   * nadie midio.
+   */
+  function cicloPorPiezaMin(segundos, cantidad) {
+    const s = Number(segundos);
+    const piezas = Number(cantidad);
+    if (!Number.isFinite(s) || s < 0) return null;
+    if (!Number.isInteger(piezas) || piezas <= 0) return null;
+    return redondear2(s / 60 / piezas);
+  }
+
+  /** Lo mismo, recibiendo las dos horas. Sirve para refrescar el ciclo del reloj. */
+  function cicloEntreFechas(inicio, fin, cantidad) {
+    const desde = inicio instanceof Date ? inicio : new Date(inicio);
+    const hasta = fin instanceof Date ? fin : new Date(fin);
+    if (Number.isNaN(desde.getTime()) || Number.isNaN(hasta.getTime())) return null;
+    return cicloPorPiezaMin((hasta.getTime() - desde.getTime()) / 1000, cantidad);
+  }
+
+  /** Segundos transcurridos entre dos instantes, nunca negativos. */
+  function segundosEntre(inicio, fin) {
+    const desde = inicio instanceof Date ? inicio : new Date(inicio);
+    const hasta = fin instanceof Date ? fin : new Date(fin);
+    if (Number.isNaN(desde.getTime()) || Number.isNaN(hasta.getTime())) return 0;
+    return Math.max(0, Math.floor((hasta.getTime() - desde.getTime()) / 1000));
+  }
+
+  // ---------------------------------------------------------------------------
+  // El semaforo del ciclo.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Color del ciclo real contra el objetivo de la operacion.
+   *
+   * Devuelve { tono, etiqueta, desviacion }:
+   *   tono        verde | ambar | rojo | sin-referencia (ver TONOS)
+   *   etiqueta    texto corto para el numero grande
+   *   desviacion  porcentaje entero arriba (+) o abajo (-) del objetivo, o null
+   *
+   * Un objetivo de 0 (o vacio) significa que la operacion no tiene tiempo de ciclo
+   * capturado: se pinta gris y se dice, en vez de comparar contra 0 y salir siempre
+   * rojo.
+   */
+  function colorCiclo(real, objetivo) {
+    const meta = Number(objetivo);
+
+    if (!(meta > 0)) {
+      return { tono: TONOS.SIN_REFERENCIA, etiqueta: "sin ciclo de referencia", desviacion: null };
+    }
+    // `Number(null)` es 0: sin este rodeo, un ciclo que todavia no existe (null) se
+    // pintaria VERDE por "0 min/pza", que es el mejor tiempo posible y una mentira.
+    if (real == null || real === "") {
+      return { tono: TONOS.SIN_REFERENCIA, etiqueta: "sin ciclo de referencia", desviacion: null };
+    }
+    const ciclo = Number(real);
+    if (!Number.isFinite(ciclo) || ciclo < 0) {
+      return { tono: TONOS.SIN_REFERENCIA, etiqueta: "sin ciclo de referencia", desviacion: null };
+    }
+
+    const razon = ciclo / meta;
+    const desviacion = Math.round((razon - 1) * 100);
+
+    if (razon <= 1) return { tono: TONOS.VERDE, etiqueta: "en objetivo", desviacion };
+    if (razon <= 1 + MARGEN_AMBAR) return { tono: TONOS.AMBAR, etiqueta: "cerca del límite", desviacion };
+    return { tono: TONOS.ROJO, etiqueta: "arriba del objetivo", desviacion };
+  }
+
+  /** El texto del objetivo debajo del ciclo: "1.50 min/pza" o el aviso de que no hay. */
+  function etiquetaObjetivo(objetivo) {
+    const meta = Number(objetivo);
+    if (!(meta > 0)) return "sin ciclo de referencia";
+    return formatearCiclo(meta) + " min/pza";
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lo que se ensena y lo que se avisa.
+  // ---------------------------------------------------------------------------
+
+  function formatearCiclo(minutos) {
+    if (minutos == null || !Number.isFinite(Number(minutos))) return "-";
+    return Number(minutos).toFixed(2);
+  }
+
+  /** Reloj de la corrida: mm:ss y, si pasa de una hora, hh:mm:ss. */
+  function textoDuracion(segundos) {
+    const total = Math.max(0, Math.floor(Number(segundos) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const dos = (n) => String(n).padStart(2, "0");
+    return h > 0 ? dos(h) + ":" + dos(m) + ":" + dos(s) : dos(m) + ":" + dos(s);
+  }
+
+  /** Aviso NO bloqueante cuando se capturan mas piezas de las que pide la OT. */
+  function avisoCantidad(cantidad, cantidadOt) {
+    if (!esCantidadValida(cantidad)) return "";
+    const pedidas = Number(cantidadOt);
+    if (!Number.isInteger(pedidas) || pedidas <= 0) return "";
+    if (Number(cantidad) <= pedidas) return "";
+    return "Capturaste " + cantidad + " piezas y la OT pide " + pedidas + ". Se puede guardar igual.";
+  }
+
+  /**
+   * Que pantalla sigue despues de escanear.
+   *
+   *   escanear   no se puede seguir (OT invalida, no encontrada o cerrada) y hay un
+   *              mensaje que decir
+   *   finalizar  la OT ya tiene una corrida abierta: se captura la cantidad de ESA
+   *              corrida. Si hay varias (varias operaciones abiertas), la primera es
+   *              la mas reciente: el SQL las devuelve ordenadas por hora de inicio
+   *              de la mas nueva a la mas vieja
+   *   verificar  OT abierta sin corridas: se elige operacion e inicia
+   */
+  function decidirPantalla(escaneo) {
+    if (!escaneo || escaneo.ok !== true) {
+      return { pantalla: "escanear", mensaje: mensajeEscaneo(escaneo) };
+    }
+    const abiertas = Array.isArray(escaneo.abiertas) ? escaneo.abiertas : [];
+    if (abiertas.length > 0) {
+      return { pantalla: "finalizar", corrida: abiertas[0], abiertas };
+    }
+    return { pantalla: "verificar", operaciones: Array.isArray(escaneo.operaciones) ? escaneo.operaciones : [] };
+  }
+
+  /** El mensaje de un escaneo que no deja seguir. Nunca inventa datos de la OT. */
+  function mensajeEscaneo(escaneo) {
+    const motivo = texto(escaneo && escaneo.motivo);
+    const ot = texto(escaneo && escaneo.ot);
+
+    if (motivo === MOTIVOS.OT_INVALIDA) return "Ese código no es una OT.";
+    if (motivo === MOTIVOS.NO_ENCONTRADA) return "La OT " + ot + " no está en el sistema.";
+    if (motivo === MOTIVOS.CERRADA) {
+      const estatus = texto(escaneo && escaneo.estatus);
+      return "La OT " + ot + " ya está cerrada" + (estatus ? " (" + estatus + ")" : "") + ".";
+    }
+    return "No se pudo leer la OT. Intenta otra vez.";
+  }
+
+  /** El mensaje cuando la llamada de iniciar o finalizar falla del lado de la base. */
+  function mensajeError(motivo, contexto) {
+    const datos = contexto || {};
+    switch (texto(motivo)) {
+      case MOTIVOS.NO_ENCONTRADA:
+        return "La OT " + texto(datos.ot) + " ya no está en el sistema.";
+      case MOTIVOS.CERRADA:
+        return "La OT " + texto(datos.ot) + " se cerró mientras trabajabas.";
+      case MOTIVOS.OPERACION_INVALIDA:
+        return "Esa operación no pertenece a la OT. Elige otra.";
+      case MOTIVOS.YA_FINALIZADA:
+        return "Esta corrida ya se había finalizado desde otro teléfono.";
+      case MOTIVOS.CANTIDAD_INVALIDA:
+        return "La cantidad tiene que ser un número entero mayor que cero.";
+      case MOTIVOS.HORA_INVALIDA:
+        return "La hora del teléfono no sirve para esta corrida. Revisa la fecha y la hora del equipo.";
+      case MOTIVOS.ID_INVALIDA:
+        return "No se encontró la corrida que se quiere finalizar.";
+      case MOTIVOS.OT_INVALIDA:
+        return "Ese código no es una OT.";
+      default:
+        return "No se pudo guardar. Intenta otra vez.";
+    }
+  }
+
+  /** Una operacion del desplegable, en una linea: "10 - DOBLADO (DOBLADORA 1)". */
+  function resumenOperacion(operacion) {
+    const op = operacion || {};
+    const secuencia = texto(op.secuencia);
+    const descripcion = texto(op.descripcion);
+    const maquina = texto(op.maquina);
+    const base = (secuencia ? secuencia + " - " : "") + (descripcion || texto(op.operation_id));
+    return maquina ? base + " (" + maquina + ")" : base;
+  }
+
+  /** El texto del aviso despues de guardar, con el ciclo que quedo en la base. */
+  function mensajeFinalizada(resultado) {
+    const datos = resultado || {};
+    const ciclo = formatearCiclo(datos.tiempo_ciclo_min);
+    const color = colorCiclo(datos.tiempo_ciclo_min, datos.ciclo_objetivo_min);
+    return {
+      ciclo,
+      tono: color.tono,
+      etiqueta: color.etiqueta,
+      desviacion: color.desviacion,
+      texto: "Guardado: " + ciclo + " min/pza",
+    };
+  }
+
+  const api = {
+    TONOS,
+    MARGEN_AMBAR,
+    MOTIVOS,
+    leerOt,
+    esOtValida,
+    horaISO,
+    cuerpoEscanear,
+    cuerpoIniciar,
+    cuerpoFinalizar,
+    esCantidadValida,
+    redondear2,
+    cicloPorPiezaMin,
+    cicloEntreFechas,
+    segundosEntre,
+    colorCiclo,
+    etiquetaObjetivo,
+    formatearCiclo,
+    textoDuracion,
+    avisoCantidad,
+    decidirPantalla,
+    mensajeEscaneo,
+    mensajeError,
+    resumenOperacion,
+    mensajeFinalizada,
+  };
+
+  root.PrdCore = api;
+})(typeof window !== "undefined" ? window : globalThis);
+    </script>
+    <script>
+/**
+ * LA PAGINA DE PISO: camara, tres pantallas y las tres llamadas a Supabase.
+ *
+ * QUE HACE Y QUE NO. Aqui vive todo lo que toca el telefono (video, DOM, fetch). Las
+ * reglas (leer el codigo, armar la llamada, calcular el ciclo, elegir el color, decir
+ * el mensaje) estan en prd-core.js y se prueban sin navegador. Si una regla se
+ * equivoca, la prueba lo dice; si esto se equivoca, se ve en el telefono.
+ *
+ * POR QUE UNA SOLA PAGINA Y NO TRES. El video no se apaga entre pantallas: las tres
+ * viven en el mismo documento y solo se muestra una. Cambiar de pantalla es quitar un
+ * `hidden`; no hay navegacion, no hay recarga, no hay permiso de camara otra vez.
+ * Solo se pausa el bucle de reconocimiento, que es lo que gasta bateria.
+ *
+ * POR QUE NO HAY CAPTURA MANUAL DE LA OT. Decision del usuario: si la camara no lee o
+ * el permiso esta negado, la pagina lo dice y no avanza. Teclear el folio a mano abre
+ * la puerta a una OT equivocada con datos de otra orden.
+ *
+ * POR QUE TODO PASA POR `rpc()`. Iniciar y finalizar son las dos unicas escrituras, y
+ * estan juntas a proposito: cuando se agregue la cola offline o el token del operador,
+ * se mete debajo de esta funcion y las pantallas no cambian.
+ *
+ * LA HORA ES LA DEL TELEFONO (decision del usuario). Se manda como instante ISO. No se
+ * guarda la hora del servidor en la fila; el escaneo ya devuelve `servidor_ahora` por
+ * si despues se quiere avisar de un reloj desfasado.
+ */
+(function prdAppFactory(root, doc) {
+  "use strict";
+
+  const CORE = root.PrdCore;
+  const URL_SUPABASE = "";
+  const CLAVE_SUPABASE = "";
+
+  const CLAVE_DISPOSITIVO = "pp_prd_dispositivo";
+  const FORMATOS = ["code_128"];
+
+  /** Cada cuanto se mira un cuadro. 140 ms son ~7 lecturas por segundo: suficiente
+   *  para que se sienta instantaneo y no tanto como para calentar el telefono. */
+  const ESPERA_ENTRE_LECTURAS = 140;
+
+  /** El mismo codigo leido otra vez dentro de esta ventana se ignora. Sin esto, al
+   *  volver a la camara con la hoja todavia enfrente, la pagina entraria sola al
+   *  mismo flujo una y otra vez. */
+  const ENFRIAMIENTO_MISMO_CODIGO = 5000;
+
+  /** Tope de espera de una llamada. Con mala senal, `fetch` puede quedarse colgado
+   *  minutos y el operador no sabe si apreto. */
+  const ESPERA_MAXIMA_MS = 15000;
+
+  const $ = (id) => doc.getElementById(id);
+
+  const estado = {
+    escaneo: null,        // respuesta de prdtiempo_escanear
+    operaciones: [],      // operaciones de la OT, como las devolvio la base
+    corrida: null,        // corrida abierta que se esta finalizando
+    abiertas: [],         // todas las corridas abiertas de la OT
+    procesando: false,
+    detector: null,
+    pista: null,
+    bucle: 0,
+    reloj: 0,
+    ultimoCodigo: "",
+    ultimoCodigoEn: 0,
+    linterna: false,
+    avisoTimer: 0,
+  };
+
+  // ---------------------------------------------------------------------------
+  // Utilidades de pantalla.
+  // ---------------------------------------------------------------------------
+
+  function mostrarPantalla(cual) {
+    ["escanear", "verificar", "finalizar"].forEach((nombre) => {
+      const seccion = $("pantalla-" + nombre);
+      if (seccion) seccion.hidden = nombre !== cual;
+    });
+  }
+
+  function ponerEstado(texto) {
+    const nodo = $("estado-escanear");
+    if (nodo) nodo.textContent = texto || "";
+  }
+
+  function ponerError(cual, texto) {
+    const nodo = $("error-" + cual);
+    if (nodo) nodo.textContent = texto || "";
+  }
+
+  function avisar(texto, tono, ms) {
+    const nodo = $("toast");
+    if (!nodo) return;
+    root.clearTimeout(estado.avisoTimer);
+    nodo.textContent = texto;
+    nodo.dataset.tono = tono || "neutral";
+    nodo.hidden = false;
+    estado.avisoTimer = root.setTimeout(() => { nodo.hidden = true; }, ms || 2400);
+  }
+
+  function ocultarAviso() {
+    root.clearTimeout(estado.avisoTimer);
+    const nodo = $("toast");
+    if (nodo) nodo.hidden = true;
+  }
+
+  function vibrar(patron) {
+    try {
+      if (root.navigator && typeof root.navigator.vibrate === "function") root.navigator.vibrate(patron);
+    } catch (error) {
+      // Un telefono sin vibracion no puede romper el flujo.
+    }
+  }
+
+  function bloquearBoton(boton, bloqueado, textoOcupado) {
+    if (!boton) return;
+    if (bloqueado) {
+      boton.dataset.texto = boton.textContent;
+      boton.dataset.procesando = "true";
+      boton.disabled = true;
+      if (textoOcupado) boton.setAttribute("aria-label", textoOcupado);
+    } else {
+      boton.dataset.procesando = "false";
+      boton.disabled = false;
+      if (boton.dataset.texto) boton.textContent = boton.dataset.texto;
+      boton.removeAttribute("aria-label");
+    }
+  }
+
+  function sinCamara(mensaje) {
+    const nodo = $("sin-camara");
+    if (!nodo) return;
+    nodo.textContent = mensaje;
+    nodo.hidden = false;
+    ponerEstado("");
+    const marco = doc.querySelector(".marco");
+    if (marco) marco.hidden = true;
+    const pista = $("pista");
+    if (pista) pista.hidden = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Red. Un solo camino para todas las llamadas.
+  // ---------------------------------------------------------------------------
+
+  function errorDeRed(mensaje) {
+    const error = new Error(mensaje);
+    error.sinRed = true;
+    return error;
+  }
+
+  async function rpc(nombre, cuerpo) {
+    // Sin red no se intenta: `fetch` tardaria en fallar y el operador no sabria si
+    // apreto. Decision del usuario: avisar y NO guardar nada en el telefono (la cola
+    // offline viene en otra etapa).
+    if (root.navigator && root.navigator.onLine === false) throw errorDeRed("sin_red");
+
+    const control = typeof root.AbortController === "function" ? new root.AbortController() : null;
+    const reloj = control ? root.setTimeout(() => control.abort(), ESPERA_MAXIMA_MS) : 0;
+
+    try {
+      let respuesta;
+      try {
+        respuesta = await root.fetch(URL_SUPABASE + "/rest/v1/rpc/" + nombre, {
+          method: "POST",
+          headers: {
+            apikey: CLAVE_SUPABASE,
+            Authorization: "Bearer " + CLAVE_SUPABASE,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(cuerpo),
+          cache: "no-store",
+          signal: control ? control.signal : undefined,
+        });
+      } catch (error) {
+        throw errorDeRed("sin_red");
+      }
+
+      if (!respuesta.ok) {
+        const detalle = await respuesta.text().catch(() => "");
+        const error = new Error("http_" + respuesta.status);
+        error.status = respuesta.status;
+        error.detalle = String(detalle || "").slice(0, 300);
+        throw error;
+      }
+
+      return await respuesta.json();
+    } finally {
+      if (reloj) root.clearTimeout(reloj);
+    }
+  }
+
+  function mensajeDeError(error) {
+    if (error && error.sinRed) return "Sin conexión. No se guardó nada.";
+    const status = error && error.status;
+    if (status === 401 || status === 403) return "La página no tiene permiso para guardar. Avisa a sistemas.";
+    if (status === 404) return "Falta una función en el servidor. Avisa a sistemas.";
+    if (status >= 500) return "El servidor no respondió. Intenta otra vez.";
+    return "No se pudo conectar. Intenta otra vez.";
+  }
+
+  function dispositivoId() {
+    try {
+      let id = root.localStorage.getItem(CLAVE_DISPOSITIVO);
+      if (!id) {
+        id = typeof root.crypto !== "undefined" && typeof root.crypto.randomUUID === "function"
+          ? root.crypto.randomUUID()
+          : "tel-" + Date.now().toString(36) + "-" + Math.random().toString(16).slice(2, 10);
+        root.localStorage.setItem(CLAVE_DISPOSITIVO, id);
+      }
+      return id;
+    } catch (error) {
+      // Modo privado o almacenamiento bloqueado: el registro se guarda igual, sin
+      // identificar el telefono. No es motivo para impedir el trabajo.
+      return "";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Camara y reconocimiento.
+  // ---------------------------------------------------------------------------
+
+  function mensajeCamara(error) {
+    const nombre = String((error && error.name) || "");
+    if (nombre === "NotAllowedError" || nombre === "SecurityError") {
+      return "No diste permiso de cámara. Ábrelo desde el candado de la barra de direcciones y recarga la página.";
+    }
+    if (nombre === "NotFoundError" || nombre === "OverconstrainedError") return "Este teléfono no tiene una cámara que la página pueda usar.";
+    if (nombre === "NotReadableError") return "Otra aplicación está usando la cámara. Ciérrala y recarga la página.";
+    return "No se pudo abrir la cámara. Recarga la página e intenta otra vez.";
+  }
+
+  async function iniciarCamara() {
+    if (typeof root.BarcodeDetector !== "function") {
+      sinCamara("Este navegador no trae lector de códigos de barras. Abre la página con Chrome en Android.");
+      return;
+    }
+
+    try {
+      const soportados = await root.BarcodeDetector.getSupportedFormats();
+      if (!soportados || soportados.indexOf("code_128") === -1) {
+        sinCamara("Este navegador no puede leer el código Code 128 de la hoja. Abre la página con Chrome en Android.");
+        return;
+      }
+      estado.detector = new root.BarcodeDetector({ formats: FORMATOS });
+    } catch (error) {
+      sinCamara("No se pudo preparar el lector de códigos. Recarga la página.");
+      return;
+    }
+
+    let flujo = null;
+    try {
+      flujo = await root.navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    } catch (error) {
+      sinCamara(mensajeCamara(error));
+      return;
+    }
+
+    const video = $("video");
+    video.srcObject = flujo;
+    try {
+      await video.play();
+    } catch (error) {
+      // Chrome a veces rechaza el play inicial; el video arranca al primer toque.
+    }
+
+    estado.pista = flujo.getVideoTracks()[0] || null;
+    prepararLinterna();
+    reanudarReconocimiento(250);
+  }
+
+  function prepararLinterna() {
+    const boton = $("boton-linterna");
+    if (!boton || !estado.pista) return;
+    const capacidades = typeof estado.pista.getCapabilities === "function" ? estado.pista.getCapabilities() : {};
+    boton.hidden = !capacidades || !capacidades.torch;
+  }
+
+  async function alternarLinterna() {
+    const boton = $("boton-linterna");
+    if (!boton || !estado.pista) return;
+    estado.linterna = !estado.linterna;
+    boton.setAttribute("aria-pressed", estado.linterna ? "true" : "false");
+    try {
+      await estado.pista.applyConstraints({ advanced: [{ torch: estado.linterna }] });
+    } catch (error) {
+      estado.linterna = false;
+      boton.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  function pausarReconocimiento() {
+    root.clearTimeout(estado.bucle);
+    estado.bucle = 0;
+  }
+
+  function reanudarReconocimiento(espera) {
+    pausarReconocimiento();
+    if (!estado.detector || doc.hidden) return;
+    estado.bucle = root.setTimeout(bucle, espera || 0);
+  }
+
+  async function bucle() {
+    if (!estado.detector || estado.procesando || doc.hidden) return;
+
+    const video = $("video");
+    if (!video || video.readyState < 2) {
+      estado.bucle = root.setTimeout(bucle, ESPERA_ENTRE_LECTURAS);
+      return;
+    }
+
+    let codigos = [];
+    try {
+      codigos = await estado.detector.detect(video);
+    } catch (error) {
+      // Un cuadro que no se puede decodificar no es un fallo: se sigue mirando.
+      codigos = [];
+    }
+
+    const leido = (codigos || []).map((c) => String((c && c.rawValue) || "").trim()).find(Boolean);
+    if (leido) {
+      // `alEscanear` decide cuando se reanuda; no se agenda otro cuadro aqui para no
+      // procesar dos lecturas del mismo codigo en paralelo.
+      await alEscanear(leido);
+      return;
+    }
+
+    estado.bucle = root.setTimeout(bucle, ESPERA_ENTRE_LECTURAS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Escanear -> verificar o finalizar.
+  // ---------------------------------------------------------------------------
+
+  function codigoRepetido(codigo) {
+    const ahora = Date.now();
+    if (codigo === estado.ultimoCodigo && ahora - estado.ultimoCodigoEn < ENFRIAMIENTO_MISMO_CODIGO) return true;
+    estado.ultimoCodigo = codigo;
+    estado.ultimoCodigoEn = ahora;
+    return false;
+  }
+
+  async function alEscanear(texto) {
+    if (estado.procesando) {
+      reanudarReconocimiento(ESPERA_ENTRE_LECTURAS);
+      return;
+    }
+    if (codigoRepetido(texto)) {
+      reanudarReconocimiento(ESPERA_ENTRE_LECTURAS);
+      return;
+    }
+
+    const lectura = CORE.leerOt(texto);
+    if (!lectura.ok) {
+      avisar(CORE.mensajeEscaneo({ motivo: lectura.motivo }), "error", 2200);
+      reanudarReconocimiento(600);
+      return;
+    }
+
+    estado.procesando = true;
+    pausarReconocimiento();
+    vibrar(25);
+    ponerEstado("Buscando la OT " + lectura.ot + "…");
+    ocultarAviso();
+
+    try {
+      const respuesta = await rpc("prdtiempo_escanear", { p_ot: lectura.ot });
+      const decision = CORE.decidirPantalla(respuesta);
+
+      if (decision.pantalla === "escanear") {
+        // Primero se vuelve a la camara y despues se avisa: `volverAEscanear` limpia
+        // el aviso, asi que al reves el mensaje no se alcanzaria a leer.
+        volverAEscanear(1400);
+        avisar(decision.mensaje, "error", 3200);
+        return;
+      }
+
+      estado.escaneo = respuesta;
+      if (decision.pantalla === "finalizar") abrirFinalizar(decision.corrida, decision.abiertas);
+      else abrirVerificar(decision.operaciones);
+      ponerEstado("");
+    } catch (error) {
+      volverAEscanear(1600);
+      avisar(mensajeDeError(error), "error", 3200);
+    } finally {
+      estado.procesando = false;
+    }
+  }
+
+  function texto(valor) {
+    return String(valor == null ? "" : valor).trim();
+  }
+
+  function abrirVerificar(operaciones) {
+    const datos = estado.escaneo || {};
+    $("verificar-ot").textContent = texto(datos.ot) || "—";
+    $("verificar-articulo").textContent = texto(datos.articulo) || "—";
+    $("verificar-descripcion").textContent = texto(datos.descripcion) || "—";
+    $("verificar-cantidad").textContent = texto(datos.cantidad) || "0";
+
+    estado.operaciones = Array.isArray(operaciones) ? operaciones : [];
+
+    const selector = $("selector-operacion");
+    selector.innerHTML = "";
+    const inicial = doc.createElement("option");
+    inicial.value = "";
+    inicial.textContent = estado.operaciones.length ? "Elegir operación…" : "Esta OT no tiene operaciones";
+    selector.appendChild(inicial);
+
+    estado.operaciones.forEach((operacion) => {
+      const opcion = doc.createElement("option");
+      opcion.value = texto(operacion.operation_id);
+      opcion.textContent = CORE.resumenOperacion(operacion);
+      selector.appendChild(opcion);
+    });
+
+    $("verificar-objetivo").textContent = "";
+    ponerError("verificar", "");
+    const iniciar = $("boton-iniciar");
+    iniciar.disabled = true;
+    iniciar.dataset.procesando = "false";
+
+    mostrarPantalla("verificar");
+  }
+
+  function abrirFinalizar(corrida, abiertas) {
+    const datos = estado.escaneo || {};
+    estado.corrida = corrida;
+    estado.abiertas = Array.isArray(abiertas) ? abiertas : [corrida];
+
+    $("finalizar-ot").textContent = texto(datos.ot) || "—";
+
+    pintarCorrida(corrida);
+    pintarCorridas();
+
+    const enlace = $("boton-otra-operacion");
+    const operaciones = Array.isArray(datos.operaciones) ? datos.operaciones : [];
+    enlace.hidden = operaciones.length === 0;
+
+    const cantidad = $("cantidad");
+    cantidad.value = "";
+    $("aviso-cantidad").hidden = true;
+    $("aviso-cantidad").textContent = "";
+    ponerError("finalizar", "");
+
+    const finalizar = $("boton-finalizar");
+    finalizar.disabled = true;
+    finalizar.dataset.procesando = "false";
+
+    ponerCiclo(null, Number(corrida.ciclo_objetivo_min) || 0);
+    mostrarPantalla("finalizar");
+    actualizarReloj();
+    arrancarReloj();
+  }
+
+  function pintarCorrida(corrida) {
+    estado.corrida = corrida;
+    $("finalizar-operacion").textContent = CORE.resumenOperacion({
+      secuencia: corrida.secuencia,
+      descripcion: corrida.descripcion,
+      maquina: corrida.maquina,
+    });
+    $("ciclo-objetivo").textContent = CORE.etiquetaObjetivo(corrida.ciclo_objetivo_min);
+    pintarInicio(corrida.hora_inicio);
+  }
+
+  function pintarInicio(horaISO) {
+    const nodo = $("inicio");
+    if (!nodo) return;
+    if (!horaISO) { nodo.textContent = ""; return; }
+    try {
+      const instante = new Date(horaISO);
+      // Formato: dd/mm/aaaa hh:mm AM/PM
+      const dia = String(instante.getDate()).padStart(2, "0");
+      const mes = String(instante.getMonth() + 1).padStart(2, "0");
+      const anio = instante.getYear();
+      const horas = instante.getHours();
+      const minutos = String(instante.getMinutes()).padStart(2, "0");
+      const ampm = horas >= 12 ? "PM" : "AM";
+      const hh = horas % 12 || 12;
+      nodo.textContent = `Inicio: ${dia}/${mes}/${anio} ${hh}:${minutos} ${ampm}`;
+    } catch (error) {
+      nodo.textContent = "";
+    }
+  }
+
+  function pintarCorridas() {
+    const contenedor = $("corridas");
+    contenedor.innerHTML = "";
+    if (estado.abiertas.length < 2) {
+      contenedor.hidden = true;
+      return;
+    }
+    contenedor.hidden = false;
+    estado.abiertas.forEach((corrida) => {
+      const boton = doc.createElement("button");
+      boton.type = "button";
+      boton.className = "corrida";
+      boton.textContent = texto(corrida.secuencia) + " · " + texto(corrida.descripcion);
+      boton.setAttribute("aria-pressed", corrida.id === estado.corrida.id ? "true" : "false");
+      boton.addEventListener("click", () => {
+        if (corrida.id === estado.corrida.id) return;
+        pintarCorrida(corrida);
+        pintarCorridas();
+        actualizarReloj();
+        actualizarCiclo();
+      });
+      contenedor.appendChild(boton);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reloj y ciclo en vivo.
+  // ---------------------------------------------------------------------------
+
+  function arrancarReloj() {
+    root.clearInterval(estado.reloj);
+    estado.reloj = root.setInterval(() => {
+      actualizarReloj();
+      actualizarCiclo();
+    }, 1000);
+  }
+
+  function pararReloj() {
+    root.clearInterval(estado.reloj);
+    estado.reloj = 0;
+  }
+
+  function actualizarReloj() {
+    if (!estado.corrida) return;
+    const segundos = CORE.segundosEntre(estado.corrida.hora_inicio, new Date());
+    $("reloj").textContent = CORE.textoDuracion(segundos);
+  }
+
+  function ponerCiclo(ciclo, objetivo) {
+    const color = CORE.colorCiclo(ciclo, objetivo);
+    const contenedor = $("ciclo");
+    contenedor.dataset.tono = color.tono;
+
+    $("ciclo-valor").textContent = ciclo == null ? "—" : CORE.formatearCiclo(ciclo);
+    $("ciclo-objetivo").textContent = Number(objetivo) > 0
+      ? "objetivo " + CORE.etiquetaObjetivo(objetivo)
+      : "sin ciclo de referencia";
+
+    $("ciclo-desviacion").textContent = color.desviacion == null
+      ? ""
+      : (color.desviacion > 0 ? "+" : "") + color.desviacion + "%";
+
+    const barra = $("ciclo-barra");
+    if (!(Number(objetivo) > 0) || ciclo == null) {
+      barra.style.width = "0%";
+    } else {
+      // La barra llena al llegar al objetivo y se queda llena cuando se pasa: lo que
+      // dice si se paso es el color, no el largo.
+      barra.style.width = Math.max(4, Math.min(100, (ciclo / Number(objetivo)) * 100)) + "%";
+    }
+  }
+
+  function actualizarCiclo() {
+    if (!estado.corrida) return;
+
+    const campo = $("cantidad");
+    const cantidad = campo.value;
+    const valida = CORE.esCantidadValida(cantidad);
+    const objetivo = Number(estado.corrida.ciclo_objetivo_min) || 0;
+
+    $("boton-finalizar").disabled = !valida || estado.procesando;
+
+    const aviso = $("aviso-cantidad");
+    const textoAviso = CORE.avisoCantidad(cantidad, estado.corrida.cantidad_ot || (estado.escaneo && estado.escaneo.cantidad));
+    aviso.textContent = textoAviso;
+    aviso.hidden = !textoAviso;
+
+    if (!valida) {
+      ponerCiclo(null, objetivo);
+      return;
+    }
+
+    const segundos = CORE.segundosEntre(estado.corrida.hora_inicio, new Date());
+    ponerCiclo(CORE.cicloPorPiezaMin(segundos, cantidad), objetivo);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Acciones.
+  // ---------------------------------------------------------------------------
+
+  async function iniciarOperacion() {
+    if (!estado.escaneo) return;
+    const boton = $("boton-iniciar");
+    ponerError("verificar", "");
+
+    const armado = CORE.cuerpoIniciar({
+      ot: estado.escaneo.ot,
+      operacionId: $("selector-operacion").value,
+      horaInicio: new Date(),
+      dispositivo: dispositivoId(),
+    });
+
+    if (!armado.ok) {
+      ponerError("verificar", CORE.mensajeError(armado.motivo, { ot: estado.escaneo.ot }));
+      return;
+    }
+
+    estado.procesando = true;
+    bloquearBoton(boton, true, "Iniciando");
+    try {
+      const resultado = await rpc("prdtiempo_iniciar", armado.cuerpo);
+      if (resultado && resultado.ok === true) {
+        vibrar(45);
+        volverAEscanear(0);
+        avisar(resultado.ya_iniciada === true ? "Esa operación ya estaba iniciada" : "OT iniciada", "verde", 2000);
+      } else {
+        ponerError("verificar", CORE.mensajeError(resultado && resultado.motivo, { ot: estado.escaneo.ot }));
+      }
+    } catch (error) {
+      ponerError("verificar", mensajeDeError(error));
+    } finally {
+      estado.procesando = false;
+      bloquearBoton(boton, false);
+      actualizarBotonIniciar();
+    }
+  }
+
+  async function finalizarCorrida() {
+    if (!estado.corrida) return;
+    const boton = $("boton-finalizar");
+    ponerError("finalizar", "");
+
+    const armado = CORE.cuerpoFinalizar({
+      id: estado.corrida.id,
+      cantidad: $("cantidad").value,
+      horaFin: new Date(),
+    });
+
+    if (!armado.ok) {
+      ponerError("finalizar", CORE.mensajeError(armado.motivo, { ot: estado.escaneo && estado.escaneo.ot }));
+      return;
+    }
+
+    estado.procesando = true;
+    bloquearBoton(boton, true, "Finalizando");
+    try {
+      const resultado = await rpc("prdtiempo_finalizar", armado.cuerpo);
+
+      if (resultado && resultado.ok === true) {
+        const resumen = CORE.mensajeFinalizada(resultado);
+        vibrar([30, 40, 60]);
+        volverAEscanear(0);
+        avisar(resumen.texto, resumen.tono, 2800);
+        return;
+      }
+
+      if (resultado && resultado.motivo === CORE.MOTIVOS.YA_FINALIZADA) {
+        volverAEscanear(0);
+        avisar(CORE.mensajeError("ya_finalizada"), "ambar", 3200);
+        return;
+      }
+
+      ponerError("finalizar", CORE.mensajeError(resultado && resultado.motivo, { ot: estado.escaneo && estado.escaneo.ot }));
+    } catch (error) {
+      ponerError("finalizar", mensajeDeError(error));
+    } finally {
+      estado.procesando = false;
+      bloquearBoton(boton, false);
+      actualizarCiclo();
+    }
+  }
+
+  function actualizarBotonIniciar() {
+    const boton = $("boton-iniciar");
+    if (!boton) return;
+    boton.disabled = estado.procesando || !$("selector-operacion").value;
+  }
+
+  /**
+   * Regresa a la camara. NO cancela nada en la base: "Cancelar" solo cierra la hoja.
+   * Una corrida ya iniciada se finaliza desde la pantalla de finalizar, no aqui.
+   */
+  function volverAEscanear(espera) {
+    pararReloj();
+    estado.corrida = null;
+    estado.abiertas = [];
+    estado.operaciones = [];
+    ponerEstado("");
+    mostrarPantalla("escanear");
+    ocultarAviso();
+    reanudarReconocimiento(espera || 0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Arranque y eventos.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * La pagina se guarda en el telefono para poder ABRIRLA sin senal.
+   *
+   * Ojo con la diferencia: abrir la camara sin red si funciona (el lector es del
+   * navegador), pero GUARDAR no, y `rpc` lo dice en vez de fingir que guardo. Lo que se
+   * gana con esto es que un telefono sin datos no se quede en la pantalla en blanco de
+   * "no hay conexion" y pueda al menos leer la OT.
+   *
+   * Solo en GitHub Pages: en local un service worker viejo sirve la version anterior y
+   * hace perder una tarde persiguiendo un cambio que "no se aplica".
+   */
+  function registrarServiceWorker() {
+    if (!root.location || !root.location.hostname.endsWith("github.io")) return;
+    if (!root.navigator || !("serviceWorker" in root.navigator)) return;
+    root.addEventListener("load", () => {
+      root.navigator.serviceWorker.register("./sw.js").catch(() => {
+        // Sin service worker la pagina funciona igual, solo que necesita red al abrir.
+      });
+    }, { once: true });
+  }
+
+  function conectarEventos() {
+    $("boton-linterna").addEventListener("click", alternarLinterna);
+    $("boton-cancelar-verificar").addEventListener("click", () => volverAEscanear(400));
+    $("boton-cancelar-finalizar").addEventListener("click", () => volverAEscanear(400));
+    $("boton-iniciar").addEventListener("click", iniciarOperacion);
+    $("boton-finalizar").addEventListener("click", finalizarCorrida);
+
+    $("selector-operacion").addEventListener("change", () => {
+      const id = $("selector-operacion").value;
+      const operacion = estado.operaciones.find((op) => texto(op.operation_id) === id);
+      $("verificar-objetivo").textContent = operacion
+        ? "Ciclo objetivo: " + CORE.etiquetaObjetivo(operacion.ciclo_objetivo_min)
+        : "";
+      ponerError("verificar", "");
+      actualizarBotonIniciar();
+    });
+
+    $("cantidad").addEventListener("input", actualizarCiclo);
+    $("cantidad").addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter" && !$("boton-finalizar").disabled) {
+        evento.preventDefault();
+        finalizarCorrida();
+      }
+    });
+
+    $("boton-otra-operacion").addEventListener("click", () => {
+      if (!estado.escaneo) return;
+      pararReloj();
+      estado.corrida = null;
+      abrirVerificar(estado.escaneo.operaciones || []);
+    });
+
+    doc.addEventListener("visibilitychange", () => {
+      if (doc.hidden) {
+        pausarReconocimiento();
+        return;
+      }
+      // Al volver de apagar la pantalla, el reloj y el ciclo se ponen al dia de una vez.
+      if (estado.corrida) {
+        actualizarReloj();
+        actualizarCiclo();
+      }
+      reanudarReconocimiento(400);
+    });
+
+    // La pagina no tiene formularios, pero un Enter en el selector no debe recargar.
+    doc.addEventListener("submit", (evento) => evento.preventDefault());
+  }
+
+  function arrancar() {
+    if (!CORE) {
+      sinCamara("Falta la lógica de la página. Recarga o avisa a sistemas.");
+      return;
+    }
+    conectarEventos();
+    mostrarPantalla("escanear");
+    iniciarCamara();
+    registrarServiceWorker();
+  }
+
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", arrancar);
+  else arrancar();
+})(typeof window !== "undefined" ? window : globalThis, typeof document !== "undefined" ? document : null);
+    </script>
+  </body>
+</html>
