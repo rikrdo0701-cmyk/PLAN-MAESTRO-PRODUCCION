@@ -142,7 +142,7 @@ test("sin syncedAt o con umbral invalido la verificacion antes de generar exige 
   assert.equal(core.needsWorkOrderSyncBeforeSchedule({ syncedAt: "2026-09-25T11:59:00.000Z" }, now, "abc"), true);
 });
 
-test("prepareDraftForReschedule conserva ancla (fechas+operador) de incompletas seleccionadas con inicio completo, limpia las sin inicio y preserva completadas/historicas/no seleccionadas", () => {
+test("prepareDraftForReschedule conserva ancla SOLO si la OT esta en lockedOts; sin candado se limpian fechas (RULE-ORD-001 actualizado 2026-12-23)", () => {
   const movable = {
     id: "movable", ot: "1325", fechaInicio: "2026-07-01", horaInicio: "08:00",
     fechaFin: "2026-07-01", horaFin: "10:00", operador: "OP 1", maquina: "M1",
@@ -157,6 +157,7 @@ test("prepareDraftForReschedule conserva ancla (fechas+operador) de incompletas 
   const programmed = { ...movable, id: "programmed", estatus: "PROGRAMADA", fechaInicio: "2026-06-29" };
   const frozen = { ...movable, id: "frozen", autoFrozen: true, fechaInicio: "2026-06-30" };
   const undated = { id: "undated", ot: "1325", estatus: "PLAN", planStatus: "PENDIENTE", operador: "OP 9" };
+  // lockedOts = ["200"]: solo OT 200 conserva ancla
   const state = { selectedOts: ["1325", "200"], lockedOts: ["200"], operations: [movable, completed, markedLockedOnly, otherOt, historical, lockedByOt, programmed, frozen, undated] };
   const original = structuredClone(state);
 
@@ -173,11 +174,23 @@ test("prepareDraftForReschedule conserva ancla (fechas+operador) de incompletas 
     needsReschedule: false,
     autoFrozen: false,
   });
-  assert.deepEqual(structuredClone(result.operations[0]), expectedAnchored(movable));
+  const limpiaFechas = (operation) => ({
+    ...operation,
+    fechaInicio: "", horaInicio: "", fechaFin: "", horaFin: "",
+    operador: "",
+    needsReschedule: false, autoFrozen: false, estatus: "PLAN", planStatus: "PENDIENTE",
+  });
+  // movable (ot 1325, SIN candado) -> se limpian fechas aunque tuviera fecha completa
+  assert.deepEqual(structuredClone(result.operations[0]), limpiaFechas(movable));
   assert.deepEqual(structuredClone(result.operations[3]), otherOt);
   assert.deepEqual(structuredClone(result.operations[4]), historical);
-  assert.deepEqual(structuredClone([result.operations[2], result.operations[5], result.operations[6], result.operations[7]]),
-    [markedLockedOnly, lockedByOt, programmed, frozen].map(expectedAnchored));
+  // locked-by-ot (ot 200, en lockedOts) -> conserva ancla
+  assert.deepEqual(structuredClone(result.operations[5]), expectedAnchored(lockedByOt));
+  // marked-locked-only (locked:true pero NO en lockedOts) -> se limpia
+  assert.deepEqual(structuredClone(result.operations[2]), limpiaFechas(markedLockedOnly));
+  // programmed y frozen (sin candado) -> se limpian
+  assert.deepEqual(structuredClone(result.operations[6]), limpiaFechas(programmed));
+  assert.deepEqual(structuredClone(result.operations[7]), limpiaFechas(frozen));
   assert.deepEqual(structuredClone(result.operations[8]), {
     ...undated,
     fechaInicio: "", horaInicio: "", fechaFin: "", horaFin: "",

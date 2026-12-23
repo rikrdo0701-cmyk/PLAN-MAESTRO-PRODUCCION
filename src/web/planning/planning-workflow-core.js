@@ -139,6 +139,7 @@
 
   function prepareDraftForReschedule(state, ots) {
     const selected = new Set((ots || state?.selectedOts || []).map(normalize).filter(Boolean));
+    const locked = new Set((state?.lockedOts || []).map(normalize).filter(Boolean));
     return {
       ...(state || {}),
       operations: (state?.operations || [])
@@ -148,10 +149,11 @@
             normalize(operation?.operationState) === "COMPLETADA";
           const preserved = !selected.has(ot) || isHistorical(operation) || completed;
           if (preserved) return { ...operation };
-          // Ancla: operaciones incompletas seleccionadas con inicio completo
-          // (fecha + hora) conservan fechas y operador; el motor las adelanta
-          // si hay hueco antes o las mantiene en su fecha si no lo hay.
-          if (String(operation?.fechaInicio || "").trim() && String(operation?.horaInicio || "").trim()) {
+          // Ancla (fechaInicio + horaInicio) SOLO se conserva si la OT esta bloqueada
+          // con candado (lockedOts). DECISION DEL USUARIO 2026-12-23: una OT sin candado
+          // pierde sus fechas viejas al regenerar, asi el orden de cola (RULE-ORD-001)
+          // define el arranque sin que anclas residuales de planes anteriores reordenen.
+          if (locked.has(ot) && String(operation?.fechaInicio || "").trim() && String(operation?.horaInicio || "").trim()) {
             return {
               ...operation,
               needsReschedule: false,
