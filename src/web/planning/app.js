@@ -7048,7 +7048,12 @@ async function scheduleCurrentPlanImpl() {
   await new Promise((resolve) => window.setTimeout(resolve, 0));
   const started = performance.now();
   try {
-    const result = await window.PlannerCore.schedulePlan({ ...state, selectedOts: engineSelectedOts }, {
+    // RULE-ORD-001: el orden de cola se pasa EXPLICITAMENTE para que buildJobs lo respete.
+    // selectedOtsSlice mantiene el orden original de engineSelectedOts para que el motor
+    // lo use en lugar de recalcular orderIndex desde state.selectedOts.
+    const planInput = { ...state, selectedOts: engineSelectedOts };
+    planInput.selectedOtsSlice = engineSelectedOts.slice();
+    const result = await window.PlannerCore.schedulePlan(planInput, {
       planStart: state.planStart,
       horizonDays: state.horizonDays,
       executionTime: executionTime.toISOString(),

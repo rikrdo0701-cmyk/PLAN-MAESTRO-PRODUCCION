@@ -2142,7 +2142,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       if (!byOt.has(key)) byOt.set(key, []);
       byOt.get(key).push(op);
     }
-    const selectedOrder = new Map((state.selectedOts || [])
+    // RULE-ORD-001: se usa selectedOtsSlice si existe (enviado explicitamente desde
+    // scheduleCurrentPlanImpl) para garantizar que buildJobs respete el orden de cola
+    // independientemente de como llegue state.selectedOts.
+    const orderSource = Array.isArray(state.selectedOtsSlice) ? state.selectedOtsSlice : (state.selectedOts || []);
+    const selectedOrder = new Map(orderSource
       .map((ot, index) => [normalizeKey(ot), index])
       .filter(([key]) => key));
     return [...byOt.values()].map((items) => ({
