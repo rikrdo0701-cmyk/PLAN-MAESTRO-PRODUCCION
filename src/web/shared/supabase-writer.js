@@ -243,12 +243,14 @@
   // ~8 KB/s para payload ~2 MB con poda de opPlanStatuses) y TIMEOUT_MAXIMO subido a
   // 360 s (6 min) para que un cuerpo de ~2 MB tenga tiempo suficiente incluso en
   // conexiones lentas.
-  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 360000;
-  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 8000;
+  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 600000;
+  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 5000;
   // Arriba de este tamano el reintento se apaga: tres subidas de mas de un minuto solo
   // triplican la espera cuando lo que falla es el enlace, no la base. Un cuerpo chico
   // conserva los tres intentos de siempre (un 5xx pasajero si mejora esperando).
-  const UMBRAL_CUERPO_GRANDE_BYTES = 262144;
+  // ACTUALIZADO 2026-12-23: UMBRAL subido a 524288 (512 KB) para que cuerpos de ~1.7 MB
+  // tengan reintento ante un timeout transitorio.
+  const UMBRAL_CUERPO_GRANDE_BYTES = 524288;
   // Mismo presupuesto que el espejo de catalogos (PP_CATALOGO_PRESUPUESTO_MS en
   // 16-supabase-catalogo.js) y por la misma razon: si Supabase esta lento o
   // caido, un guardado no puede quedarse colgado. Lo que se queda fuera se dice
