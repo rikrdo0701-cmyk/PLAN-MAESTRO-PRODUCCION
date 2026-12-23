@@ -508,7 +508,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         const candidates = context.strategy === "flow_balanced" || context.fastQualityMode
           ? flowReadyCandidates(ready, jobs, context.flowWipTarget)
           : ready;
-        candidates.sort((a, b) => compareReadyCandidates(a, b, false, context.strategy, context));
+        // RULE-ORD-001 (REFUERZO 2026-12-23): antes de compareReadyCandidates, se garantiza
+        // que el primer candidato sea el de menor orderIndex (posicion en selectedOts). Esto
+        // evita que diferencias minimas en prioridad, fechaReq o windowedTieBreak reordenen
+        // la primera operacion de cada OT. El orderIndex es la posicion exacta en la cola.
+        candidates.sort((a, b) => (jobOrderIndex(a.job) - jobOrderIndex(b.job)) || compareReadyCandidates(a, b, false, context.strategy, context));
         const chosen = candidates[0];
         chosen.assignment.gapFill = isLaterOperationGapFill(context, chosen.job, chosen.assignment);
         const committed = commitAssignment(context, chosen.op, chosen.assignment);
