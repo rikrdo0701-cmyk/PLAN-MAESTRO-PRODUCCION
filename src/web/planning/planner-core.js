@@ -2154,7 +2154,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       last: null,
       hasAnchor: items.some((op) => hasOperationAnchor(op)),
       orderIndex: selectedOrder.has(normalizeKey(items[0]?.ot)) ? selectedOrder.get(normalizeKey(items[0]?.ot)) : Number.MAX_SAFE_INTEGER,
-    })).sort((a, b) => normalizePriority(a.operations[0]?.prioridad) - normalizePriority(b.operations[0]?.prioridad));
+    // RULE-ORD-001 (ACTUALIZADO 2026-12-23): el orden de cola (orderIndex) define el orden en que
+    // el motor evalua los jobs, no la prioridad de las operaciones. Antes se ordenaba por prioridad
+    // (normalizePriority), y si dos OTs tenian prioridades cercanas (ej. 91 y 93) el orden relativo
+    // no coincidia con la cola. orderIndex es la posicion exacta en selectedOts.
+    })).sort((a, b) => (a.orderIndex ?? Number.MAX_SAFE_INTEGER) - (b.orderIndex ?? Number.MAX_SAFE_INTEGER));
   }
 
   function expandAdditionalToolOperations(state, operations) {
