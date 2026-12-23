@@ -99,6 +99,8 @@ function createHarness(callBackend, now = { value: 0 }) {
       inspectionPrintDiagnostic: () => ({ status: "ok", label: "Listo", missingRoutes: [], deficit: [], pending: [], alerts: [], materials: [] }),
       operationKey: (operation, index) => operation.id || operation.code || String(index),
       printableOperations: (operations) => operations,
+      isInspectionComponentType: (value) => coreReal.isInspectionComponentType(value),
+      INSPECTION_COMPONENT_ARTICLE_TYPE: coreReal.INSPECTION_COMPONENT_ARTICLE_TYPE,
     },
     addEventListener() {},
     requestAnimationFrame: (callback) => callback(),
@@ -539,14 +541,22 @@ function mpDe(celda) {
 }
 
 /** Levanta la hoja con una OT que trae estos materiales y la deja pintada. */
-async function hojaCon(materials, wo = "3374") {
+async function hojaCon(materials, wo = "3374", extra = {}) {
   const { app, byId } = createHarness(async (method, args) => {
     assert.equal(method, "getInspectionWorkOrderBundle");
     return {
       ok: true,
       data: {
         detail: {
-          workOrder: { wo, article: `ART-${wo}`, status: "En curso", quantity: 20, dueDate: "2026-10-10" },
+          workOrder: {
+            wo,
+            article: `ART-${wo}`,
+            status: "En curso",
+            quantity: 20,
+            dueDate: "2026-10-10",
+            articleJobType: extra.articleJobType || "",
+          },
+          articleTypeAviso: extra.articleTypeAviso || "",
           operations: [],
           materials,
         },
@@ -645,4 +655,41 @@ test("una OT sin MP imprime la banda vacia con la fecha de entrega, y no es un f
   assert.deepEqual([mpDe(filas[0].izquierda), mpDe(filas[0].derecha)], ["", ""]);
   assert.match(filas[0].celdas[0], /Fechas de entrega:/);
   assert.match(filas[0].celdas[1], /2026-10-10/, "la fecha de entrega va en la PRIMERA fila");
+});
+
+test("RULE-INS-005: COMPONENTE en negritas en el cuadro en blanco debajo de Fechas de entrega", async () => {
+  const materiales = [
+    { material: "MP00001", description: "Tubo", required: 1, lineId: "2" },
+    { material: "MP00002", description: "Brida", required: 2, lineId: "3" },
+  ];
+  for (let total = 0; total <= 2; total += 1) {
+    const { html } = await hojaCon(materiales.slice(0, total), `OT-${total}`, { articleJobType: "COMPONENTE" });
+    const filas = bandaDeMateriales(html);
+    const blanca = filas[filas.length - 1];
+    assert.match(filas[0].celdas[0], /Fechas de entrega:/);
+    assert.doesNotMatch(filas[0].celdas[0], /COMPONENTE/, "la fila de Fechas de entrega no lleva COMPONENTE");
+    assert.match(blanca.celdas[0], /<strong class="inspection-component-type">COMPONENTE<\/strong>/, `${total} MP: COMPONENTE en la primera celda de la fila en blanco`);
+    assert.equal((html.match(/inspection-component-type/g) || []).length, 1, `${total} MP: COMPONENTE se pinta una sola vez`);
+  }
+
+  const { html: normalizado } = await hojaCon(materiales.slice(0, 1), "OT-3", { articleJobType: " componente " });
+  const filasNormalizado = bandaDeMateriales(normalizado);
+  assert.match(filasNormalizado[filasNormalizado.length - 1].celdas[0], /inspection-component-type">COMPONENTE</);
+
+  const { html: otroTipo } = await hojaCon(materiales.slice(0, 2), "OT-4", { articleJobType: "PLAN" });
+  const filasOtroTipo = bandaDeMateriales(otroTipo);
+  assert.doesNotMatch(otroTipo, /inspection-component-type/, "otro tipo deja la celda vacia");
+  assert.doesNotMatch(filasOtroTipo[filasOtroTipo.length - 1].celdas[0], /COMPONENTE/);
+
+  const { html: tres } = await hojaCon(materiales.concat({ material: "MP00003", description: "Niple", required: 3, lineId: "4" }), "OT-5", { articleJobType: "COMPONENTE" });
+  assert.equal(bandaDeMateriales(tres).length, 2, "con 3 MP no hay fila en blanco");
+  assert.doesNotMatch(tres, /inspection-component-type/, "sin fila en blanco no se pinta COMPONENTE");
+});
+
+test("RULE-INS-005: un fallo al leer la clasificacion avisa en el estado y no escribe en la celda", async () => {
+  const aviso = "No se pudo leer article_configurations para el articulo ART-3374 (sin red)";
+  const { byId, html } = await hojaCon([], "3374", { articleJobType: "", articleTypeAviso: aviso });
+  assert.match(byId("inspectionJobStatus").innerHTML, /No se pudo leer article_configurations/);
+  assert.doesNotMatch(html, /No se pudo leer article_configurations/, "el aviso no va dentro de la hoja");
+  assert.doesNotMatch(html, /inspection-component-type/, "sin lectura la celda queda vacia");
 });

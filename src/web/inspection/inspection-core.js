@@ -390,10 +390,24 @@
    * (la hoja ensena las operaciones y los materiales, y el titulo sale vacio) en vez
    * de inventar un objeto con folio, articulo y cantidad en cero.
    */
+  // RULE-INS-005: la clasificacion del articulo de la hoja de inspeccion sale SOLO de
+  // `article_configurations.tipo_ot` del articulo fabricado de la OT (no de
+  // `ot_configurations.tipo_ot`). Se normaliza con trim + mayusculas y se compara EXACTO
+  // contra COMPONENTE, con el mismo criterio que `isComponentCommercialType` / RULE-REP-022.
+  // Un valor ausente, vacio o cualquier otro tipo devuelve false (celda en blanco).
+  const INSPECTION_COMPONENT_ARTICLE_TYPE = "COMPONENTE";
+  function normalizeInspectionArticleType(value) {
+    return String(value == null ? "" : value).trim().toUpperCase();
+  }
+  function isInspectionComponentType(value) {
+    return normalizeInspectionArticleType(value) === INSPECTION_COMPONENT_ARTICLE_TYPE;
+  }
+
   function inspectionDetail(lectura) {
     const entrada = lectura || {};
     const indice = entrada.routes || { rows: [] };
     const disponibles = entrada.disponibles || {};
+    const articleType = normalizeInspectionArticleType(entrada.articleType);
     const articulo = String(entrada.workOrder?.item == null ? "" : entrada.workOrder.item).trim();
     const folio = String(entrada.workOrder?.ot == null ? "" : entrada.workOrder.ot).trim();
 
@@ -506,6 +520,7 @@
         status: String(workOrder?.status == null ? "" : workOrder.status).trim(),
         revision: String(workOrder?.revision == null ? "" : workOrder.revision).trim(),
         drawing: dibujoDeLaOt || dibujoDeRespaldo,
+        articleJobType: articleType,
       },
       materials: materials,
       operations: operations,
@@ -594,7 +609,7 @@
     return `<svg class="inspection-barcode-svg" viewBox="0 0 ${CAJA_ANCHO} ${CAJA_ALTO}" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras de la OT ${etiqueta}" ${SVG_NAMESPACE}><rect width="${CAJA_ANCHO}" height="${CAJA_ALTO}" fill="#fff"/><g fill="#000">${barras.join("")}</g></svg>`;
   }
 
-  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
+  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, normalizeInspectionArticleType, isInspectionComponentType, INSPECTION_COMPONENT_ARTICLE_TYPE, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
 
   function inspectionRouteSavedValue(saved, field, fallback) {
     const aliases = {

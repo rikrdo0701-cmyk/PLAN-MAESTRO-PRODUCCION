@@ -451,6 +451,11 @@
     // falta se reporta distinta. Ver el comentario de arriba.
     const rutas = await leerInspectionRoutesConAviso();
     const historial = await leerInspectionHistoryConAviso(r, key);
+    // RULE-INS-005: la clasificacion COMPONENTE de la hoja sale SOLO de
+    // `article_configurations.tipo_ot` del articulo fabricado de la OT. Si la lectura
+    // falla, la hoja sale igual con la celda en blanco y el motivo viaja en
+    // `detail.articleTypeAviso` (no se escribe dentro de la celda).
+    const clasificacion = await leerInspectionArticleTypeConAviso(r, fila.articulo);
     // Los materiales ANTES que `inventory`, y no en el mismo `Promise.all`: la consulta de
     // `inventory` necesita la lista de items para filtrar por `in.(...)`, o sea que depende
     // de estos materiales. Pedirlo en paralelo obligaria a traer TODA la tabla de inventario y
@@ -475,12 +480,14 @@
       operations: r.mapOperations(operations),
       routes: rutas.indice,
       disponibles: inventario,
+      articleType: clasificacion.articleType,
     });
     // MEDIDO 2026-10-01: el aviso de los tramos viaja con el detalle y no con el
     // historial, porque es del detalle. `routesFuente`/`routesAviso` son los nombres que
     // ya usaba `getInspectionWorkOrder` de Apps Script (17-inspection-drawing-service.js:189).
     detail.routesFuente = rutas.fuente;
     detail.routesAviso = rutas.aviso;
+    detail.articleTypeAviso = clasificacion.aviso;
     return { ok: true, data: { detail: detail, history: historial } };
   }
 
@@ -596,6 +603,38 @@
           ? "La tabla inspection_history todavia no existe, asi que no hay historial de impresiones que mostrar. Se crea con docs/schema-inspection-history.sql; las impresiones que se hagan desde ahora tampoco se guardan hasta entonces."
           : `No se pudo leer el historial de impresiones (${crudo}). Puede que haya impresiones registradas que no se estan viendo.`,
       };
+    }
+  }
+
+  /**
+   * La clasificacion `tipo_ot` del articulo fabricado de la OT, leida de
+   * `article_configurations` por `articulo` normalizado (trim + mayusculas).
+   *
+   * RULE-INS-005: es la UNICA fuente para decidir si la celda bajo "Fechas de entrega"
+   * muestra COMPONENTE. No se usa `ot_configurations.tipo_ot` ni `work_orders`. Si la
+   * tabla no existe, no responde o el build no trae el mapeo, la celda queda vacia y el
+   * motivo viaja en `detail.articleTypeAviso`; la hoja no se cae.
+   */
+  async function leerInspectionArticleTypeConAviso(r, article) {
+    const articulo = String(article == null ? "" : article).trim().toUpperCase();
+    if (!articulo) return { articleType: "", aviso: "" };
+    if (typeof r.mapArticleConfigurations !== "function") {
+      const aviso = "Este build no trae PPSupabaseReader.mapArticleConfigurations, asi que no se pudo leer article_configurations para saber si el articulo es COMPONENTE.";
+      if (root && root.console && typeof root.console.warn === "function") root.console.warn(aviso);
+      return { articleType: "", aviso };
+    }
+    try {
+      const rows = await r.readTable("article_configurations", { filters: { articulo: articulo } });
+      const config = r.mapArticleConfigurations(rows || [])[articulo];
+      return { articleType: String(config && config.jobType != null ? config.jobType : "").trim(), aviso: "" };
+    } catch (error) {
+      const crudo = String((error && error.message) || error);
+      const faltaDdl = /Could not find the table|schema cache|PGRST205/i.test(crudo);
+      const aviso = faltaDdl
+        ? `La tabla article_configurations no existe todavia (${crudo}). La clasificacion COMPONENTE de la hoja queda en blanco.`
+        : `No se pudo leer article_configurations para el articulo ${articulo} (${crudo}). La clasificacion COMPONENTE de la hoja queda en blanco.`;
+      if (root && root.console && typeof root.console.warn === "function") root.console.warn(aviso);
+      return { articleType: "", aviso };
     }
   }
 

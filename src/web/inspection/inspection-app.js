@@ -603,6 +603,14 @@
     //     indice se consume una sola vez.
     //   - "Fechas de entrega" va en la PRIMERA fila, que es donde la etiqueta del formato
     //     original esta; las siguientes la dejan vacia para que la persona escriba a mano.
+    // RULE-INS-005: COMPONENTE en negritas en el cuadro en blanco debajo de "Fechas de
+    // entrega" solo cuando el articulo fabricado de la OT tiene `tipo_ot = COMPONENTE`
+    // en `article_configurations`. Si no lo tiene (o la lectura fallo), la celda queda
+    // vacia; el aviso de lectura va al estado del trabajo y a consola, nunca a la celda.
+    const componentType = root.InspectionCore.isInspectionComponentType(job.articleJobType)
+      ? String(root.InspectionCore.INSPECTION_COMPONENT_ARTICLE_TYPE || "COMPONENTE")
+      : "";
+    const componentCell = componentType ? `<strong class="inspection-component-type">${escape(componentType)}</strong>` : "";
     const materialRows = [];
     for (let index = 0; index < materials.length; index += 2) materialRows.push(materialRow(materials[index], materials[index + 1], index === 0 ? "Fechas de entrega:" : "", index === 0 ? escape(job.dueDate || "") : ""));
     // Sin materiales visibles la hoja imprime igual, con la banda de MP vacia y la fecha de
@@ -613,7 +621,7 @@
     // tiene ningun material que mostrar, y por eso se agrega DESPUES del ciclo de arriba y no
     // dentro. Sale cuando la ultima fila de materiales tiene un hueco (0 o 1 MP) y tambien
     // con exactamente 2, que es el caso en que el formato deja la linea de libre.
-    if (materials.length <= 2) materialRows.push(materialRow({}, {}));
+    if (materials.length <= 2) materialRows.push(materialRow({}, {}, componentCell));
     byId("inspectionSheetGrid").innerHTML = `<div class="inspection-doc-code">MP FO 08 V23</div>${cell(24, '<strong class="inspection-logo">MALDONADO</strong><span class="inspection-title-text">HOJA DE INSPECCION Y ESTADISTICAS DE TUBERIA DOBLADA</span>', "inspection-title")}${cell(4, root.InspectionCore.inspectionBarcodeSvg(job.wo), "inspection-barcode inspection-br inspection-bb")}${cell(2, "Trabajo:", "inspection-label inspection-bb inspection-strong")}${cell(3, escape(job.wo), "inspection-big inspection-job-number inspection-bb inspection-strong")}${cell(7, escape(job.article), "inspection-big inspection-article inspection-br inspection-bb inspection-strong")}${cell(2, "REV", "inspection-big inspection-bb inspection-strong")}${cell(1, escape(job.revision || "A"), "inspection-big inspection-br inspection-bb inspection-strong")}${cell(2, "Cantidad:", "inspection-label inspection-bb inspection-strong")}${cell(3, `${escape(job.quantity)} Piezas`, "inspection-big inspection-bb inspection-strong")}${cell(7, "ORDEN DE VENTA", "inspection-label inspection-br inspection-bb inspection-strong")}${cell(3, "Material", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(3, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Tubo/pzas", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Material", "inspection-head inspection-bb inspection-strong")}${cell(2, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(1, "Tubo/pzas", "inspection-head inspection-bb inspection-strong")}${materialRows.join("")}<div class="inspection-section-title"></div>${operationHeader()}${operationSubheader("OP")}${rows.map((row) => operationRow(row.operation)).join("")}`;
     byId("inspectionSecondCapture").innerHTML = `<div class="inspection-grid"><div class="inspection-section-title"></div>${inspectionOperationLayout(3).replace(operationSubheader("OP"), operationSubheader("OPER."))}</div>`;
     const footerCell = (span, html, classes = "", rowSpan = 1) => `<div class="inspection-footer-cell ${classes}" style="grid-column:span ${span}${rowSpan > 1 ? `;grid-row:span ${rowSpan}` : ""}">${html}</div>`;
@@ -629,7 +637,9 @@
     const semaphore = printDiagnostic(detail).status;
     byId("inspectionPrintCheck").className = `inspection-side-card inspection-status inspection-print-check--${semaphore}`;
     renderPrintChecks(detail);
-    renderJobStatus(job.status || "En curso", `${detail.operations.length} operaciones · ${materials.length} materiales`);
+    const articleTypeAviso = String(detail.articleTypeAviso || "").trim();
+    if (articleTypeAviso && typeof console !== "undefined" && typeof console.warn === "function") console.warn(articleTypeAviso);
+    renderJobStatus(job.status || "En curso", `${detail.operations.length} operaciones · ${materials.length} materiales${articleTypeAviso ? ` · ${articleTypeAviso}` : ""}`);
     byId("inspectionDrawing").disabled = !currentDrawing();
     byId("inspectionEditLink").disabled = !materials.length;
   }

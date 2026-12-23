@@ -289,3 +289,36 @@ test("aplica el guardado a la fila vigente por clave aunque la cache se reemplac
     { article: "B-200", material: "MP-2", route: "400 mm", drawing: "b.pdf", updated: "hoy" }
   ]);
 });
+
+test("RULE-INS-005: COMPONENTE se reconoce solo por igualdad exacta tras trim y mayusculas", () => {
+  assert.equal(core.isInspectionComponentType("COMPONENTE"), true);
+  assert.equal(core.isInspectionComponentType(" componente "), true);
+  assert.equal(core.isInspectionComponentType("Componente"), true);
+  assert.equal(core.isInspectionComponentType("COMPONENTES"), false);
+  assert.equal(core.isInspectionComponentType("PLAN"), false);
+  assert.equal(core.isInspectionComponentType(""), false);
+  assert.equal(core.isInspectionComponentType(null), false);
+  assert.equal(core.isInspectionComponentType(undefined), false);
+  assert.equal(core.INSPECTION_COMPONENT_ARTICLE_TYPE, "COMPONENTE");
+});
+
+test("RULE-INS-005: inspectionDetail expone la clasificacion del articulo en workOrder.articleJobType", () => {
+  const conComponente = core.inspectionDetail({
+    workOrder: { item: "PARTE-1", ot: "5002", quantity: 1 },
+    materials: [],
+    operations: [],
+    routes: { rows: [] },
+    disponibles: {},
+    articleType: " componente "
+  });
+  assert.equal(conComponente.workOrder.articleJobType, "COMPONENTE");
+
+  const sinTipo = core.inspectionDetail({
+    workOrder: { item: "PARTE-2", ot: "5003", quantity: 1 },
+    materials: [],
+    operations: [],
+    routes: { rows: [] },
+    disponibles: {}
+  });
+  assert.equal(sinTipo.workOrder.articleJobType, "", "sin clasificacion queda vacio, no se inventa valor");
+});

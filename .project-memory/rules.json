@@ -3241,6 +3241,25 @@
       "updated_at": "2026-12-17"
     },
     {
+      "rule_id": "RULE-INS-005",
+      "name": "La hoja de inspeccion muestra COMPONENTE en negritas en la fila en blanco debajo de Fechas de entrega solo si article_configurations.tipo_ot del articulo es COMPONENTE",
+      "status": "implementada",
+      "domain": "inspeccion",
+      "rule": "DECISION DEL USUARIO 2026-12-22: si el articulo fabricado de la OT tiene clasificacion COMPONENTE en su configuracion, la hoja de inspeccion muestra `COMPONENTE` en negritas en el cuadro en blanco debajo de 'Fechas de entrega:'; si no, el cuadro queda en blanco. FUENTE UNICA: `article_configurations.tipo_ot` (docs/schema-supabase.sql, articulo UNIQUE) del articulo fabricado de la OT (`work_orders.articulo`), buscado por `articulo` normalizado (trim + mayusculas); se compara EXACTO contra COMPONENTE tras normalizar, mismo criterio que `isComponentCommercialType` / RULE-REP-022. NO se usa `ot_configurations.tipo_ot` ni otro dato de la OT. UBICACION: la primera celda (span 3) de la fila en blanco que `renderDetail` agrega debajo de la fila de 'Fechas de entrega:' / fecha, que existe cuando `materials.length <= 2` (0, 1 o 2 materiales utiles); con 3 o mas materiales la fila no se crea ni se modifica. Sin fila en `article_configurations` o con `tipo_ot` distinto de COMPONENTE, la celda queda vacia. Si la lectura falla, no se bloquea la hoja: celda vacia, `detail.articleTypeAviso` con el motivo, `console.warn` en el puente y aviso en el estado del trabajo (`renderJobStatus`); el aviso NUNCA se escribe dentro de la celda. Aplica a pantalla e impresion porque las dos usan el mismo DOM `#inspectionSheetGrid`. No cambia rutas, dibujos, semaforo, bloqueo de impresion, layout general ni forecast.",
+      "source": "decision del usuario 2026-12-22 (preguntas de planificacion: fuente = solo configuracion del articulo; ubicacion = cuadro vacio debajo de 'Fechas de entrega:'); src/web/inspection/inspection-core.js (normalizeInspectionArticleType, isInspectionComponentType, INSPECTION_COMPONENT_ARTICLE_TYPE, inspectionDetail.workOrder.articleJobType); src/web/shared/supabase-bridge-replacement.js (getInspectionWorkOrderBundle, leerInspectionArticleTypeConAviso con readTable('article_configurations') y mapArticleConfigurations); src/web/inspection/inspection-app.js (renderDetail: materialRow({}, {}, componentCell), articleTypeAviso en renderJobStatus); src/web/inspection/inspection.css (.inspection-component-type); tests/inspection-core.test.mjs; tests/inspection-history-supabase.test.mjs; tests/inspection-app-loading.test.mjs; tests/build.test.mjs; docs/data/sources.md; docs/REGLAS.md",
+      "applies_to": [
+        "src/web/inspection/inspection-core.js",
+        "src/web/shared/supabase-bridge-replacement.js",
+        "src/web/inspection/inspection-app.js",
+        "src/web/inspection/inspection.css",
+        "tests/inspection-core.test.mjs",
+        "tests/inspection-history-supabase.test.mjs",
+        "tests/inspection-app-loading.test.mjs",
+        "tests/build.test.mjs"
+      ],
+      "updated_at": "2026-12-22"
+    },
+    {
       "rule_id": "RULE-UI-017",
       "name": "La reprogramacion de una OT es SOLO regenerando el plan: el Gantt ya no es editor",
       "status": "implementada",

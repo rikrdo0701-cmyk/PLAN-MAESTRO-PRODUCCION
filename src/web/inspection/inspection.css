@@ -11,3 +11,6 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
    unidades del viewBox (0,76 mm) y tapa el hueco de 1 modulo: las 16 barras se pintaban como
    una sola mancha negra. Aqui se apaga el contorno para que queden los huecos reales. */
 .inspection-cell.inspection-barcode .inspection-barcode-svg,.inspection-cell.inspection-barcode .inspection-barcode-svg *{stroke:none}
+/* RULE-INS-005: COMPONENTE en negritas en la hoja (pantalla e impresion). */
+.inspection-component-type{font-weight:900}
+body.printing-inspection .inspection-component-type{font-weight:900}

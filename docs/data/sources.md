@@ -218,6 +218,20 @@ Headers: `ARTICULO, TIPO_OT, TIPO_TRABAJO, PRECIO_MANUAL, PRECIO_REF_VENTA, ACTU
   5 que coinciden al 0.00% con `max(PRECIO_ULTIMA_VENTA, PRECIO_PROMEDIO_VENTA)` (el ratchet viejo);
   ninguno lo escribió una persona. No se borran solos: `scripts/diagnosticos/LISTA_PRECIOS_COMPONENTE.gs`
   los lista clasificados y no escribe nada.
+- **En Supabase** la misma configuración vive en la tabla `article_configurations`
+  (`docs/schema-supabase.sql`: `articulo text not null unique`, `tipo_ot`, `tipo_trabajo`,
+  `precio_manual`, `precio_ref_venta`, `actualizado`), leída por `PPSupabaseReader.mapArticleConfigurations`
+  (clave `articulo` en mayúsculas, `tipo_ot → jobType`). Reader nuevo de inspección
+  (RULE-INS-005): `src/web/shared/supabase-bridge-replacement.js` → `getInspectionWorkOrderBundle` →
+  `leerInspectionArticleTypeConAviso` lee **solo** `article_configurations.tipo_ot` filtrando por
+  `articulo` normalizado (trim + mayúsculas) del artículo fabricado de la OT (`work_orders.articulo`).
+  Se usa únicamente para decidir si la hoja de inspección muestra `COMPONENTE` en negritas en la
+  primera celda de la fila en blanco debajo de «Fechas de entrega:» (solo existe con `<= 2`
+  materiales útiles); no se usa `ot_configurations.tipo_ot`, no cambia precio ni plan. Si no hay
+  fila o el tipo no es `COMPONENTE`, la celda queda vacía; si la lectura falla, la hoja no se
+  bloquea: celda vacía, motivo en `detail.articleTypeAviso`, `console.warn` y aviso en el estado
+  del trabajo, nunca dentro de la celda. El escritor de `article_configurations` sigue siendo el
+  mismo del plan (`PPSupabaseWriter`, `articulo`/`tipo_ot`); inspección solo lee.
 
 ## MATRIZ
 

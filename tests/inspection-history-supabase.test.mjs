@@ -476,6 +476,9 @@ function puente({ tablas = {}, errores = {}, guardar = async () => ({ ok: true, 
       const query = url.split("?")[1] || "";
       const filtroOt = query.match(/ot=eq\.([^&]*)/);
       if (filtroOt) filas = filas.filter((fila) => String(fila.ot) === decodeURIComponent(filtroOt[1]));
+      // RULE-INS-005: el bundle pide article_configurations por articulo normalizado.
+      const filtroArticulo = query.match(/articulo=eq\.([^&]*)/);
+      if (filtroArticulo) filas = filas.filter((fila) => String(fila.articulo) === decodeURIComponent(filtroArticulo[1]));
       const filtroIn = query.match(/item=in\.\(([^)]*)\)/);
       if (filtroIn) {
         const pedidos = decodeURIComponent(filtroIn[1]).split(",").filter(Boolean);
@@ -655,6 +658,63 @@ test("el bundle trae `detail` y `history`, que es lo que los DOS consumidores le
   assert.equal(result.data.history.ok, true);
   assert.equal(result.data.history.data.count, 2);
   assert.equal(result.data.history.data.history[0].printedAt, "01/10/2026 09:00:00");
+});
+
+test("el bundle lee `article_configurations.tipo_ot` del articulo fabricado (RULE-INS-005)", async () => {
+  const { api, urls } = puente({
+    tablas: {
+      work_orders: [otCruda("OT-1", "A-100")],
+      article_configurations: [
+        { articulo: "A-100", tipo_ot: "COMPONENTE", tipo_trabajo: "PLAN" },
+        { articulo: "B-200", tipo_ot: "PLAN", tipo_trabajo: "PLAN" },
+      ],
+      materials: [],
+      operations: [],
+      inspection_routes: [],
+      inspection_history: [],
+    },
+  });
+
+  const result = await api.getInspectionWorkOrderBundle("OT-1");
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.detail.workOrder.articleJobType, "COMPONENTE");
+  assert.equal(result.data.detail.articleTypeAviso, "");
+  const lecturasConfig = urls.filter((url) => url.includes("/article_configurations?"));
+  assert.equal(lecturasConfig.length, 1, "una lectura de configuracion por bundle");
+  assert.match(lecturasConfig[0], /articulo=eq\.A-100/);
+});
+
+test("el bundle deja la clasificacion vacia y avisa si `article_configurations` no responde (RULE-INS-005)", async () => {
+  const { api } = puente({
+    tablas: { work_orders: [otCruda("OT-1", "A-100")] },
+    errores: { article_configurations: "Could not find the table 'public.article_configurations' in the schema cache" },
+  });
+
+  const result = await api.getInspectionWorkOrderBundle("OT-1");
+
+  assert.equal(result.ok, true, "un fallo de clasificacion no tumba la hoja");
+  assert.equal(result.data.detail.workOrder.articleJobType, "", "sin lectura la celda queda vacia");
+  assert.match(result.data.detail.articleTypeAviso, /article_configurations/);
+  assert.match(result.data.detail.articleTypeAviso, /COMPONENTE/);
+});
+
+test("el bundle no marca COMPONENTE si el articulo no tiene configuracion o es de otro tipo (RULE-INS-005)", async () => {
+  const { api } = puente({
+    tablas: {
+      work_orders: [otCruda("OT-1", "SIN-CONFIG")],
+      article_configurations: [{ articulo: "OTRO", tipo_ot: "COMPONENTE" }],
+      materials: [],
+      operations: [],
+      inspection_routes: [],
+      inspection_history: [],
+    },
+  });
+
+  const result = await api.getInspectionWorkOrderBundle("OT-1");
+  assert.equal(result.ok, true);
+  assert.equal(result.data.detail.workOrder.articleJobType, "");
+  assert.equal(result.data.detail.articleTypeAviso, "");
 });
 
 test("una OT que no esta en work_orders se dice, no se devuelve un detalle vacio", async () => {
