@@ -2019,8 +2019,8 @@ function normalizeState() {
     return false;
   };
   const configuredSelectedOts = Array.isArray(state.selectedOts)
-    ? state.selectedOts.filter((ot) => visibleOts.has(ot) && movableOts.has(ot))
-      .concat((state.selectedOts || []).filter((ot) => !visibleOts.has(ot) && sigueViva(ot)))
+    ? state.selectedOts.filter((ot) => (visibleOts.has(ot) && movableOts.has(ot))
+      || (!visibleOts.has(ot) && sigueViva(ot)))
     : [];
   state.selectedOts = uniq(configuredSelectedOts);
   if (state.lastSchedule && typeof state.lastSchedule === "object") {
@@ -2046,6 +2046,10 @@ function normalizeState() {
   for (const op of state.operations) op.locked = state.lockedOts.includes(op.ot);
   let movablePriority = 1;
   state.selectedOts.forEach((ot) => {
+    // Mismo criterio que applyQueuePriorities (RULE-BAL-008): una OT programada no recibe
+    // prioridad de cola ni consume un numero; antes este lazo la numeraba y al siguiente
+    // applyQueuePriorities las no programadas saltaban de numero.
+    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => { op.prioridad = movablePriority; });
     movablePriority += 1;
   });
@@ -3322,11 +3326,16 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       if (job?.programmed || job?.locked) return;
       const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
       if (!direction) return;
-      const index = state.selectedOts.indexOf(item.dataset.queueOt);
-      const targetOt = state.selectedOts[index + direction];
-      if (!targetOt) return;
+      const sourceOt = item.dataset.queueOt;
+      const index = state.selectedOts.indexOf(sourceOt);
+      if (index < 0) return;
+      // EL SENTIDO MANDA: bajar un lugar es quedar DESPUES del siguiente (reorderSelectedJobs
+      // inserta antes del destino por defecto). Antes ArrowDown usaba index + 1 como destino
+      // e insertaba el source en su misma posicion: no hacia nada.
+      const nextOt = state.selectedOts[index + direction];
+      if (!nextOt) return;
       event.preventDefault();
-      reorderSelectedJobs(item.dataset.queueOt, targetOt);
+      reorderSelectedJobs(sourceOt, nextOt, direction > 0);
     });
     item.addEventListener("pointerdown", (event) => {
       const job = jobsByOt.get(item.dataset.queueOt);
@@ -4881,14 +4890,15 @@ function returnUnlockedJobsToBacklog() {
   saveState("plan");
 }
 
-function reorderSelectedJobs(sourceOt, targetOt) {
+function reorderSelectedJobs(sourceOt, targetOt, placeAfter = false) {
   if (!sourceOt || !targetOt || sourceOt === targetOt) return;
   if (!canReorderSelectedJobs(sourceOt, targetOt)) return;
   checkpointState();
   const order = [...state.selectedOts];
   const sourceIndex = order.indexOf(sourceOt);
   order.splice(sourceIndex, 1);
-  order.splice(order.indexOf(targetOt), 0, sourceOt);
+  const targetIndex = order.indexOf(targetOt);
+  order.splice(placeAfter ? targetIndex + 1 : targetIndex, 0, sourceOt);
   state.selectedOts = order;
   state.queueMoveOt = "";
   invalidatePriorityJobsCache();
@@ -14718,6 +14728,15 @@ function planningDraftDiffers(localDraft, remoteDraft) {
   return planningDraftContentKey(localDraft) !== planningDraftContentKey(remoteDraft);
 }
 
+function sameOtMembership(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right)) return false;
+  const leftKeys = uniq(left.map(materialOtKey).filter(Boolean));
+  const rightKeys = uniq(right.map(materialOtKey).filter(Boolean));
+  if (leftKeys.length !== rightKeys.length) return false;
+  const rightSet = new Set(rightKeys);
+  return leftKeys.every((key) => rightSet.has(key));
+}
+
 function hasPlanningContent(draft) {
   return (Array.isArray(draft?.operations) && draft.operations.length > 0)
     || (Array.isArray(draft?.selectedOts) && draft.selectedOts.length > 0);
@@ -14839,7 +14858,19 @@ async function applyImported(imported, options = {}) {
   if (Number.isFinite(Number(imported.horizonDays))) state.horizonDays = Number(imported.horizonDays);
   if (imported.loadWeekStart && !importedIsStaleSchedule) state.loadWeekStart = imported.loadWeekStart;
   if (imported.reportWeekStart && !importedIsStaleSchedule) state.reportWeekStart = imported.reportWeekStart;
-  if (Array.isArray(imported.selectedOts) && !importedIsStaleSchedule) state.selectedOts = imported.selectedOts;
+  if (Array.isArray(imported.selectedOts) && !importedIsStaleSchedule) {
+    // RULE-ORD-001: el orden de la cola es una decision local de la persona. El remoto
+    // trae la MISMA membresia en otro orden (p. ej. una lectura anterior), y si se asigna
+    // tal cual el sync reordena Planeado/No planeado en pantalla sin que nadie lo moviera.
+    // Misma membresia => se conserva el orden local; si el remoto trae altas/bajas, manda
+    // su orden para que entren donde el servidor las tiene.
+    const localQueueOrder = preservedLocalPlanning && Array.isArray(preservedLocalPlanning.selectedOts)
+      ? preservedLocalPlanning.selectedOts
+      : null;
+    state.selectedOts = localQueueOrder && sameOtMembership(localQueueOrder, imported.selectedOts)
+      ? [...localQueueOrder]
+      : imported.selectedOts;
+  }
   if (Array.isArray(imported.lockedOts) && !importedIsStaleSchedule) state.lockedOts = imported.lockedOts;
   if (Array.isArray(imported.expandedOts) && !importedIsStaleSchedule) state.expandedOts = imported.expandedOts;
   if (imported.workSchedule) state.workSchedule = imported.workSchedule;

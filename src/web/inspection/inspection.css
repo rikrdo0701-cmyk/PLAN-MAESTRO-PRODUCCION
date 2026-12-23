@@ -14,3 +14,6 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
 /* RULE-INS-005: COMPONENTE en negritas en la hoja (pantalla e impresion). */
 .inspection-component-type{font-weight:900}
 body.printing-inspection .inspection-component-type{font-weight:900}
+/* RULE-INS-006: PROTOTIPO (celda negra, texto blanco) en pantalla e impresion. */
+.inspection-cell.inspection-prototype{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body.printing-inspection .inspection-cell.inspection-prototype{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact}

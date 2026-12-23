@@ -871,6 +871,11 @@
       const tramo = String(row.tramo == null ? "" : row.tramo).trim();
       const dibujo = String(row.dibujo == null ? "" : row.dibujo).trim();
       const actualizado = String(row.actualizado == null ? "" : row.actualizado).trim();
+      const createdAt = row.created_at
+        ? (typeof row.created_at === "object" && typeof row.created_at.toISOString === "function"
+          ? row.created_at.toISOString()
+          : String(row.created_at).trim())
+        : "";
       return {
         clave: String(row.clave == null ? "" : row.clave).trim() || normalizeKey(articulo) + "|" + normalizeKey(material),
         articulo: articulo,
@@ -892,6 +897,9 @@
         ACTUALIZADO: actualizado,
         updated: actualizado,
         actualizadoAt: row.actualizado_at == null ? "" : String(row.actualizado_at),
+        // `created_at` es el instante real de creacion del tramo; NO se toca ni
+        // resetearia editando el tramo. Viaja como texto ISO o "" cuando falta.
+        createdAt: createdAt,
       };
     }).filter(function (item) { return Boolean(item.articulo); });
   }
@@ -933,7 +941,7 @@
     // mas que eso ya es un fallo, no un catalogo.
     for (let vuelta = 0; vuelta < 50; vuelta++) {
       const chunk = await readTable("inspection_routes", {
-        select: "clave,articulo,material,tramo,dibujo,actualizado,actualizado_at",
+        select: "clave,articulo,material,tramo,dibujo,actualizado,actualizado_at,created_at",
         order: "articulo.asc",
         limit: PAGE,
         offset,

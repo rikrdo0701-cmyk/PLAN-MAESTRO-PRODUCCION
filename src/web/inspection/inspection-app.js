@@ -404,8 +404,8 @@
     if (opened) return;
     clickDrawingLink(drawing);
   }
-  function materialRow(first, second, deliveryLabel = "", deliveryDate = "") {
-    return cell(3, deliveryLabel, "inspection-label inspection-br") + cell(4, deliveryDate, "inspection-br") + cell(3, materialBadge(first), "inspection-br") + cell(3, escape(first?.description || "")) + cell(2, escape(first?.route || ""), "inspection-br") + cell(2, escape(first?.required ?? ""), "inspection-qty inspection-br") + cell(2, materialBadge(second)) + cell(2, escape(second?.description || "")) + cell(2, escape(second?.route || ""), "inspection-br") + cell(1, escape(second?.required ?? ""), "inspection-qty");
+  function materialRow(first, second, deliveryLabel = "", deliveryDate = "", prototypeLabel = "") {
+    return cell(3, deliveryLabel, "inspection-label inspection-br") + (prototypeLabel ? cell(4, escape(prototypeLabel), "inspection-br inspection-prototype") : cell(4, deliveryDate, "inspection-br")) + cell(3, materialBadge(first), "inspection-br") + cell(3, escape(first?.description || "")) + cell(2, escape(first?.route || ""), "inspection-br") + cell(2, escape(first?.required ?? ""), "inspection-qty inspection-br") + cell(2, materialBadge(second)) + cell(2, escape(second?.description || "")) + cell(2, escape(second?.route || ""), "inspection-br") + cell(1, escape(second?.required ?? ""), "inspection-qty");
   }
   function visibleInspectionMaterials() {
     return root.InspectionCore.inspectionMaterials(state.detail?.materials || []);
@@ -612,7 +612,14 @@
       : "";
     const componentCell = componentType ? `<strong class="inspection-component-type">${escape(componentType)}</strong>` : "";
     const materialRows = [];
-    for (let index = 0; index < materials.length; index += 2) materialRows.push(materialRow(materials[index], materials[index + 1], index === 0 ? "Fechas de entrega:" : "", index === 0 ? escape(job.dueDate || "") : ""));
+    const prototypeLabel = detail.isPrototype === true && detail.routesFuente === "supabase" ? "PROTOTIPO" : "";
+    for (let index = 0; index < materials.length; index += 2) {
+      const isSecondRow = index === 2;
+      const deliveryLabel = index === 0 ? "Fechas de entrega:" : "";
+      const deliveryDate = index === 0 ? escape(job.dueDate || "") : "";
+      const prototype = isSecondRow ? prototypeLabel : "";
+      materialRows.push(materialRow(materials[index], materials[index + 1], deliveryLabel, deliveryDate, prototype));
+    }
     // Sin materiales visibles la hoja imprime igual, con la banda de MP vacia y la fecha de
     // entrega puesta: una hoja vacia de materiales es un dato ("esta OT no trae MP"), no un
     // fallo de la pagina.
@@ -621,7 +628,7 @@
     // tiene ningun material que mostrar, y por eso se agrega DESPUES del ciclo de arriba y no
     // dentro. Sale cuando la ultima fila de materiales tiene un hueco (0 o 1 MP) y tambien
     // con exactamente 2, que es el caso en que el formato deja la linea de libre.
-    if (materials.length <= 2) materialRows.push(materialRow({}, {}, componentCell));
+    if (materials.length <= 2) materialRows.push(materialRow({}, {}, componentCell, "", prototypeLabel));
     byId("inspectionSheetGrid").innerHTML = `<div class="inspection-doc-code">MP FO 08 V23</div>${cell(24, '<strong class="inspection-logo">MALDONADO</strong><span class="inspection-title-text">HOJA DE INSPECCION Y ESTADISTICAS DE TUBERIA DOBLADA</span>', "inspection-title")}${cell(4, root.InspectionCore.inspectionBarcodeSvg(job.wo), "inspection-barcode inspection-br inspection-bb")}${cell(2, "Trabajo:", "inspection-label inspection-bb inspection-strong")}${cell(3, escape(job.wo), "inspection-big inspection-job-number inspection-bb inspection-strong")}${cell(7, escape(job.article), "inspection-big inspection-article inspection-br inspection-bb inspection-strong")}${cell(2, "REV", "inspection-big inspection-bb inspection-strong")}${cell(1, escape(job.revision || "A"), "inspection-big inspection-br inspection-bb inspection-strong")}${cell(2, "Cantidad:", "inspection-label inspection-bb inspection-strong")}${cell(3, `${escape(job.quantity)} Piezas`, "inspection-big inspection-bb inspection-strong")}${cell(7, "ORDEN DE VENTA", "inspection-label inspection-br inspection-bb inspection-strong")}${cell(3, "Material", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(3, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Tubo/pzas", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Material", "inspection-head inspection-bb inspection-strong")}${cell(2, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(1, "Tubo/pzas", "inspection-head inspection-bb inspection-strong")}${materialRows.join("")}<div class="inspection-section-title"></div>${operationHeader()}${operationSubheader("OP")}${rows.map((row) => operationRow(row.operation)).join("")}`;
     byId("inspectionSecondCapture").innerHTML = `<div class="inspection-grid"><div class="inspection-section-title"></div>${inspectionOperationLayout(3).replace(operationSubheader("OP"), operationSubheader("OPER."))}</div>`;
     const footerCell = (span, html, classes = "", rowSpan = 1) => `<div class="inspection-footer-cell ${classes}" style="grid-column:span ${span}${rowSpan > 1 ? `;grid-row:span ${rowSpan}` : ""}">${html}</div>`;

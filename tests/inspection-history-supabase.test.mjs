@@ -717,6 +717,52 @@ test("el bundle no marca COMPONENTE si el articulo no tiene configuracion o es d
   assert.equal(result.data.detail.articleTypeAviso, "");
 });
 
+test("RULE-INS-006: el bundle calcula isPrototype con created_at de inspection_routes en 72h", async () => {
+  const crear = (rutas) => puente({
+    tablas: {
+      work_orders: [otCruda("OT-1", "A-100")],
+      materials: [{ ot: "OT-1", componente: "MP1", descripcion: "Tubo", requerido: 5, emitido: 0, pendiente: 5 }],
+      operations: [],
+      inspection_routes: rutas,
+      inspection_history: [],
+    },
+  });
+  const now = "2026-12-22T12:00:00.000Z";
+
+  const reciente = await crear([
+    { clave: "A-100|MP1", articulo: "A-100", material: "MP1", tramo: "650 mm", dibujo: "a.pdf", created_at: "2026-12-22T00:00:00.000Z" },
+  ]).api.getInspectionWorkOrderBundle("OT-1", { now });
+  assert.equal(reciente.data.detail.routesFuente, "supabase");
+  assert.equal(reciente.data.detail.isPrototype, true, "created_at de hace 12h es PROTOTIPO");
+
+  const viejo = await crear([
+    { clave: "A-100|MP1", articulo: "A-100", material: "MP1", tramo: "650 mm", dibujo: "a.pdf", created_at: "2026-12-18T00:00:00.000Z" },
+  ]).api.getInspectionWorkOrderBundle("OT-1", { now });
+  assert.equal(viejo.data.detail.isPrototype, false, "created_at de hace mas de 72h ya no es PROTOTIPO");
+
+  const sinTramos = await crear([
+    { clave: "A-100|", articulo: "A-100", material: "", tramo: "", dibujo: "a100-completo.pdf", actualizado: "" },
+  ]).api.getInspectionWorkOrderBundle("OT-1", { now });
+  assert.equal(sinTramos.data.detail.isPrototype, true, "sin filas con tramo es PROTOTIPO");
+
+  const sinCreatedAt = await crear([
+    { clave: "A-100|MP1", articulo: "A-100", material: "MP1", tramo: "650 mm", dibujo: "a.pdf" },
+  ]).api.getInspectionWorkOrderBundle("OT-1", { now });
+  assert.equal(sinCreatedAt.data.detail.isPrototype, false, "hay tramos pero sin created_at valido: no es PROTOTIPO");
+});
+
+test("RULE-INS-006: si inspection_routes falla, el bundle no marca PROTOTIPO", async () => {
+  const { api } = puente({
+    tablas: { work_orders: [otCruda("OT-1", "A-100")] },
+    errores: { inspection_routes: "Could not find the table 'public.inspection_routes' in the schema cache" },
+  });
+  const result = await api.getInspectionWorkOrderBundle("OT-1", { now: "2026-12-22T12:00:00.000Z" });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.detail.routesFuente, "ninguna");
+  assert.equal(result.data.detail.isPrototype, false,
+    "sin lectura de supabase no se puede afirmar PROTOTIPO (ni por la rama sin filas)");
+});
+
 test("una OT que no esta en work_orders se dice, no se devuelve un detalle vacio", async () => {
   const { api } = puente({ tablas: { work_orders: [otCruda("OT-1", "A-100")] } });
   const result = await api.getInspectionWorkOrderBundle("OT-9");

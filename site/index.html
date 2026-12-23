@@ -2522,6 +2522,12 @@ body.printing-inspection .sidebar,body.printing-inspection .topbar,body.printing
    unidades del viewBox (0,76 mm) y tapa el hueco de 1 modulo: las 16 barras se pintaban como
    una sola mancha negra. Aqui se apaga el contorno para que queden los huecos reales. */
 .inspection-cell.inspection-barcode .inspection-barcode-svg,.inspection-cell.inspection-barcode .inspection-barcode-svg *{stroke:none}
+/* RULE-INS-005: COMPONENTE en negritas en la hoja (pantalla e impresion). */
+.inspection-component-type{font-weight:900}
+body.printing-inspection .inspection-component-type{font-weight:900}
+/* RULE-INS-006: PROTOTIPO (celda negra, texto blanco) en pantalla e impresion. */
+.inspection-cell.inspection-prototype{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body.printing-inspection .inspection-cell.inspection-prototype{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 </style>
   </head>
   <body>
@@ -6953,22 +6959,22 @@ function operationToolKey(op, state) {
 //      demanda; las OVs de un NP que no esta en el escenario no entran (esas
 //      son las de la pestana Faltantes). Con el forecast vacio, el reporte
 //      queda vacio.
-//   1. El forecast es un TECHO, no una suma. La demanda del mes de un NP
-//      capturado es max(forecast, OV del mes). Una OV nunca se suma encima del
-//      forecast: si el forecast ya la cubre, la OV no agrega demanda.
-//   2. La OV se ubica por `sales_orders.fecha`. Si es anterior al horizonte cae
-//      al mes 1; si es posterior, queda fuera (no es demanda de este horizonte).
-//   3. Las OTs abiertas del NP cubren su demanda a los meses mas proximos
-//      primero (FIFO). Lo ya ensamblado no cuenta: solo `cantidad - ensamblada`.
-//   4. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
+//   1. La demanda del mes de un NP capturado es EXACTAMENTE lo capturado. Las OVs
+//      abiertas de ese mismo NP NO suben la demanda (decision del usuario
+//      2026-12-16: el reporte contesta "que me falta para lo que capturo"). Las
+//      OVs siguen alimentando la pestana Faltantes, que es otro reporte.
+//   2. Las OTs abiertas NO descuentan la demanda de los NP capturados directamente
+//      (decision del usuario 2026-12-15: el forecast es un escenario hipotetico).
+//      Solo los subensambles intermedios heredan y netean contra OTs abiertas.
+//   3. Existencia actual(X) = inventario disponible de Planta MM del Llano. Es la
 //      que cubre la demanda, FIFO mes a mes (decision del usuario 2026-12-15: el
 //      reporte se lee contra la existencia, no contra el libre neto de OTs).
 //      `libre` (disponible - pendiente de OTs abiertas) se conserva como dato.
-//   5. La explosion es multinivel y netea en CADA nivel: un subensamble primero
+//   4. La explosion es multinivel y netea en CADA nivel: un subensamble primero
 //      usa su existencia actual y sus OTs, y solo lo que hay que producir se abre
 //      a sus componentes. El inventario del NP terminado tambien netea.
-//   6. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
-//   7. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
+//   5. Un ciclo o un NP sin BOM no se abre: se trata como material y se avisa.
+//   6. El faltante es ACUMULADO y se arrastra: falta(m) = max(0, necAcum(m) -
 //      existencia). Una necesidad de marzo que no se cubre sigue faltando en abril.
 //
 // Mismo patron de modulo que planner-core.js: `window.ForecastCore` en la
@@ -7118,17 +7124,6 @@ function operationToolKey(op, state) {
     return false;
   }
 
-  function pendienteDeLineaOV(linea) {
-    const cantidad = noNegativo(linea.cantidad);
-    if (linea.pendiente != null && String(linea.pendiente) !== "" && Number.isFinite(Number(linea.pendiente))) {
-      return Math.abs(Number(linea.pendiente));
-    }
-    if (linea.enviado != null && String(linea.enviado) !== "" && Number.isFinite(Number(linea.enviado))) {
-      return Math.max(0, cantidad - numero(linea.enviado));
-    }
-    return cantidad;
-  }
-
   /**
    * El reporte completo. Ver el encabezado del archivo para las reglas.
    *
@@ -7137,9 +7132,10 @@ function operationToolKey(op, state) {
    *   bom           filas de `forecast_bom` ({np, componente, cantidad, unidad, componente_es_ensamble})
    *   items         catalogo mapeado ({code, description, type, isAssembly}) o filas crudas
    *   inventario    filas de `inventory` ({item, location, available})
-   *   ordenesVenta  filas de `sales_orders` ({date, status, lines:[{item, cantidad, enviado, pendiente}]})
    *   ordenes       filas de `work_orders` ({ot, item, quantity, builtQuantity, cerrada})
    *   materiales    filas de `materials` ({ot, component, pending})
+   *   ordenesVenta  se acepta por compatibilidad y NO se usa: las OVs no son demanda
+   *                 del forecast (decision del usuario 2026-12-16).
    * @returns {{horizonte: object[], filas: object[], avisos: object[]}}
    */
   function construirReporte(entrada) {
@@ -7205,7 +7201,6 @@ function operationToolKey(op, state) {
         nodo = {
           np: np,
           forecast: new Array(totalMeses + 1).fill(0),
-          ov: new Array(totalMeses + 1).fill(0),
           heredada: new Array(totalMeses + 1).fill(0),
           demanda: new Array(totalMeses + 1).fill(0),
           demandaNeta: new Array(totalMeses + 1).fill(0),
@@ -7223,10 +7218,10 @@ function operationToolKey(op, state) {
 
     // EL ESCENARIO MANDA. Este reporte contesta "que necesito para ESTE forecast",
     // no "que falta hoy": los NP con demanda son SOLO los que se capturaron en el
-    // forecast. Las OVs no crean filas por su cuenta (si lo hicieran, con el
-    // forecast vacio el reporte seria una copia de la pestana Faltantes); solo
-    // refuerzan la demanda de un NP que ya esta en el escenario, por la regla
-    // max(forecast, OV). Una OV de un NP no capturado pertenece a Faltantes.
+    // forecast, y su demanda es EXACTAMENTE la capturada. Las OVs abiertas de ese
+    // NP no suben la demanda (decision del usuario 2026-12-16): el reporte
+    // contesta "que me falta para lo que capturo", no "que falta hoy". Las OVs de
+    // cualquier NP pertenecen a la pestana Faltantes.
     const npsDelForecast = new Set();
     const lineas = pronostico.lineas || [];
     for (let i = 0; i < lineas.length; i++) {
@@ -7239,30 +7234,6 @@ function operationToolKey(op, state) {
       npsDelForecast.add(np);
       const nodo = nodoDe(np);
       nodo.forecast[mes] += cantidad;
-    }
-
-    let ovFueraDeHorizonte = 0;
-    const ordenesVenta = datos.ordenesVenta || [];
-    for (let i = 0; i < ordenesVenta.length; i++) {
-      const ov = ordenesVenta[i];
-      if (!ov) continue;
-      const estatus = codigo(ov.status != null ? ov.status : ov.estatus);
-      if (estatus.indexOf("CERRAD") >= 0 || estatus.indexOf("CLOSED") >= 0 || estatus.indexOf("FACTURAD") >= 0) continue;
-      const clave = claveDeFecha(ov.date != null ? ov.date : ov.fecha);
-      let mes = indiceMes[clave] || 0;
-      if (!mes && clave && clave < horizonte[0].clave) mes = 1;
-      const detalle = ov.lines || [];
-      for (let l = 0; l < detalle.length; l++) {
-        const linea = detalle[l];
-        if (!linea) continue;
-        const np = codigo(linea.item);
-        if (!np || esLineaNoArticulo(np)) continue;
-        if (!npsDelForecast.has(np)) continue;
-        const pendiente = pendienteDeLineaOV(linea);
-        if (!(pendiente > 0)) continue;
-        if (!mes) { ovFueraDeHorizonte++; continue; }
-        nodoDe(np).ov[mes] += pendiente;
-      }
     }
 
     // --- Nodos del BOM: los componentes sin demanda propia tambien se crean ---
@@ -7310,20 +7281,27 @@ function operationToolKey(op, state) {
     function procesarNodo(nodo) {
       if (nodo.procesado) return;
       nodo.procesado = true;
-      // 1. Demanda: heredada de los padres + techo propio (max(forecast, OV)).
+      // 1. Demanda: heredada de los padres + lo capturado en el forecast.
       for (let m = 1; m <= totalMeses; m++) {
-        const propia = Math.max(nodo.forecast[m], nodo.ov[m]);
+        const propia = nodo.forecast[m];
         nodo.demanda[m] = nodo.heredada[m] + propia;
         if (propia > 0) {
           nodo.fuentes[m].set(nodo.np, (nodo.fuentes[m].get(nodo.np) || 0) + propia);
         }
       }
-      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos.
-      let restanteOts = otsProducen.get(nodo.np) || 0;
-      for (let m = 1; m <= totalMeses; m++) {
-        const cubre = Math.min(restanteOts, nodo.demanda[m]);
-        restanteOts -= cubre;
-        nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+      // 2. Las OTs abiertas del NP cubren primero los meses mas proximos, PERO solo
+      // para los NP que NO se capturaron directamente en el forecast. Un NP
+      // capturado en el forecast es un escenario hipotetico: su demanda no se
+      // netea contra la produccion real (decision del usuario 2026-12-15).
+      if (npsDelForecast.has(nodo.np)) {
+        for (let m = 1; m <= totalMeses; m++) nodo.demandaNeta[m] = nodo.demanda[m];
+      } else {
+        let restanteOts = otsProducen.get(nodo.np) || 0;
+        for (let m = 1; m <= totalMeses; m++) {
+          const cubre = Math.min(restanteOts, nodo.demanda[m]);
+          restanteOts -= cubre;
+          nodo.demandaNeta[m] = Math.max(0, nodo.demanda[m] - cubre);
+        }
       }
       // 3. Existencia actual, FIFO mes a mes. El reporte cubre la demanda con el
       // inventario disponible; `libre` (disponible menos lo pendiente de OTs
@@ -7437,14 +7415,6 @@ function operationToolKey(op, state) {
       if (b.faltanteTotal !== a.faltanteTotal) return b.faltanteTotal - a.faltanteTotal;
       return a.material < b.material ? -1 : a.material > b.material ? 1 : 0;
     });
-
-    if (ovFueraDeHorizonte > 0) {
-      avisos.push({
-        tipo: "ov_fuera_horizonte",
-        cantidad: ovFueraDeHorizonte,
-        mensaje: ovFueraDeHorizonte + " linea(s) de OV con fecha posterior al horizonte no se contaron: no son demanda de estos meses.",
-      });
-    }
 
     return { horizonte: horizonte, filas: filas, avisos: avisos };
   }
@@ -10166,7 +10136,8 @@ expandedOts: without(state?.expandedOts),
       material: inspectionRouteValue(row, "material"),
       route: inspectionRouteValue(row, "route"),
       drawing: inspectionRouteValue(row, "drawing"),
-      updated: inspectionRouteValue(row, "updated")
+      updated: inspectionRouteValue(row, "updated"),
+      createdAt: String(row.createdAt ?? row.created_at ?? "").trim()
     })).filter((row) => row.article).sort((left, right) => left.article.localeCompare(right.article, "es", { sensitivity: "base" }) || left.material.localeCompare(right.material, "es", { sensitivity: "base" }));
   }
   function filterInspectionRouteRows(rows, query) {
@@ -10267,24 +10238,24 @@ expandedOts: without(state?.expandedOts),
    *   3. `articulo|`                                     — SOLO si el material esta
    *      vacio y hay dibujo. Es el dibujo a NIVEL DE ORDEN DE TRABAJO (RULE-INS-001):
    *      una fila mas, no un dato incompleto.
-   * Y aparte, `byMaterialDrawing[materialLaxo]`: el primer dibujo que aparece para un
-   * material, IGNORANDO el articulo. Es el tercer nivel del dibujo
-   * (PP_Inspection_materialDrawingMatchV2_) y es el unico que se llena "si no hay":
-   * por eso es `if (... && !index.byMaterialDrawing[...])` y no una asignacion.
+   *
+   * SE QUITO EL CUARTO NIVEL (decision del usuario 2026-12-17). Antes habia un
+   * `byMaterialDrawing[materialLaxo]` con el primer dibujo de CUALQUIER articulo que
+   * usara ese material, sin mirar el articulo, y se usaba como respaldo cuando el
+   * articulo no tenia dibujo. Por eso una parte NUEVA (sin filas en
+   * `inspection_routes`) salia con la ruta de dibujo de otra parte que comparte la
+   * MP: un dato que nadie capturo. Ya no existe: sin fila propia, el dibujo queda
+   * vacio. Las dos copias (esta y 17-inspection-drawing-service.js) se quitaron el
+   * mismo dia para no dejar una verdad distinta en el respaldo.
    *
    * GANA LA ULTIMA en los niveles 1, 2 y 3, que es como armaba el indice la hoja
-   * (RULE-INS-001: la deduplicacion del importador deja la ultima). En el 4 gana la
-   * PRIMERA, y esa asimetria es del servidor: `PP_Inspection_routeIndexV2_` tiene el
-   * mismo `if` ahi. No se unifica porque unificarla cambiaria que dibujo se ve en una
-   * OT que usa dos articulos con el mismo material.
+   * (RULE-INS-001: la deduplicacion del importador deja la ultima).
    *
    * `rows` sale de `inspectionRouteRows`, o sea que las filas sin articulo ya estan
-   * fuera y los dibujos ya vienen limpios de la lectura del mapa. Un indice con
-   * `byMaterialDrawing` pero sin claves es un indice valido y solo sirve para el
-   * nivel 4: es lo que pasa cuando el catalogo esta vacio.
+   * fuera y los dibujos ya vienen limpios de la lectura del mapa.
    */
   function inspectionRoutesIndex(rows) {
-    const index = { byMaterialDrawing: {}, rows: [] };
+    const index = { rows: [] };
     const porClave = {};
     inspectionRouteRows(rows).forEach((row) => {
       const articuloKey = inspectionRouteNormalize(row.article);
@@ -10296,9 +10267,6 @@ expandedOts: without(state?.expandedOts),
       if (!row.material && row.drawing) {
         index[`${articuloKey}|`] = row;
         index[`${articuloLaxo}|`] = row;
-      }
-      if (row.material && row.drawing && !index.byMaterialDrawing[materialLaxo]) {
-        index.byMaterialDrawing[materialLaxo] = row;
       }
       porClave[`${articuloKey}|${materialKey}`] = row;
     });
@@ -10421,12 +10389,6 @@ expandedOts: without(state?.expandedOts),
       || sinFilaDeTramo();
   }
 
-  /** El DIBUJO de un material, sin mirar el articulo. Nivel 4. Copia de PP_Inspection_materialDrawingMatchV2_. */
-  function inspectionMaterialDrawingMatch(index, material) {
-    if (!index || !index.byMaterialDrawing) return sinFilaDeTramo();
-    return index.byMaterialDrawing[inspectionRouteLooseKey(material)] || sinFilaDeTramo();
-  }
-
   /**
    * Una fecha larga en espanol, como la que pondia la hoja en la columna de entrega.
    *
@@ -10488,12 +10450,56 @@ expandedOts: without(state?.expandedOts),
    * (la hoja ensena las operaciones y los materiales, y el titulo sale vacio) en vez
    * de inventar un objeto con folio, articulo y cantidad en cero.
    */
+  // RULE-INS-005: la clasificacion del articulo de la hoja de inspeccion sale SOLO de
+  // `article_configurations.tipo_ot` del articulo fabricado de la OT (no de
+  // `ot_configurations.tipo_ot`). Se normaliza con trim + mayusculas y se compara EXACTO
+  // contra COMPONENTE, con el mismo criterio que `isComponentCommercialType` / RULE-REP-022.
+  // Un valor ausente, vacio o cualquier otro tipo devuelve false (celda en blanco).
+  const INSPECTION_COMPONENT_ARTICLE_TYPE = "COMPONENTE";
+  function normalizeInspectionArticleType(value) {
+    return String(value == null ? "" : value).trim().toUpperCase();
+  }
+  function isInspectionComponentType(value) {
+    return normalizeInspectionArticleType(value) === INSPECTION_COMPONENT_ARTICLE_TYPE;
+  }
+
+  // RULE-INS-006: ventana de 72 horas. El PROTOTIPO se decide por la fecha de creacion
+  // del tramo (created_at de `inspection_routes`), no por `updated_at`/ediciones.
+  const INSPECTION_PROTOTYPE_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+  /**
+   * Determina si la fila de una OT se considera PROTOTIPO.
+   *   - Si no hay filas con tramo, se considera PROTOTIPO (true).
+   *   - Si hay filas con tramo, se toma la fecha más antigua `createdAt`.
+   *   - Si la diferencia entre `now` y esa fecha es menor a 72h, es PROTOTIPO.
+   *   - Si `routesFuente` no es 'supabase', siempre es false.
+   */
+  function isInspectionPrototype(rows, now) {
+    const ahora = typeof now === "number"
+      ? now
+      : (now instanceof Date ? now.getTime() : (now == null ? Date.now() : new Date(String(now)).getTime()));
+    // Solo cuentan filas con tramo no vacio; las filas de solo dibujo
+    // (material vacio + tramo vacio) no participan en la deteccion.
+    const filas = (rows || []).filter((r) => String(r?.route || r?.tramo || "").trim() !== "");
+    if (!filas.length) return true; // sin filas con tramo -> PROTOTIPO
+    const fechas = filas
+      .map((r) => String(r?.createdAt ?? r?.created_at ?? "").trim())
+      .filter(Boolean)
+      .map((v) => new Date(v).getTime())
+      .filter((t) => Number.isFinite(t));
+    if (!fechas.length) return false; // hay filas pero sin created_at valido
+    const earliest = Math.min(...fechas);
+    return (ahora - earliest) < INSPECTION_PROTOTYPE_WINDOW_MS;
+  }
+
   function inspectionDetail(lectura) {
     const entrada = lectura || {};
-    const indice = entrada.routes || { byMaterialDrawing: {}, rows: [] };
+    const indice = entrada.routes || { rows: [] };
     const disponibles = entrada.disponibles || {};
+    const articleType = normalizeInspectionArticleType(entrada.articleType);
     const articulo = String(entrada.workOrder?.item == null ? "" : entrada.workOrder.item).trim();
     const folio = String(entrada.workOrder?.ot == null ? "" : entrada.workOrder.ot).trim();
+    const routesFuente = String(entrada.routesFuente || "").trim().toLowerCase();
 
     // MEDIDO 2026-10-01: `materialStatus` y `materialBadge` de la pagina ya usan
     // `available` sin pedirlo por red, o sea que el DIBUJO del material se resolvia
@@ -10512,8 +10518,11 @@ expandedOts: without(state?.expandedOts),
     const materials = inspectionMaterialsUnicos((entrada.materials || []).map((material) => {
       const nombre = String(material?.component == null ? "" : material.component).trim();
       const fila = inspectionRouteMatch(indice, articulo, nombre);
-      const dibujo = inspectionCleanDrawing(fila.drawing)
-        || inspectionCleanDrawing(inspectionMaterialDrawingMatch(indice, nombre).drawing);
+      // SOLO el dibujo de la fila (articulo, material) de ESTE articulo. Se quito el
+      // respaldo que buscaba el dibujo por material ignorando el articulo (decision
+      // del usuario 2026-12-17): una parte nueva sin filas en `inspection_routes`
+      // heredaba la ruta de otra parte y se veia como si tuviera dibujo capturado.
+      const dibujo = inspectionCleanDrawing(fila.drawing);
       if (!dibujoDeRespaldo && dibujo) dibujoDeRespaldo = dibujo;
       // `required` es lo que va en la columna "Tubo/pzas" y es lo que decide si el
       // material cuenta como pendiente y si falta tramo (inspectionPrintDiagnostic).
@@ -10586,6 +10595,13 @@ expandedOts: without(state?.expandedOts),
     const workOrder = entrada.workOrder;
     const cantidad = Number(workOrder?.quantity) || 0;
     const ensamblada = Math.max(0, Number(workOrder?.builtQuantity) || 0);
+    // RULE-INS-006: solo se evalua cuando la lectura de tramos vino de Supabase;
+    // si la lectura fallo (routesFuente !== "supabase"), isPrototype queda false.
+    // Se limita al articulo fabricado de la OT, no a los materiales.
+    const prototypeRows = (indice.rows || []).filter((row) => inspectionRouteNormalize(row.article) === inspectionRouteNormalize(articulo));
+    const isPrototype = routesFuente === "supabase"
+      ? isInspectionPrototype(prototypeRows, entrada.now)
+      : false;
     return {
       workOrder: {
         wo: folio,
@@ -10601,9 +10617,11 @@ expandedOts: without(state?.expandedOts),
         status: String(workOrder?.status == null ? "" : workOrder.status).trim(),
         revision: String(workOrder?.revision == null ? "" : workOrder.revision).trim(),
         drawing: dibujoDeLaOt || dibujoDeRespaldo,
+        articleJobType: articleType,
       },
       materials: materials,
       operations: operations,
+      isPrototype: isPrototype,
     };
   }
 
@@ -10689,7 +10707,7 @@ expandedOts: without(state?.expandedOts),
     return `<svg class="inspection-barcode-svg" viewBox="0 0 ${CAJA_ANCHO} ${CAJA_ALTO}" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras de la OT ${etiqueta}" ${SVG_NAMESPACE}><rect width="${CAJA_ANCHO}" height="${CAJA_ALTO}" fill="#fff"/><g fill="#000">${barras.join("")}</g></svg>`;
   }
 
-  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionMaterialDrawingMatch, inspectionLongDate, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
+  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, normalizeInspectionArticleType, isInspectionComponentType, isInspectionPrototype, INSPECTION_COMPONENT_ARTICLE_TYPE, INSPECTION_PROTOTYPE_WINDOW_MS, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
 
   function inspectionRouteSavedValue(saved, field, fallback) {
     const aliases = {
@@ -12740,8 +12758,8 @@ function normalizeState() {
     return false;
   };
   const configuredSelectedOts = Array.isArray(state.selectedOts)
-    ? state.selectedOts.filter((ot) => visibleOts.has(ot) && movableOts.has(ot))
-      .concat((state.selectedOts || []).filter((ot) => !visibleOts.has(ot) && sigueViva(ot)))
+    ? state.selectedOts.filter((ot) => (visibleOts.has(ot) && movableOts.has(ot))
+      || (!visibleOts.has(ot) && sigueViva(ot)))
     : [];
   state.selectedOts = uniq(configuredSelectedOts);
   if (state.lastSchedule && typeof state.lastSchedule === "object") {
@@ -12767,6 +12785,10 @@ function normalizeState() {
   for (const op of state.operations) op.locked = state.lockedOts.includes(op.ot);
   let movablePriority = 1;
   state.selectedOts.forEach((ot) => {
+    // Mismo criterio que applyQueuePriorities (RULE-BAL-008): una OT programada no recibe
+    // prioridad de cola ni consume un numero; antes este lazo la numeraba y al siguiente
+    // applyQueuePriorities las no programadas saltaban de numero.
+    if (isProgrammedJobStatus(jobStatusForOt(ot))) return;
     state.operations.filter((op) => op.ot === ot).forEach((op) => { op.prioridad = movablePriority; });
     movablePriority += 1;
   });
@@ -14043,11 +14065,16 @@ if (startMoveButton) startMoveButton.disabled = cannotMove || state.queueMoveOt 
       if (job?.programmed || job?.locked) return;
       const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
       if (!direction) return;
-      const index = state.selectedOts.indexOf(item.dataset.queueOt);
-      const targetOt = state.selectedOts[index + direction];
-      if (!targetOt) return;
+      const sourceOt = item.dataset.queueOt;
+      const index = state.selectedOts.indexOf(sourceOt);
+      if (index < 0) return;
+      // EL SENTIDO MANDA: bajar un lugar es quedar DESPUES del siguiente (reorderSelectedJobs
+      // inserta antes del destino por defecto). Antes ArrowDown usaba index + 1 como destino
+      // e insertaba el source en su misma posicion: no hacia nada.
+      const nextOt = state.selectedOts[index + direction];
+      if (!nextOt) return;
       event.preventDefault();
-      reorderSelectedJobs(item.dataset.queueOt, targetOt);
+      reorderSelectedJobs(sourceOt, nextOt, direction > 0);
     });
     item.addEventListener("pointerdown", (event) => {
       const job = jobsByOt.get(item.dataset.queueOt);
@@ -15602,14 +15629,15 @@ function returnUnlockedJobsToBacklog() {
   saveState("plan");
 }
 
-function reorderSelectedJobs(sourceOt, targetOt) {
+function reorderSelectedJobs(sourceOt, targetOt, placeAfter = false) {
   if (!sourceOt || !targetOt || sourceOt === targetOt) return;
   if (!canReorderSelectedJobs(sourceOt, targetOt)) return;
   checkpointState();
   const order = [...state.selectedOts];
   const sourceIndex = order.indexOf(sourceOt);
   order.splice(sourceIndex, 1);
-  order.splice(order.indexOf(targetOt), 0, sourceOt);
+  const targetIndex = order.indexOf(targetOt);
+  order.splice(placeAfter ? targetIndex + 1 : targetIndex, 0, sourceOt);
   state.selectedOts = order;
   state.queueMoveOt = "";
   invalidatePriorityJobsCache();
@@ -22266,7 +22294,6 @@ function forecastReporteCalculado() {
     bom: forecastCache.bom,
     items: state.items || [],
     inventario: state.inventory || [],
-    ordenesVenta: state.salesOrders || [],
     ordenes: state.workOrders || [],
     materiales: state.materials || [],
   });
@@ -25436,6 +25463,15 @@ function planningDraftDiffers(localDraft, remoteDraft) {
   return planningDraftContentKey(localDraft) !== planningDraftContentKey(remoteDraft);
 }
 
+function sameOtMembership(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right)) return false;
+  const leftKeys = uniq(left.map(materialOtKey).filter(Boolean));
+  const rightKeys = uniq(right.map(materialOtKey).filter(Boolean));
+  if (leftKeys.length !== rightKeys.length) return false;
+  const rightSet = new Set(rightKeys);
+  return leftKeys.every((key) => rightSet.has(key));
+}
+
 function hasPlanningContent(draft) {
   return (Array.isArray(draft?.operations) && draft.operations.length > 0)
     || (Array.isArray(draft?.selectedOts) && draft.selectedOts.length > 0);
@@ -25563,7 +25599,19 @@ async function applyImported(imported, options = {}) {
   if (Number.isFinite(Number(imported.horizonDays))) state.horizonDays = Number(imported.horizonDays);
   if (imported.loadWeekStart && !importedIsStaleSchedule) state.loadWeekStart = imported.loadWeekStart;
   if (imported.reportWeekStart && !importedIsStaleSchedule) state.reportWeekStart = imported.reportWeekStart;
-  if (Array.isArray(imported.selectedOts) && !importedIsStaleSchedule) state.selectedOts = imported.selectedOts;
+  if (Array.isArray(imported.selectedOts) && !importedIsStaleSchedule) {
+    // RULE-ORD-001: el orden de la cola es una decision local de la persona. El remoto
+    // trae la MISMA membresia en otro orden (p. ej. una lectura anterior), y si se asigna
+    // tal cual el sync reordena Planeado/No planeado en pantalla sin que nadie lo moviera.
+    // Misma membresia => se conserva el orden local; si el remoto trae altas/bajas, manda
+    // su orden para que entren donde el servidor las tiene.
+    const localQueueOrder = preservedLocalPlanning && Array.isArray(preservedLocalPlanning.selectedOts)
+      ? preservedLocalPlanning.selectedOts
+      : null;
+    state.selectedOts = localQueueOrder && sameOtMembership(localQueueOrder, imported.selectedOts)
+      ? [...localQueueOrder]
+      : imported.selectedOts;
+  }
   if (Array.isArray(imported.lockedOts) && !importedIsStaleSchedule) state.lockedOts = imported.lockedOts;
   if (Array.isArray(imported.expandedOts) && !importedIsStaleSchedule) state.expandedOts = imported.expandedOts;
   if (imported.workSchedule) state.workSchedule = imported.workSchedule;
@@ -30767,6 +30815,11 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       const tramo = String(row.tramo == null ? "" : row.tramo).trim();
       const dibujo = String(row.dibujo == null ? "" : row.dibujo).trim();
       const actualizado = String(row.actualizado == null ? "" : row.actualizado).trim();
+      const createdAt = row.created_at
+        ? (typeof row.created_at === "object" && typeof row.created_at.toISOString === "function"
+          ? row.created_at.toISOString()
+          : String(row.created_at).trim())
+        : "";
       return {
         clave: String(row.clave == null ? "" : row.clave).trim() || normalizeKey(articulo) + "|" + normalizeKey(material),
         articulo: articulo,
@@ -30788,6 +30841,9 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
         ACTUALIZADO: actualizado,
         updated: actualizado,
         actualizadoAt: row.actualizado_at == null ? "" : String(row.actualizado_at),
+        // `created_at` es el instante real de creacion del tramo; NO se toca ni
+        // resetearia editando el tramo. Viaja como texto ISO o "" cuando falta.
+        createdAt: createdAt,
       };
     }).filter(function (item) { return Boolean(item.articulo); });
   }
@@ -30829,7 +30885,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // mas que eso ya es un fallo, no un catalogo.
     for (let vuelta = 0; vuelta < 50; vuelta++) {
       const chunk = await readTable("inspection_routes", {
-        select: "clave,articulo,material,tramo,dibujo,actualizado,actualizado_at",
+        select: "clave,articulo,material,tramo,dibujo,actualizado,actualizado_at,created_at",
         order: "articulo.asc",
         limit: PAGE,
         offset,
@@ -36834,6 +36890,11 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // falta se reporta distinta. Ver el comentario de arriba.
     const rutas = await leerInspectionRoutesConAviso();
     const historial = await leerInspectionHistoryConAviso(r, key);
+    // RULE-INS-005: la clasificacion COMPONENTE de la hoja sale SOLO de
+    // `article_configurations.tipo_ot` del articulo fabricado de la OT. Si la lectura
+    // falla, la hoja sale igual con la celda en blanco y el motivo viaja en
+    // `detail.articleTypeAviso` (no se escribe dentro de la celda).
+    const clasificacion = await leerInspectionArticleTypeConAviso(r, fila.articulo);
     // Los materiales ANTES que `inventory`, y no en el mismo `Promise.all`: la consulta de
     // `inventory` necesita la lista de items para filtrar por `in.(...)`, o sea que depende
     // de estos materiales. Pedirlo en paralelo obligaria a traer TODA la tabla de inventario y
@@ -36858,12 +36919,16 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       operations: r.mapOperations(operations),
       routes: rutas.indice,
       disponibles: inventario,
+      articleType: clasificacion.articleType,
+      routesFuente: rutas.fuente,
+      now: options && options.now,
     });
     // MEDIDO 2026-10-01: el aviso de los tramos viaja con el detalle y no con el
     // historial, porque es del detalle. `routesFuente`/`routesAviso` son los nombres que
     // ya usaba `getInspectionWorkOrder` de Apps Script (17-inspection-drawing-service.js:189).
     detail.routesFuente = rutas.fuente;
     detail.routesAviso = rutas.aviso;
+    detail.articleTypeAviso = clasificacion.aviso;
     return { ok: true, data: { detail: detail, history: historial } };
   }
 
@@ -36979,6 +37044,38 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
           ? "La tabla inspection_history todavia no existe, asi que no hay historial de impresiones que mostrar. Se crea con docs/schema-inspection-history.sql; las impresiones que se hagan desde ahora tampoco se guardan hasta entonces."
           : `No se pudo leer el historial de impresiones (${crudo}). Puede que haya impresiones registradas que no se estan viendo.`,
       };
+    }
+  }
+
+  /**
+   * La clasificacion `tipo_ot` del articulo fabricado de la OT, leida de
+   * `article_configurations` por `articulo` normalizado (trim + mayusculas).
+   *
+   * RULE-INS-005: es la UNICA fuente para decidir si la celda bajo "Fechas de entrega"
+   * muestra COMPONENTE. No se usa `ot_configurations.tipo_ot` ni `work_orders`. Si la
+   * tabla no existe, no responde o el build no trae el mapeo, la celda queda vacia y el
+   * motivo viaja en `detail.articleTypeAviso`; la hoja no se cae.
+   */
+  async function leerInspectionArticleTypeConAviso(r, article) {
+    const articulo = String(article == null ? "" : article).trim().toUpperCase();
+    if (!articulo) return { articleType: "", aviso: "" };
+    if (typeof r.mapArticleConfigurations !== "function") {
+      const aviso = "Este build no trae PPSupabaseReader.mapArticleConfigurations, asi que no se pudo leer article_configurations para saber si el articulo es COMPONENTE.";
+      if (root && root.console && typeof root.console.warn === "function") root.console.warn(aviso);
+      return { articleType: "", aviso };
+    }
+    try {
+      const rows = await r.readTable("article_configurations", { filters: { articulo: articulo } });
+      const config = r.mapArticleConfigurations(rows || [])[articulo];
+      return { articleType: String(config && config.jobType != null ? config.jobType : "").trim(), aviso: "" };
+    } catch (error) {
+      const crudo = String((error && error.message) || error);
+      const faltaDdl = /Could not find the table|schema cache|PGRST205/i.test(crudo);
+      const aviso = faltaDdl
+        ? `La tabla article_configurations no existe todavia (${crudo}). La clasificacion COMPONENTE de la hoja queda en blanco.`
+        : `No se pudo leer article_configurations para el articulo ${articulo} (${crudo}). La clasificacion COMPONENTE de la hoja queda en blanco.`;
+      if (root && root.console && typeof root.console.warn === "function") root.console.warn(aviso);
+      return { articleType: "", aviso };
     }
   }
 
@@ -40483,8 +40580,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     if (opened) return;
     clickDrawingLink(drawing);
   }
-  function materialRow(first, second, deliveryLabel = "", deliveryDate = "") {
-    return cell(3, deliveryLabel, "inspection-label inspection-br") + cell(4, deliveryDate, "inspection-br") + cell(3, materialBadge(first), "inspection-br") + cell(3, escape(first?.description || "")) + cell(2, escape(first?.route || ""), "inspection-br") + cell(2, escape(first?.required ?? ""), "inspection-qty inspection-br") + cell(2, materialBadge(second)) + cell(2, escape(second?.description || "")) + cell(2, escape(second?.route || ""), "inspection-br") + cell(1, escape(second?.required ?? ""), "inspection-qty");
+  function materialRow(first, second, deliveryLabel = "", deliveryDate = "", prototypeLabel = "") {
+    return cell(3, deliveryLabel, "inspection-label inspection-br") + (prototypeLabel ? cell(4, escape(prototypeLabel), "inspection-br inspection-prototype") : cell(4, deliveryDate, "inspection-br")) + cell(3, materialBadge(first), "inspection-br") + cell(3, escape(first?.description || "")) + cell(2, escape(first?.route || ""), "inspection-br") + cell(2, escape(first?.required ?? ""), "inspection-qty inspection-br") + cell(2, materialBadge(second)) + cell(2, escape(second?.description || "")) + cell(2, escape(second?.route || ""), "inspection-br") + cell(1, escape(second?.required ?? ""), "inspection-qty");
   }
   function visibleInspectionMaterials() {
     return root.InspectionCore.inspectionMaterials(state.detail?.materials || []);
@@ -40682,8 +40779,23 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     //     indice se consume una sola vez.
     //   - "Fechas de entrega" va en la PRIMERA fila, que es donde la etiqueta del formato
     //     original esta; las siguientes la dejan vacia para que la persona escriba a mano.
+    // RULE-INS-005: COMPONENTE en negritas en el cuadro en blanco debajo de "Fechas de
+    // entrega" solo cuando el articulo fabricado de la OT tiene `tipo_ot = COMPONENTE`
+    // en `article_configurations`. Si no lo tiene (o la lectura fallo), la celda queda
+    // vacia; el aviso de lectura va al estado del trabajo y a consola, nunca a la celda.
+    const componentType = root.InspectionCore.isInspectionComponentType(job.articleJobType)
+      ? String(root.InspectionCore.INSPECTION_COMPONENT_ARTICLE_TYPE || "COMPONENTE")
+      : "";
+    const componentCell = componentType ? `<strong class="inspection-component-type">${escape(componentType)}</strong>` : "";
     const materialRows = [];
-    for (let index = 0; index < materials.length; index += 2) materialRows.push(materialRow(materials[index], materials[index + 1], index === 0 ? "Fechas de entrega:" : "", index === 0 ? escape(job.dueDate || "") : ""));
+    const prototypeLabel = detail.isPrototype === true && detail.routesFuente === "supabase" ? "PROTOTIPO" : "";
+    for (let index = 0; index < materials.length; index += 2) {
+      const isSecondRow = index === 2;
+      const deliveryLabel = index === 0 ? "Fechas de entrega:" : "";
+      const deliveryDate = index === 0 ? escape(job.dueDate || "") : "";
+      const prototype = isSecondRow ? prototypeLabel : "";
+      materialRows.push(materialRow(materials[index], materials[index + 1], deliveryLabel, deliveryDate, prototype));
+    }
     // Sin materiales visibles la hoja imprime igual, con la banda de MP vacia y la fecha de
     // entrega puesta: una hoja vacia de materiales es un dato ("esta OT no trae MP"), no un
     // fallo de la pagina.
@@ -40692,7 +40804,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     // tiene ningun material que mostrar, y por eso se agrega DESPUES del ciclo de arriba y no
     // dentro. Sale cuando la ultima fila de materiales tiene un hueco (0 o 1 MP) y tambien
     // con exactamente 2, que es el caso en que el formato deja la linea de libre.
-    if (materials.length <= 2) materialRows.push(materialRow({}, {}));
+    if (materials.length <= 2) materialRows.push(materialRow({}, {}, componentCell, "", prototypeLabel));
     byId("inspectionSheetGrid").innerHTML = `<div class="inspection-doc-code">MP FO 08 V23</div>${cell(24, '<strong class="inspection-logo">MALDONADO</strong><span class="inspection-title-text">HOJA DE INSPECCION Y ESTADISTICAS DE TUBERIA DOBLADA</span>', "inspection-title")}${cell(4, root.InspectionCore.inspectionBarcodeSvg(job.wo), "inspection-barcode inspection-br inspection-bb")}${cell(2, "Trabajo:", "inspection-label inspection-bb inspection-strong")}${cell(3, escape(job.wo), "inspection-big inspection-job-number inspection-bb inspection-strong")}${cell(7, escape(job.article), "inspection-big inspection-article inspection-br inspection-bb inspection-strong")}${cell(2, "REV", "inspection-big inspection-bb inspection-strong")}${cell(1, escape(job.revision || "A"), "inspection-big inspection-br inspection-bb inspection-strong")}${cell(2, "Cantidad:", "inspection-label inspection-bb inspection-strong")}${cell(3, `${escape(job.quantity)} Piezas`, "inspection-big inspection-bb inspection-strong")}${cell(7, "ORDEN DE VENTA", "inspection-label inspection-br inspection-bb inspection-strong")}${cell(3, "Material", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(3, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Tubo/pzas", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(2, "Material", "inspection-head inspection-bb inspection-strong")}${cell(2, "Descripcion", "inspection-head inspection-bb inspection-strong")}${cell(2, "Tramo tubo", "inspection-head inspection-br inspection-bb inspection-strong")}${cell(1, "Tubo/pzas", "inspection-head inspection-bb inspection-strong")}${materialRows.join("")}<div class="inspection-section-title"></div>${operationHeader()}${operationSubheader("OP")}${rows.map((row) => operationRow(row.operation)).join("")}`;
     byId("inspectionSecondCapture").innerHTML = `<div class="inspection-grid"><div class="inspection-section-title"></div>${inspectionOperationLayout(3).replace(operationSubheader("OP"), operationSubheader("OPER."))}</div>`;
     const footerCell = (span, html, classes = "", rowSpan = 1) => `<div class="inspection-footer-cell ${classes}" style="grid-column:span ${span}${rowSpan > 1 ? `;grid-row:span ${rowSpan}` : ""}">${html}</div>`;
@@ -40708,7 +40820,9 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     const semaphore = printDiagnostic(detail).status;
     byId("inspectionPrintCheck").className = `inspection-side-card inspection-status inspection-print-check--${semaphore}`;
     renderPrintChecks(detail);
-    renderJobStatus(job.status || "En curso", `${detail.operations.length} operaciones · ${materials.length} materiales`);
+    const articleTypeAviso = String(detail.articleTypeAviso || "").trim();
+    if (articleTypeAviso && typeof console !== "undefined" && typeof console.warn === "function") console.warn(articleTypeAviso);
+    renderJobStatus(job.status || "En curso", `${detail.operations.length} operaciones · ${materials.length} materiales${articleTypeAviso ? ` · ${articleTypeAviso}` : ""}`);
     byId("inspectionDrawing").disabled = !currentDrawing();
     byId("inspectionEditLink").disabled = !materials.length;
   }

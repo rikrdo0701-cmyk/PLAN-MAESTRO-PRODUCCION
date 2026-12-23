@@ -79,9 +79,9 @@ test("normaliza, ordena y filtra las filas del catalogo de tramos", () => {
   ]);
 
   assert.deepEqual(structuredClone(rows), [
-    { article: "A-100", material: "TUBO 1", route: "650 mm", drawing: "a.pdf", updated: "01/07/2026" },
-    { article: "B-200", material: "MP-2", route: "420 mm", drawing: "b.pdf", updated: "02/07/2026" },
-    { article: "C-300", material: "", route: "", drawing: "c300-completo.pdf", updated: "" }
+    { article: "A-100", material: "TUBO 1", route: "650 mm", drawing: "a.pdf", updated: "01/07/2026", createdAt: "" },
+    { article: "B-200", material: "MP-2", route: "420 mm", drawing: "b.pdf", updated: "02/07/2026", createdAt: "" },
+    { article: "C-300", material: "", route: "", drawing: "c300-completo.pdf", updated: "", createdAt: "" }
   ]);
   assert.deepEqual(structuredClone(core.filterInspectionRouteRows(rows, "mp-2")).map((row) => row.material), ["MP-2"]);
   assert.deepEqual(structuredClone(core.filterInspectionRouteRows(rows, "a-100")).map((row) => row.article), ["A-100"]);
@@ -285,8 +285,8 @@ test("aplica el guardado a la fila vigente por clave aunque la cache se reemplac
 
   assert.notEqual(refreshedRows[0], selectedBeforeRefresh);
   assert.deepEqual(structuredClone(result), [
-    { article: "a-100", material: "tubo 1", route: "650 mm", drawing: "servidor.pdf", updated: "ahora" },
-    { article: "B-200", material: "MP-2", route: "400 mm", drawing: "b.pdf", updated: "hoy" }
+    { article: "a-100", material: "tubo 1", route: "650 mm", drawing: "servidor.pdf", updated: "ahora", createdAt: "" },
+    { article: "B-200", material: "MP-2", route: "400 mm", drawing: "b.pdf", updated: "hoy", createdAt: "" }
   ]);
 });
 
@@ -321,4 +321,76 @@ test("RULE-INS-005: inspectionDetail expone la clasificacion del articulo en wor
     disponibles: {}
   });
   assert.equal(sinTipo.workOrder.articleJobType, "", "sin clasificacion queda vacio, no se inventa valor");
+});
+
+test("RULE-INS-006: isInspectionPrototype decide por el created_at mas antiguo del tramo en 72h", () => {
+  const now = "2026-12-22T12:00:00.000Z";
+  // Sin filas con tramo -> PROTOTIPO (solo filas de dibujo o ninguna no cuentan)
+  assert.equal(core.isInspectionPrototype([], now), true);
+  assert.equal(core.isInspectionPrototype([
+    { route: "", drawing: "solo-dibujo.pdf", createdAt: "2026-12-22T00:00:00.000Z" }
+  ], now), true, "las filas de solo dibujo no cuentan como tramos");
+  // Hay tramos pero sin created_at valido -> no PROTOTIPO
+  assert.equal(core.isInspectionPrototype([{ route: "650 mm", createdAt: "" }], now), false);
+  assert.equal(core.isInspectionPrototype([{ route: "650 mm", createdAt: "no-es-fecha" }], now), false);
+  // Toma el created_at MAS ANTIGUO entre los tramos: uno reciente no alcanza si otro ya paso 72h
+  assert.equal(core.isInspectionPrototype([
+    { route: "650 mm", createdAt: "2026-12-22T00:00:00.000Z" },
+    { route: "420 mm", createdAt: "2026-12-18T00:00:00.000Z" }
+  ], now), false, "el mas antiguo es de hace 108h");
+  assert.equal(core.isInspectionPrototype([
+    { route: "650 mm", createdAt: "2026-12-22T00:00:00.000Z" },
+    { route: "420 mm", createdAt: "2026-12-20T00:00:00.000Z" }
+  ], now), true, "el mas antiguo es de hace 60h");
+});
+
+test("RULE-INS-006: el borde de 72 horas se respeta (< 72h estricto)", () => {
+  const now = "2026-12-22T12:00:00.000Z";
+  assert.equal(core.isInspectionPrototype([
+    { route: "650 mm", createdAt: "2026-12-22T00:00:00.000Z" },
+    { route: "420 mm", createdAt: "2026-12-19T12:00:00.000Z" }
+  ], now), false, "exactamente 72h ya NO es prototipo");
+  assert.equal(core.isInspectionPrototype([
+    { route: "650 mm", createdAt: "2026-12-22T00:00:00.000Z" },
+    { route: "420 mm", createdAt: "2026-12-19T12:00:01.000Z" }
+  ], now), true, "72h menos un segundo SI es prototipo");
+  assert.equal(core.isInspectionPrototype([{ route: "650 mm", createdAt: "2026-12-22T13:00:00.000Z" }], now), true,
+    "un created_at posterior a now sigue restando negativo (< 72h)");
+});
+
+test("RULE-INS-006: inspectionDetail expone isPrototype solo con routesFuente supabase y filas del articulo", () => {
+  const now = "2026-12-22T12:00:00.000Z";
+  const rows = [
+    { article: "A-100", material: "MP-1", route: "650 mm", createdAt: "2026-12-22T00:00:00.000Z" },
+    { article: "B-200", material: "MP-2", route: "420 mm", createdAt: "2026-12-01T00:00:00.000Z" },
+  ];
+  const base = {
+    workOrder: { item: "A-100", ot: "6001", quantity: 1 },
+    materials: [],
+    operations: [],
+    routes: core.inspectionRoutesIndex(rows),
+    disponibles: {},
+    now,
+  };
+  assert.equal(core.inspectionDetail({ ...base, routesFuente: "supabase" }).isPrototype, true,
+    "A-100 tiene created_at reciente; la fila vieja de B-200 no lo afecta");
+  assert.equal(core.inspectionDetail({ ...base, routesFuente: "ninguna" }).isPrototype, false,
+    "si los tramos no vinieron de supabase no se marca PROTOTIPO");
+  assert.equal(core.inspectionDetail({ ...base }).isPrototype, false,
+    "sin routesFuente no se marca PROTOTIPO");
+
+  const sinTramosDelArticulo = core.inspectionDetail({
+    ...base,
+    workOrder: { item: "C-300", ot: "6002", quantity: 1 },
+    routesFuente: "supabase",
+  });
+  assert.equal(sinTramosDelArticulo.isPrototype, true,
+    "articulo sin filas con tramo -> PROTOTIPO");
+
+  const viejo = core.inspectionDetail({
+    ...base,
+    workOrder: { item: "B-200", ot: "6003", quantity: 1 },
+    routesFuente: "supabase",
+  });
+  assert.equal(viejo.isPrototype, false, "B-200 tiene created_at de hace mas de 72h");
 });

@@ -232,6 +232,18 @@ Headers: `ARTICULO, TIPO_OT, TIPO_TRABAJO, PRECIO_MANUAL, PRECIO_REF_VENTA, ACTU
   bloquea: celda vacía, motivo en `detail.articleTypeAviso`, `console.warn` y aviso en el estado
   del trabajo, nunca dentro de la celda. El escritor de `article_configurations` sigue siendo el
   mismo del plan (`PPSupabaseWriter`, `articulo`/`tipo_ot`); inspección solo lee.
+- **En Supabase** el catálogo de tramos vive en la tabla `inspection_routes` (`docs/schema-inspection-routes.sql`:
+  `clave`, `articulo`, `material`, `tramo`, `dibujo`, `actualizado`, `actualizado_at`, `created_at`,
+  `updated_at`), leído por `PPSupabaseReader.readInspectionRoutes`/
+  `mapInspectionRoutes` (`src/web/shared/supabase-reader.js`, incluye `created_at` → `createdAt`).
+  `src/web/shared/supabase-bridge-replacement.js` → `getInspectionWorkOrderBundle` lee el catálogo y
+  pasa `routesFuente` (`'supabase'` solo si la lectura salió bien) a `inspectionDetail`; la regla
+  RULE-INS-006 evalúa las filas con `tramo` no vacío del artículo fabricado de la OT y expone
+  `detail.isPrototype` según el `created_at` más antiguo dentro de 72 h (sin filas con tramo →
+  `true`; filas sin `created_at` válido → `false`; si la lectura falla → `false`). La hoja pinta
+  `PROTOTIPO` (fondo negro, texto blanco, negritas) en la celda span 4 de la segunda fila debajo
+  de la fecha de entrega, en pantalla e impresión; no usa `updated_at`/`actualizado_at` y no altera
+  COMPONENTE (RULE-INS-005).
 
 ## MATRIZ
 

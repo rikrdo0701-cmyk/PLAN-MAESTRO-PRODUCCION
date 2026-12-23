@@ -557,6 +557,9 @@ async function hojaCon(materials, wo = "3374", extra = {}) {
             articleJobType: extra.articleJobType || "",
           },
           articleTypeAviso: extra.articleTypeAviso || "",
+          routesAviso: extra.routesAviso || "",
+          routesFuente: extra.routesFuente || "supabase",
+          isPrototype: extra.isPrototype === true,
           operations: [],
           materials,
         },
@@ -692,4 +695,79 @@ test("RULE-INS-005: un fallo al leer la clasificacion avisa en el estado y no es
   assert.match(byId("inspectionJobStatus").innerHTML, /No se pudo leer article_configurations/);
   assert.doesNotMatch(html, /No se pudo leer article_configurations/, "el aviso no va dentro de la hoja");
   assert.doesNotMatch(html, /inspection-component-type/, "sin lectura la celda queda vacia");
+});
+
+test("RULE-INS-006: PROTOTIPO va en la celda span-4 de la segunda fila sin agregar filas", async () => {
+  for (let total = 0; total <= 5; total += 1) {
+    const materials = Array.from({ length: total }, (_, index) => ({
+      material: `MP${String(index + 1).padStart(5, "0")}`,
+      description: `Descripcion ${index + 1}`,
+      required: index + 1,
+      lineId: String(index + 1),
+    }));
+    const { html } = await hojaCon(materials, `OT-P-${total}`, { isPrototype: true });
+    const filas = bandaDeMateriales(html);
+    const esperadas = Math.max(1, Math.ceil(total / 2)) + (total <= 2 ? 1 : 0);
+    assert.equal(filas.length, esperadas, `${total} MP: no se agregan filas extra`);
+    assert.match(filas[0].celdas[1], /2026-10-10/, "la fecha de entrega sigue en la primera fila");
+    assert.doesNotMatch(filas[0].celdas[1], /PROTOTIPO/, "el PROTOTIPO no va en la fila de la fecha");
+    assert.match(filas[1].celdas[1], /inspection-br inspection-prototype"/, `${total} MP: la celda span-4 es la de PROTOTIPO`);
+    assert.match(filas[1].celdas[1], />PROTOTIPO/, `${total} MP: el texto PROTOTIPO va en la celda span-4`);
+    assert.equal((html.match(/inspection-prototype/g) || []).length, 1, `${total} MP: PROTOTIPO se pinta una sola vez`);
+  }
+});
+
+test("RULE-INS-006: con 3 MP COMPONENTE conserva su regla y PROTOTIPO va en la segunda fila", async () => {
+  const materials = [1, 2, 3].map((index) => ({
+    material: `MP0000${index}`,
+    description: `Descripcion ${index}`,
+    required: index,
+    lineId: String(index),
+  }));
+  const { html } = await hojaCon(materials, "OT-PC", { articleJobType: "COMPONENTE", isPrototype: true });
+  const filas = bandaDeMateriales(html);
+  assert.equal(filas.length, 2, "con 3 MP no hay fila en blanco");
+  assert.doesNotMatch(html, /inspection-component-type/, "COMPONENTE no aparece donde antes no aparecia");
+  assert.match(filas[1].celdas[1], /inspection-prototype/, "PROTOTIPO en la celda span-4 de la segunda fila");
+  assert.match(filas[1].celdas[1], />PROTOTIPO/);
+  assert.equal((html.match(/inspection-prototype/g) || []).length, 1);
+});
+
+test("RULE-INS-006: con 2 MP COMPONENTE y PROTOTIPO comparten la fila en blanco", async () => {
+  const materials = [1, 2].map((index) => ({
+    material: `MP0000${index}`,
+    description: `Descripcion ${index}`,
+    required: index,
+    lineId: String(index),
+  }));
+  const { html } = await hojaCon(materials, "OT-PC2", { articleJobType: "COMPONENTE", isPrototype: true });
+  const filas = bandaDeMateriales(html);
+  assert.equal(filas.length, 2, "2 MP: una fila de materiales y la fila en blanco");
+  assert.match(filas[1].celdas[0], /inspection-component-type">COMPONENTE</, "COMPONENTE en su celda original");
+  assert.match(filas[1].celdas[1], /inspection-prototype/, "PROTOTIPO en la celda span-4 de la misma fila");
+  assert.match(filas[1].celdas[1], />PROTOTIPO/);
+  assert.equal((html.match(/inspection-component-type/g) || []).length, 1);
+  assert.equal((html.match(/inspection-prototype/g) || []).length, 1);
+});
+
+test("RULE-INS-006: sin PROTOTIPO la celda span-4 de la segunda fila queda normal", async () => {
+  const { html } = await hojaCon(
+    [{ material: "MP00001", description: "Tubo", required: 1, lineId: "2" }],
+    "OT-PN",
+    { articleJobType: "COMPONENTE", isPrototype: false },
+  );
+  const filas = bandaDeMateriales(html);
+  assert.match(filas[1].celdas[0], /inspection-component-type">COMPONENTE</);
+  assert.doesNotMatch(filas[1].celdas[1], /inspection-prototype|\bPROTOTIPO\b/);
+  assert.doesNotMatch(html, /inspection-prototype|\bPROTOTIPO\b/);
+});
+
+test("RULE-INS-006: si routesFuente no es supabase no se pinta PROTOTIPO", async () => {
+  const { html } = await hojaCon(
+    [{ material: "MP00001", description: "Tubo", required: 1, lineId: "2" }],
+    "OT-PF",
+    { isPrototype: true, routesFuente: "ninguna" },
+  );
+  assert.doesNotMatch(html, /inspection-prototype|\bPROTOTIPO\b/,
+    "la celda PROTOTIPO solo se pinta cuando routesFuente === 'supabase'");
 });

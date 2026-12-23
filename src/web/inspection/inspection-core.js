@@ -77,7 +77,8 @@
       material: inspectionRouteValue(row, "material"),
       route: inspectionRouteValue(row, "route"),
       drawing: inspectionRouteValue(row, "drawing"),
-      updated: inspectionRouteValue(row, "updated")
+      updated: inspectionRouteValue(row, "updated"),
+      createdAt: String(row.createdAt ?? row.created_at ?? "").trim()
     })).filter((row) => row.article).sort((left, right) => left.article.localeCompare(right.article, "es", { sensitivity: "base" }) || left.material.localeCompare(right.material, "es", { sensitivity: "base" }));
   }
   function filterInspectionRouteRows(rows, query) {
@@ -403,6 +404,35 @@
     return normalizeInspectionArticleType(value) === INSPECTION_COMPONENT_ARTICLE_TYPE;
   }
 
+  // RULE-INS-006: ventana de 72 horas. El PROTOTIPO se decide por la fecha de creacion
+  // del tramo (created_at de `inspection_routes`), no por `updated_at`/ediciones.
+  const INSPECTION_PROTOTYPE_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+  /**
+   * Determina si la fila de una OT se considera PROTOTIPO.
+   *   - Si no hay filas con tramo, se considera PROTOTIPO (true).
+   *   - Si hay filas con tramo, se toma la fecha más antigua `createdAt`.
+   *   - Si la diferencia entre `now` y esa fecha es menor a 72h, es PROTOTIPO.
+   *   - Si `routesFuente` no es 'supabase', siempre es false.
+   */
+  function isInspectionPrototype(rows, now) {
+    const ahora = typeof now === "number"
+      ? now
+      : (now instanceof Date ? now.getTime() : (now == null ? Date.now() : new Date(String(now)).getTime()));
+    // Solo cuentan filas con tramo no vacio; las filas de solo dibujo
+    // (material vacio + tramo vacio) no participan en la deteccion.
+    const filas = (rows || []).filter((r) => String(r?.route || r?.tramo || "").trim() !== "");
+    if (!filas.length) return true; // sin filas con tramo -> PROTOTIPO
+    const fechas = filas
+      .map((r) => String(r?.createdAt ?? r?.created_at ?? "").trim())
+      .filter(Boolean)
+      .map((v) => new Date(v).getTime())
+      .filter((t) => Number.isFinite(t));
+    if (!fechas.length) return false; // hay filas pero sin created_at valido
+    const earliest = Math.min(...fechas);
+    return (ahora - earliest) < INSPECTION_PROTOTYPE_WINDOW_MS;
+  }
+
   function inspectionDetail(lectura) {
     const entrada = lectura || {};
     const indice = entrada.routes || { rows: [] };
@@ -410,6 +440,7 @@
     const articleType = normalizeInspectionArticleType(entrada.articleType);
     const articulo = String(entrada.workOrder?.item == null ? "" : entrada.workOrder.item).trim();
     const folio = String(entrada.workOrder?.ot == null ? "" : entrada.workOrder.ot).trim();
+    const routesFuente = String(entrada.routesFuente || "").trim().toLowerCase();
 
     // MEDIDO 2026-10-01: `materialStatus` y `materialBadge` de la pagina ya usan
     // `available` sin pedirlo por red, o sea que el DIBUJO del material se resolvia
@@ -505,6 +536,13 @@
     const workOrder = entrada.workOrder;
     const cantidad = Number(workOrder?.quantity) || 0;
     const ensamblada = Math.max(0, Number(workOrder?.builtQuantity) || 0);
+    // RULE-INS-006: solo se evalua cuando la lectura de tramos vino de Supabase;
+    // si la lectura fallo (routesFuente !== "supabase"), isPrototype queda false.
+    // Se limita al articulo fabricado de la OT, no a los materiales.
+    const prototypeRows = (indice.rows || []).filter((row) => inspectionRouteNormalize(row.article) === inspectionRouteNormalize(articulo));
+    const isPrototype = routesFuente === "supabase"
+      ? isInspectionPrototype(prototypeRows, entrada.now)
+      : false;
     return {
       workOrder: {
         wo: folio,
@@ -524,6 +562,7 @@
       },
       materials: materials,
       operations: operations,
+      isPrototype: isPrototype,
     };
   }
 
@@ -609,7 +648,7 @@
     return `<svg class="inspection-barcode-svg" viewBox="0 0 ${CAJA_ANCHO} ${CAJA_ALTO}" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras de la OT ${etiqueta}" ${SVG_NAMESPACE}><rect width="${CAJA_ANCHO}" height="${CAJA_ALTO}" fill="#fff"/><g fill="#000">${barras.join("")}</g></svg>`;
   }
 
-  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, normalizeInspectionArticleType, isInspectionComponentType, INSPECTION_COMPONENT_ARTICLE_TYPE, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
+  root.InspectionCore = { operationKey, initialOperationSelection, printableOperations, inspectionRows, inspectionMaterials, inspectionMaterialsUnicos, inspectionLineaDelBom, inspectionPrintDiagnostic, inspectionRouteRows, filterInspectionRouteRows, inspectionRouteSavePayload, applyInspectionRouteSave, inspectionRouteNormalize, inspectionRouteLooseKey, inspectionCleanDrawing, inspectionRoutesIndex, inspectionRouteMatch, inspectionArticleDrawingMatch, inspectionLongDate, normalizeInspectionArticleType, isInspectionComponentType, isInspectionPrototype, INSPECTION_COMPONENT_ARTICLE_TYPE, INSPECTION_PROTOTYPE_WINDOW_MS, inspectionDetail, inspectionBarcodeModuleWidths, inspectionBarcodeSvg };
 
   function inspectionRouteSavedValue(saved, field, fallback) {
     const aliases = {

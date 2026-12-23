@@ -481,6 +481,8 @@
       routes: rutas.indice,
       disponibles: inventario,
       articleType: clasificacion.articleType,
+      routesFuente: rutas.fuente,
+      now: options && options.now,
     });
     // MEDIDO 2026-10-01: el aviso de los tramos viaja con el detalle y no con el
     // historial, porque es del detalle. `routesFuente`/`routesAviso` son los nombres que

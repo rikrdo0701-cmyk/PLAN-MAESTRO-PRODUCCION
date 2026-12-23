@@ -966,13 +966,20 @@ const planWindowSource = pagesIndex.slice(pagesIndex.indexOf("function getPlanWi
   assert.match(pagesIndex, /missingRoutes[\s\S]*root\.alert[\s\S]*editMaterialLink/);
   assert.match(pagesIndex, /diagnostic\.alerts[\s\S]*root\.confirm/);
   assert.match(pagesIndex, /No se pudo guardar el historial[\s\S]*root\.confirm/);
-  assert.match(pagesIndex, /materials\.length <= 2[\s\S]*materialRow\(\{\}, \{\}, componentCell\)/);
+  assert.match(pagesIndex, /materials\.length <= 2[\s\S]*materialRow\(\{\}, \{\}, componentCell, "", prototypeLabel\)/);
   // RULE-INS-005: COMPONENTE en negritas solo en la fila en blanco debajo de "Fechas de
   // entrega", decidido por article_configurations.tipo_ot (no por ot_configurations).
   assert.match(pagesIndex, /isInspectionComponentType\(job\.articleJobType\)/);
   assert.match(pagesIndex, /<strong class="inspection-component-type">/);
   assert.match(pagesIndex, /\.inspection-component-type\{font-weight:900\}/);
   assert.match(pagesIndex, /body\.printing-inspection \.inspection-component-type\{font-weight:900\}/);
+  // RULE-INS-006: PROTOTIPO (celda negra, texto blanco, negritas) en la celda span 4 de
+  // la segunda fila debajo de la fecha, evaluado por created_at dentro de 72h.
+  assert.match(pagesIndex, /isInspectionPrototype/);
+  assert.match(pagesIndex, /INSPECTION_PROTOTYPE_WINDOW_MS/);
+  assert.match(pagesIndex, /routesFuente === "supabase"/);
+  assert.match(pagesIndex, /\.inspection-cell\.inspection-prototype\{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact\}/);
+  assert.match(pagesIndex, /body\.printing-inspection \.inspection-cell\.inspection-prototype\{background:#000;color:#fff;font-weight:900;print-color-adjust:exact;-webkit-print-color-adjust:exact\}/);
   assert.match(pagesIndex, /article_configurations/);
   assert.match(pagesIndex, /detail\.articleTypeAviso = clasificacion\.aviso/);
   for (const footerHeading of ["Oper", "Cantidad NC", "Clave", "FTY", "SELLO LIBERACI", "OBSERVACIONES", "ENTREGA", "CANT.", "RECIBE"]) {

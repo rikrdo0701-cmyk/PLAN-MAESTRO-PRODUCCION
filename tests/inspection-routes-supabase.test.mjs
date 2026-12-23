@@ -97,7 +97,7 @@ test("la tabla de tramos esta declarada en la Data API", () => {
 
 test("readInspectionRoutes pide las columnas del tramo y NO `materials`", async () => {
   const { api, pedido } = lector({
-    inspection_routes: [{ clave: "A-100|MP-1", articulo: "A-100", material: "MP-1", tramo: "650 mm", dibujo: "a.pdf", actualizado: "ayer", actualizado_at: null }],
+    inspection_routes: [{ clave: "A-100|MP-1", articulo: "A-100", material: "MP-1", tramo: "650 mm", dibujo: "a.pdf", actualizado: "ayer", actualizado_at: null, created_at: "2026-10-01T15:00:00.000Z" }],
     materials: [{ componente: "MP-1", dibujo: "esto-no-es-un-tramo" }],
   });
 
@@ -109,11 +109,12 @@ test("readInspectionRoutes pide las columnas del tramo y NO `materials`", async 
   // silencio. Con una sola fila la paginacion termina en la primera vuelta.
   assert.equal(pedido.length, 1);
   assert.equal(pedido[0].tabla, "inspection_routes");
-  assert.match(pedido[0].url, /select=clave%2Carticulo%2Cmaterial%2Ctramo%2Cdibujo%2Cactualizado%2Cactualizado_at/);
+  assert.match(pedido[0].url, /select=clave%2Carticulo%2Cmaterial%2Ctramo%2Cdibujo%2Cactualizado%2Cactualizado_at%2Ccreated_at/);
   assert.match(pedido[0].url, /order=articulo\.asc/);
   assert.match(pedido[0].url, /limit=1000/);
   assert.match(pedido[0].url, /offset=0/);
   assert.equal(filas[0].tramo, "650 mm");
+  assert.equal(filas[0].createdAt, "2026-10-01T15:00:00.000Z");
 });
 
 test("readInspectionRoutes pagina: un catalogo de 2006 filas llega entero (2 vueltas)", async () => {
@@ -162,7 +163,7 @@ test("readInspectionRoutes pagina: un catalogo de 2006 filas llega entero (2 vue
 test("el mapeo trae los dos aliases que acepta el nucleo de inspeccion", () => {
   const { api } = lector({});
   const [fila] = api.mapInspectionRoutes([
-    { clave: "A-100|MP-1", articulo: "A-100", material: "MP-1", tramo: "650 mm", dibujo: "a.pdf", actualizado: "01/10/2026 09:00:00", actualizado_at: "2026-10-01T15:00:00.000Z" },
+    { clave: "A-100|MP-1", articulo: "A-100", material: "MP-1", tramo: "650 mm", dibujo: "a.pdf", actualizado: "01/10/2026 09:00:00", actualizado_at: "2026-10-01T15:00:00.000Z", created_at: "2026-10-01T15:00:00.000Z" },
   ]);
 
   // En mayusculas, que es como los nombraba Apps Script (ARTICULO/MATERIAL/TRAMO/
@@ -179,6 +180,7 @@ test("el mapeo trae los dos aliases que acepta el nucleo de inspeccion", () => {
   assert.equal(fila.drawing, "a.pdf");
   assert.equal(fila.updated, "01/10/2026 09:00:00");
   assert.equal(fila.actualizadoAt, "2026-10-01T15:00:00.000Z");
+  assert.equal(fila.createdAt, "2026-10-01T15:00:00.000Z");
 });
 
 test("una fila sin ARTICULO se descarta: sin el no hay clave", () => {
