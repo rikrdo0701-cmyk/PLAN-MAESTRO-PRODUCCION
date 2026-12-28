@@ -11731,7 +11731,7 @@ function renderTableroSemanal() {
   if (!table) return;
   var core = faltanteSemanalModulo();
   var cache = faltanteSemanalCache;
-  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Semana actual</th><th>SEM +1</th><th>SEM +2</th><th>SEM +3</th><th>Faltante</th></tr></thead>";
+  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Sem. actual</th><th>Sem. +1</th><th>Sem. +2</th><th>Sem. +3</th><th>Faltante</th></tr></thead>";
   if (!core) {
     table.innerHTML = headBase + `<tbody><tr><td colspan="7" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
     return;
@@ -11752,14 +11752,11 @@ function renderTableroSemanal() {
   });
   var ventana = tablero.ventana;
   if (els.tableroSemanalMeta) {
-    els.tableroSemanalMeta.textContent = "Solo artículos COMP P2 (fabricados en Planta 2) · ventana " + ventana.semanas.map(function (semana, indice) {
-      return (indice === 0 ? "semana actual " : "SEM +" + indice + " ") + ventana.etiquetas[indice];
-    }).join(" · ");
+    els.tableroSemanalMeta.textContent = "COMP P2 · ventana " + ventana.etiquetas[0] + " a " + ventana.etiquetas[ventana.semanas.length - 1];
   }
   var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
     + ventana.semanas.map(function (semana, indice) {
-      var nombre = indice === 0 ? "Semana actual" : "SEM +" + indice;
-      return "<th>" + escapeHtml(nombre) + "<span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
+      return "<th><span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
     }).join("")
     + "<th>Faltante</th></tr></thead>";
   var rowsHtml = "";
@@ -11777,11 +11774,7 @@ function renderTableroSemanal() {
     var celdaFaltante = fila.faltante > 0
       ? "<strong class=\"faltante-semanal-faltante\">" + escapeHtml(formatMaterialQuantity(fila.faltante)) + "</strong>"
       : "<strong class=\"faltante-semanal-cubierto\">CUBIERTO</strong>";
-    rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + "</strong>"
-      + (fila.descripcion ? "<span class=\"faltante-semanal-desc\">" + escapeHtml(fila.descripcion) + "</span>" : "")
-      + "<span class=\"faltante-semanal-base\">Base " + escapeHtml(formatMaterialQuantity(fila.base))
-      + " · demanda neta " + escapeHtml(formatMaterialQuantity(fila.demandaNeta))
-      + " · existencia " + escapeHtml(formatMaterialQuantity(fila.existencia)) + "</span></td>"
+    rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + "</strong></td>"
       + "<td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td></tr>";
   });
   if (!rowsHtml) {
