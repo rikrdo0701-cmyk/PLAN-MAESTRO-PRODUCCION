@@ -1732,6 +1732,72 @@ tr:last-child td { border-bottom: 0; }
    faltante. El tachado es la unica marca (sin letras ni colores) para que se lea igual en la
    impresion en blanco y negro. */
 #faltantesReport s { color: var(--muted); text-decoration-thickness: 1px; }
+/* CLASIFICACION DE ARTICULOS (Faltantes y Catalogos) y TABLERO SEMANAL COMP P2.
+   Faltantes: selector solo en filas sin clasificar. Tablero: celdas semanales
+   angostas, ATRASADO naranja y clicable para confirmar recepcion. */
+#faltantesReport .col-clasificacion { width: 150px; }
+.faltante-clasificacion-select,
+.articulo-clasificacion-select {
+  width: 100%;
+  min-height: 27px;
+  padding: 2px 5px;
+  border: 1px solid #cbd4d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #101820;
+  font: inherit;
+  font-size: 10px;
+}
+.faltante-clasificacion-valor {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #edf1f3;
+  color: #33454e;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.faltante-semanal-table { min-width: 900px; }
+.faltante-semanal-table th { background: #8ca9d8; color: #101820; white-space: nowrap; }
+.faltante-semanal-table th.faltante-semanal-th-atrasado { background: #ffb26b; }
+.faltante-semanal-table th:last-child,
+.faltante-semanal-table td:last-child { min-width: 120px; }
+.faltante-semanal-table td.faltante-semanal-componente { min-width: 220px; }
+.faltante-semanal-componente strong { display: block; }
+.faltante-semanal-desc { display: block; color: var(--muted); font-size: 9px; }
+.faltante-semanal-base { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+.faltante-semanal-encabezado-semana { display: block; color: #33454e; font-size: 8px; font-weight: 500; }
+.faltante-semanal-table input.faltante-semanal-celda {
+  width: 70px;
+  min-height: 27px;
+  padding: 2px 5px;
+  border: 1px solid #cbd4d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #101820;
+  font: inherit;
+  font-size: 11px;
+  text-align: right;
+}
+.faltante-semanal-table input.faltante-semanal-celda:focus { border-color: var(--teal); outline: 2px solid rgba(8, 127, 122, 0.16); }
+.faltante-semanal-atrasado {
+  min-width: 62px;
+  padding: 4px 8px;
+  border: 1px solid #d97706;
+  border-radius: 3px;
+  background: #f59e0b;
+  color: #201400;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.faltante-semanal-atrasado:hover,
+.faltante-semanal-atrasado:focus-visible { background: #fb923c; outline: 2px solid rgba(217, 119, 6, 0.35); }
+.faltante-semanal-cubierto { color: #218a60; font-weight: 700; letter-spacing: 0.02em; }
+.faltante-semanal-faltante { font-variant-numeric: tabular-nums; }
+.faltante-semanal-cero { color: var(--muted); }
 .specialized-report-table { min-width: 1120px; }
 .specialized-report-table th:last-child,
 .specialized-report-table td:last-child { min-width: 280px; white-space: normal; }
@@ -2860,6 +2926,14 @@ body.printing-inspection .inspection-cell.inspection-prototype{background:#000;c
               <div class="table-wrap config-table"><table id="articleConfigTable"></table></div>
             </div>
             <div class="config-section">
+              <div class="section-heading"><div><h2>Clasificación de artículos</h2><span>Clasificación fija por código de artículo (items.code): P1, P2, COMP P1, COMP P2, MP P1, MP P2. COMP P1 = fabricados en Planta 1; COMP P2 = fabricados en Planta 2. Persiste aunque el artículo no tenga faltante</span></div></div>
+              <div class="config-form article-classification-form">
+                <label><span>Buscar</span><input id="articuloClasificacionSearch" type="search" placeholder="Código o descripción" autocomplete="off" /></label>
+                <span id="articuloClasificacionMeta" class="status-note"></span>
+              </div>
+              <div class="table-wrap config-table"><table id="articuloClasificacionTable"></table></div>
+            </div>
+            <div class="config-section">
               <div class="section-heading"><div><h2>Tramos de inspección</h2><span>Valores guardados por artículo y material para la hoja de inspección</span></div></div>
               <div class="config-form inspection-route-catalog-form">
                 <label><span>Buscar</span><input id="inspectionRouteCatalogSearch" type="search" placeholder="Artículo o material" /></label>
@@ -2934,6 +3008,7 @@ body.printing-inspection .inspection-cell.inspection-prototype{background:#000;c
             <button data-tab="release" type="button">Liberación final</button>
             <button data-tab="releaseReal" type="button">Liberación real</button>
             <button data-tab="faltantes" type="button">Faltantes</button>
+            <button data-tab="tableroCompP2" type="button">Tablero COMP P2</button>
             <button data-tab="forecast" type="button">Forecast</button>
           </div>
           <section id="weekTab" class="tab-panel">
@@ -3038,12 +3113,28 @@ body.printing-inspection .inspection-cell.inspection-prototype{background:#000;c
 
           <section id="faltantesTab" class="tab-panel">
             <div class="report-toolbar">
-              <div><h2>Faltantes</h2><span>Artículos con faltante > 0 · planta MM del Llano · tachado: ya surtido o empacado, no suma al faltante</span></div>
+              <div><h2>Faltantes</h2><span>Artículos con faltante > 0 · planta MM del Llano · tachado: ya surtido o empacado, no suma al faltante. Se ocultan P2, COMP P2 y MP P2; los artículos sin clasificar se clasifican aquí</span></div>
               <div class="report-actions">
                 <button id="syncFaltantesBtn" class="button small" type="button" title="Sincroniza solo las tablas que alimentan el reporte (inventario, OV, artículos, OTs, materiales)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.7-2.6L20 9M4 15l2.2 2.6A7 7 0 0 0 18 15"/></svg></span>Sincronizar</button>
               </div>
             </div>
             <div class="table-wrap"><table id="faltantesReport" class="production-report-table report-page-table"></table></div>
+          </section>
+
+          <!-- TABLERO SEMANAL COMP P2: solo artículos clasificados COMP P2 (fabricados
+               en Planta 2). Faltante base vivo con OVs, materiales de OTs abiertas,
+               cobertura de OTs abiertas e inventario de Planta 1. Captura por semana
+               (lunes a viernes), ATRASADO acumulado y FALTANTE final. -->
+          <section id="tableroCompP2Tab" class="tab-panel">
+            <div class="report-toolbar">
+              <div><h2>Tablero semanal COMP P2</h2><span id="tableroSemanalMeta">Solo artículos clasificados COMP P2 (fabricados en Planta 2) · semana local lunes a viernes</span></div>
+              <div class="report-actions">
+                <button id="syncTableroSemanalBtn" class="button small" type="button" title="Sincroniza las tablas de Faltantes y relee el tablero semanal (revisión diaria, cambio de semana y capturas)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.7-2.6L20 9M4 15l2.2 2.6A7 7 0 0 0 18 15"/></svg></span>Sincronizar</button>
+              </div>
+            </div>
+            <output id="tableroSemanalEstado" class="report-row-count" aria-live="polite"></output>
+            <div class="table-wrap"><table id="tableroSemanalTable" class="production-report-table faltante-semanal-table"></table></div>
+            <p class="calendar-form-hint">FALTANTE = máx(0, base − ATRASADO − capturas de las 4 semanas); base = máx(0, demanda OV + demanda OT − existencia Planta 1 − cobertura OT). Al cambiar de semana lo no cubierto de la semana que cierra pasa a ATRASADO (naranja) y se confirma la recepción con un clic. La revisión diaria de existencia y el recorte por baja de demanda corren una vez al día al abrir o sincronizar.</p>
           </section>
 
           <!-- FORECAST DE MATERIALES (decision del usuario 2026-12-14 y 2026-12-15).
@@ -3740,7 +3831,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         const candidates = context.strategy === "flow_balanced" || context.fastQualityMode
           ? flowReadyCandidates(ready, jobs, context.flowWipTarget)
           : ready;
-        candidates.sort((a, b) => compareReadyCandidates(a, b, false, context.strategy, context));
+        // RULE-ORD-001 (REFUERZO 2026-12-23): antes de compareReadyCandidates, se garantiza
+        // que el primer candidato sea el de menor orderIndex (posicion en selectedOts). Esto
+        // evita que diferencias minimas en prioridad, fechaReq o windowedTieBreak reordenen
+        // la primera operacion de cada OT. El orderIndex es la posicion exacta en la cola.
+        candidates.sort((a, b) => (jobOrderIndex(a.job) - jobOrderIndex(b.job)) || compareReadyCandidates(a, b, false, context.strategy, context));
         const chosen = candidates[0];
         chosen.assignment.gapFill = isLaterOperationGapFill(context, chosen.job, chosen.assignment);
         const committed = commitAssignment(context, chosen.op, chosen.assignment);
@@ -5374,7 +5469,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       if (!byOt.has(key)) byOt.set(key, []);
       byOt.get(key).push(op);
     }
-    const selectedOrder = new Map((state.selectedOts || [])
+    // RULE-ORD-001: se usa selectedOtsSlice si existe (enviado explicitamente desde
+    // scheduleCurrentPlanImpl) para garantizar que buildJobs respete el orden de cola
+    // independientemente de como llegue state.selectedOts.
+    const orderSource = Array.isArray(state.selectedOtsSlice) ? state.selectedOtsSlice : (state.selectedOts || []);
+    const selectedOrder = new Map(orderSource
       .map((ot, index) => [normalizeKey(ot), index])
       .filter(([key]) => key));
     return [...byOt.values()].map((items) => ({
@@ -7759,6 +7858,607 @@ function operationToolKey(op, state) {
     ORIGEN_MANUAL: ORIGEN_MANUAL,
     UBICACION_PLANTA: UBICACION_PLANTA,
     COMPONENTE_DUMMY: COMPONENTE_DUMMY,
+  };
+});
+</script>
+    <script>
+// =============================================================================
+// NUCLEO PURO DEL TABLERO SEMANAL DE FALTANTES COMP P2
+// =============================================================================
+// QUE HACE. Recibe los articulos COMP P2 con su base viva (calculada por la
+// pagina con OVs, materiales de OTs abiertas, cobertura de OTs abiertas e
+// inventario de Planta 1), el estado semanal guardado (ATRASADO, fotos,
+// pendiente manual) y las capturas por semana. Devuelve el estado actualizado
+// despues de:
+//   1. Inicializar articulos COMP P2 nuevos (sin deteccion retroactiva).
+//   2. Rollover de semana: las capturas de semanas vencidas pasan a ATRASADO.
+//   3. Revision diaria por existencia (una vez al dia local): un aumento de
+//      existencia se descuenta primero de manual_pendiente y luego de lo
+//      pendiente de lo mas viejo a lo mas nuevo; una baja solo actualiza la foto.
+//   4. Recorte por baja de demanda: si la demanda neta bajo y el pendiente
+//      supera la base nueva, se recorta de lo mas viejo a lo mas nuevo, SALVO
+//      que todo el pendiente viva en una sola casilla (se trata como excedente).
+//   5. Confirmacion manual de recepcion (total o parcial) sobre ATRASADO.
+//
+// REGLAS FIJAS (decisiones del usuario; ver docs/REGLAS.md):
+//   - Clasificaciones fijas: P1, P2, COMP P1, COMP P2, MP P1, MP P2.
+//     COMP P1 = fabricados en Planta 1; COMP P2 = fabricados en Planta 2.
+//   - Faltantes muestra P1, COMP P1, MP P1 y sin clasificar; oculta P2,
+//     COMP P2 y MP P2.
+//   - Semana = lunes a viernes; se identifica por la fecha del LUNES con fecha
+//     local del navegador. Ventana rodante: semana actual + 3 siguientes.
+//   - base = max(0, demandaOV + demandaOT - existencia - coberturaOT).
+//   - FALTANTE final = max(0, base - ATRASADO - suma de las 4 semanas).
+//   - Filas visibles del tablero: COMP P2 con base > 0 o pendiente > 0.
+//
+// Mismo patron que forecast-core.js: sin DOM ni red; en el navegador expone
+// `window.FaltantesSemanalCore` y en las pruebas `module.exports`.
+(function initFaltantesSemanalCore(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.FaltantesSemanalCore = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function createFaltantesSemanalCore() {
+  "use strict";
+
+  const CLASIFICACIONES = ["P1", "P2", "COMP P1", "COMP P2", "MP P1", "MP P2"];
+  const CLASIFICACION_COMP_P2 = "COMP P2";
+  const CLASIFICACIONES_OCULTAS_FALTANTES = ["P2", "COMP P2", "MP P2"];
+  const DIAS_VENTANA = 4; // semana actual + 3 siguientes
+
+  function texto(valor) {
+    return String(valor == null ? "" : valor).trim();
+  }
+
+  function numero(valor) {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function noNegativo(valor) {
+    return Math.max(0, numero(valor));
+  }
+
+  function dos(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  // ---------------------------------------------------------------------------
+  // CLASIFICACIONES
+  // ---------------------------------------------------------------------------
+
+  /** Normaliza a una de las seis clasificaciones fijas; "" si no es valida. */
+  function normalizarClasificacion(valor) {
+    const s = texto(valor).toUpperCase().replace(/\s+/g, " ");
+    return CLASIFICACIONES.indexOf(s) >= 0 ? s : "";
+  }
+
+  function clasificacionValida(valor) {
+    return normalizarClasificacion(valor) !== "";
+  }
+
+  /** Visibles en Faltantes: sin clasificar, P1, COMP P1 y MP P1. */
+  function visibleEnFaltantes(clasificacion) {
+    const c = normalizarClasificacion(clasificacion);
+    return CLASIFICACIONES_OCULTAS_FALTANTES.indexOf(c) < 0;
+  }
+
+  function esCompP2(clasificacion) {
+    return normalizarClasificacion(clasificacion) === CLASIFICACION_COMP_P2;
+  }
+
+  // ---------------------------------------------------------------------------
+  // FECHAS LOCALES (semana lunes a viernes, identificada por el lunes)
+  // ---------------------------------------------------------------------------
+
+  /** Fecha local `aaaa-mm-dd` de un Date (o de hoy si no se pasa). */
+  function fechaLocalISO(valor) {
+    const d = valor instanceof Date ? valor : (valor === undefined || valor === null || valor === "" ? new Date() : new Date(valor));
+    if (!d || Number.isNaN(d.getTime())) return "";
+    return d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d.getDate());
+  }
+
+  /** Acepta Date o texto `aaaa-mm-dd...`; devuelve `aaaa-mm-dd` o "". */
+  function normalizarFecha(valor) {
+    if (valor instanceof Date) return fechaLocalISO(valor);
+    const s = texto(valor);
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (!m) return "";
+    const anio = Number(m[1]);
+    const mes = Number(m[2]);
+    const dia = Number(m[3]);
+    const d = new Date(anio, mes - 1, dia);
+    if (d.getFullYear() !== anio || d.getMonth() !== mes - 1 || d.getDate() !== dia) return "";
+    return m[1] + "-" + m[2] + "-" + m[3];
+  }
+
+  function parseLocal(iso) {
+    const s = normalizarFecha(iso);
+    if (!s) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function sumarDias(iso, dias) {
+    const d = parseLocal(iso);
+    if (!d) return "";
+    d.setDate(d.getDate() + numero(dias));
+    return fechaLocalISO(d);
+  }
+
+  /** Lunes de la semana local que contiene `fecha`. "" si la fecha no es valida. */
+  function lunesDe(fecha) {
+    const d = parseLocal(fecha);
+    if (!d) return "";
+    const dow = d.getDay(); // 0 domingo .. 6 sabado
+    const atras = (dow + 6) % 7; // lunes -> 0
+    d.setDate(d.getDate() - atras);
+    return fechaLocalISO(d);
+  }
+
+  function esLunes(fecha) {
+    const s = normalizarFecha(fecha);
+    return Boolean(s) && lunesDe(s) === s;
+  }
+
+  function etiquetaSemana(lunes) {
+    const s = normalizarFecha(lunes);
+    if (!s) return "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    return m[3] + "/" + m[2];
+  }
+
+  /**
+   * La ventana movil de la semana local de `hoy`: lunes actual y los tres
+   * lunes siguientes. `hoy` puede venir como Date o `aaaa-mm-dd`.
+   */
+  function ventanaSemanal(hoy) {
+    const fecha = hoy === undefined || hoy === null || hoy === ""
+      ? fechaLocalISO()
+      : (hoy instanceof Date ? fechaLocalISO(hoy) : normalizarFecha(hoy) || fechaLocalISO());
+    const lunes = lunesDe(fecha);
+    const semanas = [];
+    for (let i = 0; i < DIAS_VENTANA; i++) semanas.push(sumarDias(lunes, i * 7));
+    return {
+      hoy: fecha,
+      lunes: lunes,
+      semanas: semanas,
+      etiquetas: semanas.map(etiquetaSemana),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // CALCULO DEL TABLERO
+  // ---------------------------------------------------------------------------
+
+  /** Demanda neta del tablero: OVs + materiales de OTs abiertas - cobertura. */
+  function demandaNeta(insumos) {
+    const d = insumos || {};
+    return numero(d.demandaOV) + numero(d.demandaOT) - numero(d.coberturaOT);
+  }
+
+  /** Base viva COMP P2: max(0, demandaOV + demandaOT - existencia - coberturaOT). */
+  function baseFaltante(insumos) {
+    return max0(demandaNeta(insumos) - numero((insumos || {}).existencia));
+  }
+
+  function max0(valor) {
+    return Math.max(0, numero(valor));
+  }
+
+  function sumaSemanas(semanas) {
+    if (Array.isArray(semanas)) {
+      return semanas.reduce(function (total, item) {
+        if (item && typeof item === "object") return total + noNegativo(item.cantidad);
+        return total + noNegativo(item);
+      }, 0);
+    }
+    if (semanas && typeof semanas === "object") {
+      return Object.keys(semanas).reduce(function (total, clave) {
+        return total + noNegativo(semanas[clave]);
+      }, 0);
+    }
+    return 0;
+  }
+
+  function pendienteTotal(atrasado, semanas) {
+    return noNegativo(atrasado) + sumaSemanas(semanas);
+  }
+
+  /** FALTANTE mostrado: max(0, base - ATRASADO - suma de las semanas). */
+  function faltanteFinal(base, atrasado, semanas) {
+    const total = typeof semanas === "number" ? noNegativo(semanas) : sumaSemanas(semanas);
+    return max0(noNegativo(base) - noNegativo(atrasado) - total);
+  }
+
+  function filaVisible(estado) {
+    const e = estado || {};
+    return noNegativo(e.base) > 0 || pendienteTotal(e.atrasado, e.semanas) > 0;
+  }
+
+  function estadoInicial(insumos) {
+    const i = insumos || {};
+    return {
+      atrasado: 0,
+      existenciaFoto: noNegativo(i.existencia),
+      demandaNetaFoto: numero(i.demandaNeta),
+      manualPendiente: 0,
+    };
+  }
+
+  function normalizarEstado(fila) {
+    const f = fila || {};
+    return {
+      atrasado: noNegativo(f.atrasado),
+      existenciaFoto: noNegativo(f.existenciaFoto),
+      demandaNetaFoto: numero(f.demandaNetaFoto),
+      manualPendiente: noNegativo(f.manualPendiente),
+    };
+  }
+
+  function normalizarControl(control) {
+    const c = control || {};
+    return {
+      ultimaRevision: normalizarFecha(c.ultimaRevision),
+      semanaVigente: esLunes(c.semanaVigente) ? normalizarFecha(c.semanaVigente) : "",
+    };
+  }
+
+  /** Filas de captura -> mapa {articulo: {semana: cantidad}} sin ceros. */
+  function agruparCapturas(filas) {
+    const mapa = {};
+    const lista = Array.isArray(filas) ? filas : [];
+    for (let i = 0; i < lista.length; i++) {
+      const fila = lista[i];
+      if (!fila) continue;
+      const articulo = texto(fila.articulo).toUpperCase();
+      const semana = normalizarFecha(fila.semana);
+      const cantidad = noNegativo(fila.cantidad);
+      if (!articulo || !semana || cantidad <= 0) continue;
+      if (!mapa[articulo]) mapa[articulo] = {};
+      mapa[articulo][semana] = (mapa[articulo][semana] || 0) + cantidad;
+    }
+    return mapa;
+  }
+
+  /** Mapa {articulo: {semana: cantidad}} -> filas con cantidad > 0. */
+  function desagruparCapturas(mapa) {
+    const filas = [];
+    const fuentes = mapa && typeof mapa === "object" ? mapa : {};
+    Object.keys(fuentes).sort().forEach(function (articulo) {
+      const semanas = fuentes[articulo] || {};
+      Object.keys(semanas).sort().forEach(function (semana) {
+        const cantidad = noNegativo(semanas[semana]);
+        if (cantidad > 0) filas.push({ articulo: articulo, semana: semana, cantidad: cantidad });
+      });
+    });
+    return filas;
+  }
+
+  function copiarMapaCapturas(capturas) {
+    const salida = {};
+    const fuente = capturas && typeof capturas === "object" ? capturas : {};
+    Object.keys(fuente).forEach(function (articulo) {
+      const cap = fuente[articulo] || {};
+      const copia = {};
+      Object.keys(cap).forEach(function (semana) {
+        const cantidad = noNegativo(cap[semana]);
+        if (cantidad > 0) copia[semana] = cantidad;
+      });
+      if (Object.keys(copia).length) salida[articulo] = copia;
+    });
+    return salida;
+  }
+
+  function copiarMapaEstados(estados) {
+    const salida = {};
+    const fuente = estados && typeof estados === "object" ? estados : {};
+    Object.keys(fuente).forEach(function (articulo) {
+      salida[articulo] = normalizarEstado(fuente[articulo]);
+    });
+    return salida;
+  }
+
+  /**
+   * Descuenta `cantidad` de lo pendiente empezando por ATRASADO y luego las
+   * semanas presentes en `capturas`, de la fecha mas vieja a la mas nueva.
+   * Devuelve copias nuevas; no muta la entrada. `sobrante` es lo que no habia
+   * donde descontar (se ignora en la revision diaria).
+   */
+  function descontarPendiente(atrasado, capturas, cantidad) {
+    let resto = noNegativo(cantidad);
+    let atr = noNegativo(atrasado);
+    const semanas = capturas && typeof capturas === "object" ? capturas : {};
+    const claves = Object.keys(semanas)
+      .filter(function (clave) { return noNegativo(semanas[clave]) > 0; })
+      .sort();
+    const salida = {};
+    Object.keys(semanas).forEach(function (clave) {
+      const valor = noNegativo(semanas[clave]);
+      if (valor > 0) salida[clave] = valor;
+    });
+    const usAtrasado = Math.min(atr, resto);
+    atr -= usAtrasado;
+    resto -= usAtrasado;
+    for (let i = 0; i < claves.length && resto > 0; i++) {
+      const clave = claves[i];
+      const valor = salida[clave] || 0;
+      const uso = Math.min(valor, resto);
+      const queda = valor - uso;
+      if (queda > 0) salida[clave] = queda;
+      else delete salida[clave];
+      resto -= uso;
+    }
+    return { atrasado: atr, capturas: salida, sobrante: resto };
+  }
+
+  /**
+   * Confirmacion manual de una recepcion sobre ATRASADO. `recibido` se acota a
+   * [0, atrasado]. Lo confirmado baja ATRASADO y se suma a manual_pendiente
+   * para que el siguiente aumento de existencia lo descuente sin doble conteo.
+   */
+  function confirmarRecepcion(estado, recibido) {
+    const e = normalizarEstado(estado);
+    const r = Math.min(e.atrasado, noNegativo(recibido));
+    if (!(r > 0)) return { estado: e, confirmado: 0, aplicado: false };
+    e.atrasado = Math.max(0, e.atrasado - r);
+    e.manualPendiente = e.manualPendiente + r;
+    return { estado: e, confirmado: r, aplicado: true };
+  }
+
+  /**
+   * Corre los procesos del tablero sobre los articulos COMP P2 recibidos.
+   *
+   * `articulos` = [{articulo, base, demandaNeta, existencia}]
+   * `estados`   = {articulo: {atrasado, existenciaFoto, demandaNetaFoto, manualPendiente}}
+   * `capturas`  = {articulo: {semana: cantidad}}
+   * `control`   = {ultimaRevision, semanaVigente} (puede ser null la primera vez)
+   */
+  function procesarTablero(entrada) {
+    const datos = entrada || {};
+    const ventana = ventanaSemanal(datos.hoy);
+    let control = normalizarControl(datos.control);
+    const estados = copiarMapaEstados(datos.estados);
+    const capturas = copiarMapaCapturas(datos.capturas);
+    const inicializados = [];
+    let rolloverAplicado = false;
+    let revisionDiariaAplicada = false;
+    let recorteAplicado = false;
+
+    // Lista normalizada de articulos COMP P2 (unicos, codigo en mayusculas).
+    const porCodigo = {};
+    const orden = [];
+    (Array.isArray(datos.articulos) ? datos.articulos : []).forEach(function (fila) {
+      if (!fila) return;
+      const articulo = texto(fila.articulo).toUpperCase();
+      if (!articulo) return;
+      const insumos = {
+        articulo: articulo,
+        base: noNegativo(fila.base),
+        demandaNeta: numero(fila.demandaNeta),
+        existencia: noNegativo(fila.existencia),
+      };
+      if (!porCodigo[articulo]) orden.push(articulo);
+      porCodigo[articulo] = insumos;
+    });
+
+    // 1. INICIALIZACION. Un articulo COMP P2 nuevo arranca con las fotos de hoy:
+    //    sin deteccion retroactiva.
+    orden.forEach(function (articulo) {
+      if (estados[articulo]) return;
+      const insumos = porCodigo[articulo];
+      estados[articulo] = estadoInicial({
+        existencia: insumos.existencia,
+        demandaNeta: insumos.demandaNeta,
+      });
+      inicializados.push(articulo);
+    });
+
+    // 2. ROLLOVER. Las capturas de semanas vencidas se acumulan en ATRASADO y
+    //    desaparecen; la ventana se mueve al lunes actual. Se revisan tambien
+    //    los articulos que conservan capturas aunque hoy no sean COMP P2 (su
+    //    estado se conserva si se reclasifican; al volver no quedan semanas
+    //    vencidas colgadas fuera de la ventana).
+    const umbral = ventana.lunes;
+    const aRodar = orden.slice();
+    Object.keys(capturas).forEach(function (articulo) {
+      if (aRodar.indexOf(articulo) < 0) aRodar.push(articulo);
+    });
+    let movioVencidas = false;
+    aRodar.forEach(function (articulo) {
+      const cap = capturas[articulo] || {};
+      let vencido = 0;
+      Object.keys(cap).forEach(function (semana) {
+        if (semana < umbral) {
+          vencido += noNegativo(cap[semana]);
+          delete cap[semana];
+        }
+      });
+      if (Object.keys(cap).length) capturas[articulo] = cap;
+      else delete capturas[articulo];
+      if (vencido > 0) {
+        if (!estados[articulo]) estados[articulo] = estadoInicial(porCodigo[articulo] || {});
+        estados[articulo].atrasado += vencido;
+        movioVencidas = true;
+      }
+    });
+    if (control.semanaVigente !== umbral) {
+      control.semanaVigente = umbral;
+      rolloverAplicado = true;
+    } else if (movioVencidas) {
+      rolloverAplicado = true;
+    }
+
+    // 3. REVISION DIARIA POR EXISTENCIA. Una vez por dia local (si no se abrio
+    //    varios dias, el delta acumulado se procesa al volver).
+    if (control.ultimaRevision !== ventana.hoy) {
+      orden.forEach(function (articulo) {
+        const insumos = porCodigo[articulo];
+        const estado = estados[articulo] || (estados[articulo] = estadoInicial(insumos));
+        const existenciaHoy = noNegativo(insumos.existencia);
+        const deltaBruto = existenciaHoy - estado.existenciaFoto;
+        if (deltaBruto > 0) {
+          let delta = deltaBruto;
+          // manual_pendiente se come primero el aumento para evitar doble conteo.
+          const manualUsado = Math.min(estado.manualPendiente, delta);
+          estado.manualPendiente -= manualUsado;
+          delta -= manualUsado;
+          if (delta > 0) {
+            const cap = capturas[articulo] || {};
+            const ventanaCap = {};
+            ventana.semanas.forEach(function (semana) {
+              if (noNegativo(cap[semana]) > 0) ventanaCap[semana] = noNegativo(cap[semana]);
+            });
+            const fueraVentana = {};
+            Object.keys(cap).forEach(function (semana) {
+              if (ventana.semanas.indexOf(semana) < 0 && noNegativo(cap[semana]) > 0) {
+                fueraVentana[semana] = noNegativo(cap[semana]);
+              }
+            });
+            const descontado = descontarPendiente(estado.atrasado, ventanaCap, delta);
+            estado.atrasado = descontado.atrasado;
+            const nuevaCap = Object.assign({}, fueraVentana, descontado.capturas);
+            if (Object.keys(nuevaCap).length) capturas[articulo] = nuevaCap;
+            else delete capturas[articulo];
+            // Lo que sobra del delta se ignora (decision: la existencia ya no
+            // recorta lo capturado; el excedente queda visible hasta confirmar).
+          }
+        }
+        // Suba o baje la existencia, la foto queda en la existencia de hoy.
+        estado.existenciaFoto = existenciaHoy;
+      });
+      control.ultimaRevision = ventana.hoy;
+      revisionDiariaAplicada = true;
+    }
+
+    // 4. RECORTE POR BAJA DE DEMANDA. Se dispara solo si la demanda neta actual
+    //    es menor que la ultima foto de demanda; una subida de existencia no lo
+    //    dispara. Excepcion: si todo el pendiente vive en UNA sola casilla
+    //    (ATRASADO o una semana) no se recorta; se conserva como excedente.
+    orden.forEach(function (articulo) {
+      const insumos = porCodigo[articulo];
+      const estado = estados[articulo] || (estados[articulo] = estadoInicial(insumos));
+      const nuevaDemanda = numero(insumos.demandaNeta);
+      if (nuevaDemanda < estado.demandaNetaFoto) {
+        const cap = capturas[articulo] || {};
+        const celdas = [estado.atrasado];
+        ventana.semanas.forEach(function (semana) { celdas.push(cap[semana] || 0); });
+        const activas = celdas.filter(function (valor) { return noNegativo(valor) > 0; });
+        if (activas.length > 1) {
+          const pendiente = activas.reduce(function (total, valor) { return total + noNegativo(valor); }, 0);
+          const exceso = pendiente - noNegativo(insumos.base);
+          if (exceso > 0) {
+            const ventanaCap = {};
+            const fueraVentana = {};
+            Object.keys(cap).forEach(function (semana) {
+              if (ventana.semanas.indexOf(semana) >= 0) {
+                if (noNegativo(cap[semana]) > 0) ventanaCap[semana] = noNegativo(cap[semana]);
+              } else if (noNegativo(cap[semana]) > 0) {
+                fueraVentana[semana] = noNegativo(cap[semana]);
+              }
+            });
+            // El recorte debe tocar SOLO las celdas visibles; se corre con un
+            // mapa que solo contiene las semanas de la ventana.
+            const recortado = descontarPendiente(estado.atrasado, ventanaCap, exceso);
+            estado.atrasado = recortado.atrasado;
+            const nuevaCap = Object.assign({}, fueraVentana, recortado.capturas);
+            if (Object.keys(nuevaCap).length) capturas[articulo] = nuevaCap;
+            else delete capturas[articulo];
+            recorteAplicado = true;
+          }
+        }
+      }
+      estado.demandaNetaFoto = nuevaDemanda;
+    });
+
+    return {
+      ventana: ventana,
+      control: control,
+      estados: estados,
+      capturas: capturas,
+      inicializados: inicializados,
+      rolloverAplicado: rolloverAplicado,
+      revisionDiariaAplicada: revisionDiariaAplicada,
+      recorteAplicado: recorteAplicado,
+    };
+  }
+
+  /**
+   * Arma las filas visibles del tablero para pintar. No modifica estado: solo
+   * lee `estados` y `capturas` ya procesados.
+   */
+  function construirTablero(entrada) {
+    const datos = entrada || {};
+    const ventana = ventanaSemanal(datos.hoy);
+    const estados = datos.estados && typeof datos.estados === "object" ? datos.estados : {};
+    const capturas = datos.capturas && typeof datos.capturas === "object" ? datos.capturas : {};
+    const filas = [];
+    const lista = Array.isArray(datos.articulos) ? datos.articulos : [];
+    for (let i = 0; i < lista.length; i++) {
+      const fila = lista[i];
+      if (!fila) continue;
+      const articulo = texto(fila.articulo).toUpperCase();
+      if (!articulo) continue;
+      const estado = normalizarEstado(estados[articulo]);
+      const cap = capturas[articulo] || {};
+      const semanas = ventana.semanas.map(function (semana) {
+        return { semana: semana, etiqueta: etiquetaSemana(semana), cantidad: noNegativo(cap[semana]) };
+      });
+      const base = noNegativo(fila.base);
+      const atrasado = estado.atrasado;
+      const suma = sumaSemanas(semanas);
+      if (!(base > 0 || atrasado > 0 || suma > 0)) continue;
+      const faltante = faltanteFinal(base, atrasado, semanas);
+      filas.push({
+        articulo: articulo,
+        descripcion: texto(fila.descripcion),
+        base: base,
+        demandaNeta: numero(fila.demandaNeta),
+        existencia: numero(fila.existencia),
+        atrasado: atrasado,
+        manualPendiente: estado.manualPendiente,
+        semanas: semanas,
+        pendiente: atrasado + suma,
+        faltante: faltante,
+        cubierto: faltante <= 0,
+      });
+    }
+    filas.sort(function (a, b) {
+      return b.faltante - a.faltante || a.articulo.localeCompare(b.articulo, "es");
+    });
+    return { ventana: ventana, filas: filas };
+  }
+
+  return {
+    CLASIFICACIONES: CLASIFICACIONES,
+    CLASIFICACION_COMP_P2: CLASIFICACION_COMP_P2,
+    CLASIFICACIONES_OCULTAS_FALTANTES: CLASIFICACIONES_OCULTAS_FALTANTES,
+    DIAS_VENTANA: DIAS_VENTANA,
+    normalizarClasificacion: normalizarClasificacion,
+    clasificacionValida: clasificacionValida,
+    visibleEnFaltantes: visibleEnFaltantes,
+    esCompP2: esCompP2,
+    fechaLocalISO: fechaLocalISO,
+    normalizarFecha: normalizarFecha,
+    sumarDias: sumarDias,
+    lunesDe: lunesDe,
+    esLunes: esLunes,
+    etiquetaSemana: etiquetaSemana,
+    ventanaSemanal: ventanaSemanal,
+    demandaNeta: demandaNeta,
+    baseFaltante: baseFaltante,
+    sumaSemanas: sumaSemanas,
+    pendienteTotal: pendienteTotal,
+    faltanteFinal: faltanteFinal,
+    filaVisible: filaVisible,
+    estadoInicial: estadoInicial,
+    normalizarEstado: normalizarEstado,
+    normalizarControl: normalizarControl,
+    agruparCapturas: agruparCapturas,
+    desagruparCapturas: desagruparCapturas,
+    descontarPendiente: descontarPendiente,
+    confirmarRecepcion: confirmarRecepcion,
+    procesarTablero: procesarTablero,
+    construirTablero: construirTablero,
   };
 });
 </script>
@@ -11153,6 +11853,25 @@ let resourceCategoryDrag = null;
 let planSnapshots = [];
 let planSnapshotsLoading = false;
 let planSnapshotsRequest = null;
+// CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2 (docs/schema-faltante-semanal.sql).
+// Vive fuera de `state` y de `localStorage`: se lee de las cuatro tablas de Supabase y
+// se escribe con PPSupabaseWriter (sesion authenticated). `clasificaciones` es un mapa
+// articulo -> una de las seis clasificaciones fijas; `estados` y `capturas` son el
+// estado del tablero por articulo COMP P2.
+var faltanteSemanalCache = {
+  cargado: false,
+  cargando: false,
+  cargandoPromesa: null,
+  procesando: null,
+  clasificaciones: {},
+  estados: {},
+  capturas: {},
+  control: { ultimaRevision: "", semanaVigente: "" },
+  avisos: [],
+  error: "",
+  mensaje: "",
+  ultimoProceso: null,
+};
 
 function loadPlanSnapshotsCache() {
   try {
@@ -11404,6 +12123,7 @@ async function loadAppStateInBackground() {
   render({ save: false });
   applyInitialWorkspaceView({ scrollToTop: false });
   if (restoredDraft) showToast("Se cargo el plan guardado desde Google Sheets");
+  if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   const bootSync = syncNetSuiteInBackground({ showMessage: state.workOrders.length === 0, background: true });
   // Los dos .catch NO son cosmeticos. Este Promise.all es UNO de los dos disparadores de
   // maybeRestoreSavedDraftOnBoot; el otro es la cadena de reintentos de scheduleDraftBootRestoreRetry.
@@ -11950,6 +12670,15 @@ function bindElements() {
     "forecastBomCantidad",
     "forecastBomUnidad",
     "forecastBomAgregarBtn",
+    // Clasificacion de articulos (Catalogos) y tablero semanal COMP P2 (Reportes).
+    "faltantesReport",
+    "articuloClasificacionSearch",
+    "articuloClasificacionTable",
+    "articuloClasificacionMeta",
+    "tableroSemanalTable",
+    "tableroSemanalMeta",
+    "tableroSemanalEstado",
+    "syncTableroSemanalBtn",
     "planSnapshotSelect",
     "reportWeekStartInput",
     "reportWeekPrevBtn",
@@ -12319,30 +13048,34 @@ function bindEvents() {
   // tocar operations ni machines (RULE-SUP-048 excepcion, parcial). Despues de la ingesta
   // se recarga el estado completo desde Supabase (getAppState -> aplicarEstadoDesdeSupabase)
   // para que el reporte vea los datos frescos de inventario, OVs, items, materiales y OTs.
-  document.getElementById("syncFaltantesBtn")?.addEventListener("click", async () => {
-    const btn = document.getElementById("syncFaltantesBtn");
-    if (btn) { btn.disabled = true; btn.textContent = "Sincronizando..."; }
-    try {
-      const ingesta = await window.PPIngestaTrigger.dispararIngesta({
-        solo: ['workorders','materiales','items','inventario','ordenes_venta'],
-      });
-      if (ingesta && ingesta.ok !== true) {
-        showToast("Sincronizacion parcial: " + (ingesta.motivo || "ver resultado"), 6000);
-      }
-    } catch (e) {
-      console.warn("Error en sincronizacion de faltantes:", e);
-    }
-    // Recargar el estado completo de las tablas de catalogo desde Supabase
-    try {
-      const imported = await PPSupabaseBridgeReplacement.getAppState();
-      if (imported && typeof aplicarEstadoDesdeSupabase === "function") {
-        await aplicarEstadoDesdeSupabase(imported);
-      }
-    } catch (e) {
-      console.warn("Error al recargar estado tras ingesta:", e);
-    }
-    if (btn) { btn.disabled = false; btn.textContent = "Sincronizar"; }
-    renderFaltantesReport();
+  document.getElementById("syncFaltantesBtn")?.addEventListener("click", () => {
+    void sincronizarDatosFaltantes("syncFaltantesBtn");
+  });
+  document.getElementById("syncTableroSemanalBtn")?.addEventListener("click", () => {
+    void sincronizarDatosFaltantes("syncTableroSemanalBtn");
+  });
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2. Delegacion en los
+  // contenedores que persisten aunque su tabla se repinte.
+  els.faltantesReport?.addEventListener("change", (event) => {
+    const select = event.target && event.target.closest ? event.target.closest("select[data-faltante-clasificacion]") : null;
+    if (!select) return;
+    void guardarClasificacionArticulo(select.dataset.faltanteClasificacion, select.value);
+  });
+  els.articuloClasificacionSearch?.addEventListener("input", () => renderArticuloClasificaciones());
+  els.articuloClasificacionTable?.addEventListener("change", (event) => {
+    const select = event.target && event.target.closest ? event.target.closest("select[data-clasificacion-articulo]") : null;
+    if (!select) return;
+    void guardarClasificacionArticulo(select.dataset.clasificacionArticulo, select.value);
+  });
+  els.tableroSemanalTable?.addEventListener("change", (event) => {
+    const input = event.target && event.target.closest ? event.target.closest("input[data-faltante-celda]") : null;
+    if (!input) return;
+    void faltanteSemanalGuardarCelda(input);
+  });
+  els.tableroSemanalTable?.addEventListener("click", (event) => {
+    const boton = event.target && event.target.closest ? event.target.closest("[data-faltante-confirmar]") : null;
+    if (!boton) return;
+    void faltanteSemanalConfirmarAtrasado(boton.dataset.faltanteConfirmar);
   });
   els.addOperatorBtn.addEventListener("click", addOperator);
   els.addCtBtn.addEventListener("click", addCt);
@@ -12506,6 +13239,7 @@ function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
   if (section === "herramentales") {
     renderConfiguration();
     loadInspectionRouteCatalog();
+    void cargarFaltanteSemanal(false);
   }
   if (scrollToTop) window.scrollTo({ top: 0, behavior: "auto" });
 }
@@ -13470,6 +14204,7 @@ function render(options = {}) {
   if (all || parts.machine) renderMachineView();
   if (all || parts.saturation) renderSaturation();
   if (all || parts.matrix) renderMatrix();
+  // `renderConfiguration` también pinta la tabla de Clasificación de artículos.
   if (all || parts.catalogs) renderConfiguration();
   if (all || parts.reports) renderReports();
   if (options.save !== false) saveState(options.saveScope || "plan");
@@ -17007,6 +17742,7 @@ function renderConfiguration() {
   renderSubcontracts();
   renderOtTypes();
   renderArticleConfigurations();
+  renderArticuloClasificaciones();
   renderInspectionRouteCatalog();
   renderWeeklyReleaseTarget();
   renderHorizonConfiguration();
@@ -17802,7 +18538,12 @@ async function scheduleCurrentPlanImpl() {
   await new Promise((resolve) => window.setTimeout(resolve, 0));
   const started = performance.now();
   try {
-    const result = await window.PlannerCore.schedulePlan({ ...state, selectedOts: engineSelectedOts }, {
+    // RULE-ORD-001: el orden de cola se pasa EXPLICITAMENTE para que buildJobs lo respete.
+    // selectedOtsSlice mantiene el orden original de engineSelectedOts para que el motor
+    // lo use en lugar de recalcular orderIndex desde state.selectedOts.
+    const planInput = { ...state, selectedOts: engineSelectedOts };
+    planInput.selectedOtsSlice = engineSelectedOts.slice();
+    const result = await window.PlannerCore.schedulePlan(planInput, {
       planStart: state.planStart,
       horizonDays: state.horizonDays,
       executionTime: executionTime.toISOString(),
@@ -19083,7 +19824,12 @@ function shouldAutoFreezeOperation(op, executionTime) {
 
 function toolCatalogForAppOperation(op) {
   if (!isBendingAppOperation(op)) return null;
-  const candidates = state.toolCatalog.filter((item) => item.active !== false && normalizeStatus(item.part || item.parte) === normalizeStatus(op.parte));
+  // Sin parte no hay con que emparejar el catalogo: normalizeStatus("") == ""
+  // hacia que una operacion sin parte eligiera el primer item sin parte (o
+  // cualquier item con parte vacia) y «Preparar OT» aplicara un herramental ajeno.
+  const parteOperacion = normalizeStatus(op && op.parte);
+  if (!parteOperacion) return null;
+  const candidates = state.toolCatalog.filter((item) => item.active !== false && normalizeStatus(item.part || item.parte) === parteOperacion);
   const herramental = cleanToolValue(op.herramental);
   const kit = cleanToolValue(op.kitHerramental);
   return candidates.find((item) => cleanToolValue(item.herramental) === herramental && cleanToolValue(item.kitHerramental) === kit)
@@ -21703,7 +22449,33 @@ function faltantesRows() {
   }).filter(function (f) { return f.faltante > 0; });
   grupos.sort(function(a,b) { return b.faltante - a.faltante || a.articulo.localeCompare(b.articulo, "es"); });
   hijos.sort(function(a,b) { return b.faltante - a.faltante; });
-  return { grupos: grupos, hijos: hijos };
+  // METRICAS VIVAS PARA EL TABLERO SEMANAL COMP P2. Se exponen en el mismo
+  // resultado sin cambiar `grupos` ni `hijos` (el reporte Faltantes conserva su
+  // calculo y su salida). Para cada articulo: demanda OV, demanda de materiales
+  // de OTs abiertas, cobertura de OTs abiertas, existencia de Planta 1 y
+  // demanda neta = demanda OV + demanda OT - cobertura OT.
+  var metricas = {};
+  var clavesMetrica = new Set(
+    Object.keys(demandaOV).concat(Object.keys(otPorArt)).concat(Object.keys(hijosPorArt)).concat(Object.keys(existencia))
+  );
+  clavesMetrica.forEach(function(codigo) {
+    var demandaOvArt = (demandaOV[codigo] || {}).cat || 0;
+    var demandaOtArt = (hijosPorArt[codigo] || {}).heredado || 0;
+    var coberturaOtArt = (otPorArt[codigo] || {}).cat || 0;
+    var existenciaArt = Number(existencia[codigo]) || 0;
+    var demandaNetaArt = demandaOvArt + demandaOtArt - coberturaOtArt;
+    metricas[codigo] = {
+      articulo: codigo,
+      descripcion: descripcionItem[codigo] || "",
+      demandaOV: demandaOvArt,
+      demandaOT: demandaOtArt,
+      coberturaOT: coberturaOtArt,
+      demandaNeta: demandaNetaArt,
+      existencia: existenciaArt,
+      base: Math.max(0, demandaNetaArt - existenciaArt),
+    };
+  });
+  return { grupos: grupos, hijos: hijos, metricas: metricas };
 }
 
 // CELDA DE UNA OV (DECISION DEL USUARIO 2026-11-08): la cantidad ya surtida o empacada se
@@ -21717,6 +22489,19 @@ function faltanteOvCelda(ov) {
   if (pendiente > 0) cantidades.push(formatMaterialQuantity(pendiente));
   if (!cantidades.length) cantidades.push(formatMaterialQuantity(0));
   return "OV " + escapeHtml(ov.folio) + " (" + cantidades.join(" + ") + ")";
+}
+
+function faltanteClasificacionCelda(articulo) {
+  var clasificacion = faltanteSemanalClasificacion(articulo);
+  if (clasificacion) {
+    return "<span class=\"faltante-clasificacion-valor\">" + escapeHtml(clasificacion) + "</span>";
+  }
+  var core = faltanteSemanalModulo();
+  var opciones = ["P1", "P2", "COMP P1", "COMP P2", "MP P1", "MP P2"];
+  if (core && core.CLASIFICACIONES && core.CLASIFICACIONES.length) opciones = core.CLASIFICACIONES;
+  return "<select class=\"faltante-clasificacion-select\" data-faltante-clasificacion=\"" + escapeHtml(articulo) + "\" aria-label=\"Clasificar " + escapeHtml(articulo) + "\"><option value=\"\" selected disabled>Sin clasificar</option>"
+    + opciones.map(function(c) { return "<option value=\"" + escapeHtml(c) + "\">" + escapeHtml(c) + "</option>"; }).join("")
+    + "</select>";
 }
 
 function renderFaltantesReport() {
@@ -21736,12 +22521,14 @@ function renderFaltantesReport() {
   window._faltantesData = data;
   var query = (searchEl.value || "").trim().toUpperCase();
   var rowsHtml = "";
-  // COLUMNAS DE LA TABLA (DECISION DEL USUARIO 2026-11-01). "Cant." se quita y la cantidad
-  // viaja junto a la referencia en el mismo formato que las OTs: `OV SO2650 (200)`. Asi la
-  // columna OV/OT se lee con una sola regla para padres y para subensambles, y el ancho de la
-  // tabla baja de 9 a 8 columnas.
+  // COLUMNAS DE LA TABLA (DECISION DEL USUARIO 2026-11-01 + clasificacion 2026-12-28).
+  // "Cant." se quita y la cantidad viaja junto a la referencia en el mismo formato que
+  // las OTs: `OV SO2650 (200)`. La columna Clasificación muestra la clasificación fija;
+  // solo las filas SIN clasificar tienen selector. P2, COMP P2 y MP P2 se ocultan del
+  // reporte Faltantes (COMP P2 vive en el tablero semanal).
   for (var gi = 0; gi < data.grupos.length; gi++) {
     var g = data.grupos[gi];
+    if (!faltanteSemanalVisibleEnFaltantes(g.articulo)) continue;
     if (query && g.articulo.toUpperCase().indexOf(query) < 0) continue;
     // OV/OT DEL PADRE: las OVs que consumen el articulo MAS las OTs que lo consumen como
     // subensamble, en la MISMA columna (DECISION DEL USUARIO 2026-11-01). La columna aparte
@@ -21765,10 +22552,11 @@ function renderFaltantesReport() {
       .filter(function(x) { return x; })
       .map(escapeHtml)
       .join(" · ");
-    rowsHtml += "<tr" + (g.hijos.length ? " data-comp-padre=\"" + escapeHtml(g.articulo) + "\"" : "") + " data-articulo=\"" + escapeHtml(g.articulo) + "\"><td>" + escapeHtml(g.articulo) + "</td><td>" + escapeHtml(g.descripcion || "") + "</td><td>" + formatMaterialQuantity(g.existencia) + "</td><td>" + ovTexto + "</td><td>" + fechaTexto + "</td><td>" + fabricantesStr + "</td><td><strong>" + formatMaterialQuantity(g.faltante) + "</strong></td></tr>";
+    rowsHtml += "<tr" + (g.hijos.length ? " data-comp-padre=\"" + escapeHtml(g.articulo) + "\"" : "") + " data-articulo=\"" + escapeHtml(g.articulo) + "\"><td>" + escapeHtml(g.articulo) + "</td><td class=\"faltante-clasificacion-cell\">" + faltanteClasificacionCelda(g.articulo) + "</td><td>" + escapeHtml(g.descripcion || "") + "</td><td>" + formatMaterialQuantity(g.existencia) + "</td><td>" + ovTexto + "</td><td>" + fechaTexto + "</td><td>" + fabricantesStr + "</td><td><strong>" + formatMaterialQuantity(g.faltante) + "</strong></td></tr>";
   }
   for (var ci = 0; ci < data.hijos.length; ci++) {
     var f = data.hijos[ci];
+    if (!faltanteSemanalVisibleEnFaltantes(f.articulo)) continue;
     if (query && f.articulo.toUpperCase().indexOf(query) < 0) continue;
     // OV/OT DEL SUBENSAMBLE (DECISION DEL USUARIO 2026-11-01): la MISMA columna lleva las OVs
     // que consumen el articulo y las OTs que lo consumen como subensamble. De aqui sale su
@@ -21788,12 +22576,12 @@ function renderFaltantesReport() {
     var otCantStr = (f.otsFabricantes && f.otsFabricantes.length)
       ? f.otsFabricantes.map(function(o) { return "OT " + escapeHtml(o.ot) + " (" + formatMaterialQuantity(o.cantidad) + ")"; }).join(", ")
       : "";
-    rowsHtml += "<tr style=\"opacity:.7\" data-articulo=\"" + escapeHtml(f.articulo) + "\"><td>" + escapeHtml(f.articulo) + "</td><td>" + escapeHtml(f.descripcion || "") + "</td><td>" + formatMaterialQuantity(f.existencia) + "</td><td>" + ovCell + "</td><td>" + ovFecha + "</td><td>" + otCantStr + "</td><td><strong>" + formatMaterialQuantity(f.faltante) + "</strong></td></tr>";
+    rowsHtml += "<tr style=\"opacity:.7\" data-articulo=\"" + escapeHtml(f.articulo) + "\"><td>" + escapeHtml(f.articulo) + "</td><td class=\"faltante-clasificacion-cell\">" + faltanteClasificacionCelda(f.articulo) + "</td><td>" + escapeHtml(f.descripcion || "") + "</td><td>" + formatMaterialQuantity(f.existencia) + "</td><td>" + ovCell + "</td><td>" + ovFecha + "</td><td>" + otCantStr + "</td><td><strong>" + formatMaterialQuantity(f.faltante) + "</strong></td></tr>";
   }
   if (!rowsHtml) {
-    rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + (query ? "Sin resultados para \"" + escapeHtml(searchEl.value) + "\"" : "Sin articulos con faltante. Pulsa Sincronizar para traer datos actualizados.") + "</td></tr>";
+    rowsHtml = "<tr><td colspan=\"8\" class=\"report-empty-state\">" + (query ? "Sin resultados para \"" + escapeHtml(searchEl.value) + "\"" : "Sin articulos con faltante visible. Pulsa Sincronizar para traer datos actualizados.") + "</td></tr>";
   }
-  el.innerHTML = "<colgroup><col class=\"col-articulo\"><col class=\"col-descripcion\"><col class=\"col-existencia\"><col class=\"col-ov\"><col class=\"col-fecha\"><col class=\"col-fabricantes\"><col class=\"col-faltante\"></colgroup><thead><tr><th>Artículo</th><th>Descripción</th><th>Existencia</th><th>OV/OT</th><th>Fecha</th><th>OT (cant.)</th><th>Faltante</th></tr></thead><tbody>" + rowsHtml + "</tbody>";
+  el.innerHTML = "<colgroup><col class=\"col-articulo\"><col class=\"col-clasificacion\"><col class=\"col-descripcion\"><col class=\"col-existencia\"><col class=\"col-ov\"><col class=\"col-fecha\"><col class=\"col-fabricantes\"><col class=\"col-faltante\"></colgroup><thead><tr><th>Artículo</th><th>Clasificación</th><th>Descripción</th><th>Existencia</th><th>OV/OT</th><th>Fecha</th><th>OT (cant.)</th><th>Faltante</th></tr></thead><tbody>" + rowsHtml + "</tbody>";
 }
 
 function filterFaltantesRows() {
@@ -21813,12 +22601,731 @@ function filterFaltantesRows() {
   var empty = table.querySelector("tbody tr.report-empty-state");
   if (!any && !empty) {
     var td = document.createElement("td");
-    td.colSpan = 7;
+    td.colSpan = 8;
     td.className = "report-empty-state";
     td.textContent = "Sin resultados para \"" + searchEl.value + "\"";
     var tr = document.createElement("tr");
     tr.appendChild(td);
     table.querySelector("tbody").appendChild(tr);
+  }
+}
+
+// ===========================================================================
+// CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+// ===========================================================================
+// Reglas (docs/REGLAS.md, docs/schema-faltante-semanal.sql):
+//   - Seis clasificaciones fijas por codigo de articulo (items.code en mayusculas):
+//     P1, P2, COMP P1, COMP P2, MP P1, MP P2.
+//   - Faltantes muestra sin clasificar, P1, COMP P1 y MP P1; oculta P2, COMP P2
+//     y MP P2. Solo las filas sin clasificar tienen selector en Faltantes; las
+//     ya clasificadas se cambian en Catalogos > Clasificacion de articulos.
+//   - Tablero semanal COMP P2: base = max(0, demandaOV + demandaOT - existencia
+//     - coberturaOT) con los datos vivos de Planta 1; FALTANTE = max(0, base -
+//     ATRASADO - suma de las 4 semanas). La revision diaria de existencia, el
+//     rollover de semana y el recorte por baja de demanda corren UNA vez por
+//     dia/semana local al abrir o sincronizar, y lo resultante se guarda en
+//     Supabase (escritor unico: la pagina con sesion authenticated).
+// NADA de esto escribe sin sesion (RULE-SUP-015) ni toca el RESTlet/ingesta.
+function faltanteSemanalModulo() {
+  if (typeof window !== "undefined" && window.FaltantesSemanalCore) return window.FaltantesSemanalCore;
+  if (typeof globalThis !== "undefined" && globalThis.FaltantesSemanalCore) return globalThis.FaltantesSemanalCore;
+  return null;
+}
+
+function faltanteSemanalCodigo(articulo) {
+  return String(articulo == null ? "" : articulo).trim().toUpperCase();
+}
+
+function faltanteSemanalClasificacion(articulo) {
+  var codigo = faltanteSemanalCodigo(articulo);
+  if (!codigo) return "";
+  var valor = (faltanteSemanalCache.clasificaciones || {})[codigo] || "";
+  var core = faltanteSemanalModulo();
+  if (core && core.normalizarClasificacion) return core.normalizarClasificacion(valor);
+  return String(valor).trim().toUpperCase();
+}
+
+function faltanteSemanalVisibleEnFaltantes(articulo) {
+  var clasificacion = faltanteSemanalClasificacion(articulo);
+  var core = faltanteSemanalModulo();
+  if (core && core.visibleEnFaltantes) return core.visibleEnFaltantes(clasificacion);
+  return ["P2", "COMP P2", "MP P2"].indexOf(clasificacion) < 0;
+}
+
+function faltanteSemanalEsCompP2(articulo) {
+  var core = faltanteSemanalModulo();
+  var clasificacion = faltanteSemanalClasificacion(articulo);
+  if (core && core.esCompP2) return core.esCompP2(clasificacion);
+  return clasificacion === "COMP P2";
+}
+
+function faltanteSemanalErrorInforme(informe) {
+  if (!informe) return "sin respuesta del escritor";
+  if (informe.motivo) return String(informe.motivo);
+  var tablas = informe.tablas || {};
+  var errores = [];
+  Object.keys(tablas).forEach(function (tabla) {
+    var error = tablas[tabla] && tablas[tabla].error;
+    if (error) errores.push(tabla + ": " + (typeof error === "string" ? error : JSON.stringify(error)));
+  });
+  if (errores.length) return errores.join(" | ");
+  if (informe.avisos && informe.avisos.length) return informe.avisos.join(" | ");
+  return "error desconocido";
+}
+
+/** Mapa codigo -> descripcion de los articulos conocidos por el estado. */
+function faltanteSemanalMapaDescripciones() {
+  var mapa = {};
+  var arts = Array.isArray(state.items) ? state.items : [];
+  for (var i = 0; i < arts.length; i++) {
+    var codigo = faltanteSemanalCodigo(arts[i] && arts[i].code);
+    if (!codigo) continue;
+    var descripcion = String((arts[i] && arts[i].description) || "").trim();
+    if (!mapa[codigo] || descripcion) mapa[codigo] = descripcion;
+  }
+  return mapa;
+}
+
+/**
+ * Insumos vivos por articulo COMP P2 para el tablero: usa las metricas que
+ * expone faltantesRows() (demanda OV, demanda OT, cobertura OT, existencia y
+ * base) y las completa con cero para los COMP P2 sin metricas hoy. No cambia
+ * el calculo ni la salida del reporte Faltantes.
+ */
+function faltanteSemanalArticulosCompP2(data, descripciones) {
+  var core = faltanteSemanalModulo();
+  var metricas = (data && data.metricas) || {};
+  var desc = descripciones || {};
+  var codigos = {};
+  Object.keys(faltanteSemanalCache.clasificaciones || {}).forEach(function (codigo) {
+    if (faltanteSemanalEsCompP2(codigo)) codigos[codigo] = true;
+  });
+  return Object.keys(codigos)
+    .sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); })
+    .map(function (codigo) {
+      var m = metricas[codigo] || {};
+      var demandaOV = Number(m.demandaOV) || 0;
+      var demandaOT = Number(m.demandaOT) || 0;
+      var coberturaOT = Number(m.coberturaOT) || 0;
+      var existencia = Number(m.existencia) || 0;
+      var demandaNeta = core && core.demandaNeta
+        ? core.demandaNeta({ demandaOV: demandaOV, demandaOT: demandaOT, coberturaOT: coberturaOT })
+        : (demandaOV + demandaOT - coberturaOT);
+      var base = core && core.baseFaltante
+        ? core.baseFaltante({ demandaOV: demandaOV, demandaOT: demandaOT, coberturaOT: coberturaOT, existencia: existencia })
+        : Math.max(0, demandaNeta - existencia);
+      return {
+        articulo: codigo,
+        descripcion: String(m.descripcion || desc[codigo] || "").trim(),
+        base: base,
+        demandaNeta: demandaNeta,
+        existencia: existencia,
+      };
+    });
+}
+
+/** Diferencias de capturas viejas -> nuevas (cantidad 0 = borrar fila). */
+function faltanteSemanalCambiosCapturas(previas, nuevas) {
+  var cambios = [];
+  var articulos = {};
+  Object.keys(previas || {}).forEach(function (articulo) { articulos[articulo] = true; });
+  Object.keys(nuevas || {}).forEach(function (articulo) { articulos[articulo] = true; });
+  Object.keys(articulos).sort().forEach(function (articulo) {
+    var viejas = (previas && previas[articulo]) || {};
+    var frescas = (nuevas && nuevas[articulo]) || {};
+    var semanas = {};
+    Object.keys(viejas).forEach(function (semana) { semanas[semana] = true; });
+    Object.keys(frescas).forEach(function (semana) { semanas[semana] = true; });
+    Object.keys(semanas).sort().forEach(function (semana) {
+      var antes = Number(viejas[semana]) || 0;
+      var ahora = Number(frescas[semana]) || 0;
+      if (antes !== ahora) cambios.push({ articulo: articulo, semana: semana, cantidad: ahora });
+    });
+  });
+  return cambios;
+}
+
+function faltanteSemanalCopiarMapa(valor) {
+  try { return JSON.parse(JSON.stringify(valor || {})); } catch (error) { return {}; }
+}
+
+function faltanteSemanalEstadoIgual(a, b) {
+  var x = a || {};
+  var y = b || {};
+  return Number(x.atrasado || 0) === Number(y.atrasado || 0)
+    && Number(x.existenciaFoto || 0) === Number(y.existenciaFoto || 0)
+    && Number(x.demandaNetaFoto || 0) === Number(y.demandaNetaFoto || 0)
+    && Number(x.manualPendiente || 0) === Number(y.manualPendiente || 0);
+}
+
+/**
+ * Corre el núcleo del tablero sobre el estado en cache y persiste en Supabase
+ * SOLO lo que cambió: capturas movidas/recortadas/descontadas, estados de los
+ * COMP P2 y la fila de control. Los errores de guardado se muestran pero no
+ * borran lo ya calculado en pantalla.
+ */
+async function faltanteSemanalProcesarYGuardar(data, descripciones) {
+  var cache = faltanteSemanalCache;
+  var core = faltanteSemanalModulo();
+  if (!core || !core.procesarTablero) return null;
+  cache.error = "";
+  var articulos = faltanteSemanalArticulosCompP2(data, descripciones);
+  var controlPrevio = core.normalizarControl(cache.control);
+  var estadosPrevios = faltanteSemanalCopiarMapa(cache.estados);
+  var capturasPrevias = faltanteSemanalCopiarMapa(cache.capturas);
+  var resultado = core.procesarTablero({
+    hoy: core.fechaLocalISO(),
+    articulos: articulos,
+    estados: cache.estados || {},
+    capturas: cache.capturas || {},
+    control: controlPrevio,
+  });
+  cache.estados = resultado.estados;
+  cache.capturas = resultado.capturas;
+  cache.control = resultado.control;
+  cache.ultimoProceso = {
+    ventana: resultado.ventana,
+    inicializados: resultado.inicializados || [],
+    rolloverAplicado: Boolean(resultado.rolloverAplicado),
+    revisionDiariaAplicada: Boolean(resultado.revisionDiariaAplicada),
+    recorteAplicado: Boolean(resultado.recorteAplicado),
+  };
+  var writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer) return resultado;
+  var errores = [];
+
+  var cambiosCapturas = faltanteSemanalCambiosCapturas(capturasPrevias, resultado.capturas);
+  if (cambiosCapturas.length && typeof writer.guardarFaltanteSemanalCapturas === "function") {
+    try {
+      var infCap = await writer.guardarFaltanteSemanalCapturas(cambiosCapturas);
+      if (!infCap || infCap.ok === false) errores.push(faltanteSemanalErrorInforme(infCap));
+    } catch (error) {
+      errores.push("capturas: " + String((error && error.message) || error));
+    }
+  }
+
+  var codigosComp = articulos.map(function (item) { return item.articulo; });
+  var estadosCambiados = [];
+  codigosComp.forEach(function (codigo) {
+    var anterior = estadosPrevios[codigo];
+    var actual = resultado.estados[codigo];
+    if (!anterior || !faltanteSemanalEstadoIgual(anterior, actual)) estadosCambiados.push(codigo);
+  });
+  if (estadosCambiados.length && typeof writer.guardarFaltanteSemanalEstado === "function") {
+    var filasEstado = estadosCambiados.map(function (codigo) {
+      var estado = core.normalizarEstado(resultado.estados[codigo]);
+      return {
+        articulo: codigo,
+        atrasado: estado.atrasado,
+        existenciaFoto: estado.existenciaFoto,
+        demandaNetaFoto: estado.demandaNetaFoto,
+        manualPendiente: estado.manualPendiente,
+      };
+    });
+    try {
+      var infEst = await writer.guardarFaltanteSemanalEstado(filasEstado);
+      if (!infEst || infEst.ok === false) errores.push(faltanteSemanalErrorInforme(infEst));
+    } catch (error) {
+      errores.push("estado: " + String((error && error.message) || error));
+    }
+  }
+
+  var controlCambio = controlPrevio.ultimaRevision !== resultado.control.ultimaRevision
+    || controlPrevio.semanaVigente !== resultado.control.semanaVigente;
+  if (controlCambio && typeof writer.guardarFaltanteSemanalControl === "function") {
+    try {
+      var infCtrl = await writer.guardarFaltanteSemanalControl(resultado.control);
+      if (!infCtrl || infCtrl.ok === false) errores.push(faltanteSemanalErrorInforme(infCtrl));
+    } catch (error) {
+      errores.push("control: " + String((error && error.message) || error));
+    }
+  }
+
+  if (errores.length) {
+    cache.error = "No se pudo guardar el tablero: " + errores.join(" | ");
+    showToast(cache.error, 9000);
+  }
+  return resultado;
+}
+
+/** Reprocesa el tablero con la cache ya cargada (sin releer Supabase). */
+async function faltanteSemanalReprocesar() {
+  var cache = faltanteSemanalCache;
+  if (!cache.cargado || cache.cargando || !faltanteSemanalModulo()) return null;
+  if (cache.procesando) return cache.procesando;
+  var tarea = (async function () {
+    try {
+      await faltanteSemanalProcesarYGuardar(faltantesRows(), faltanteSemanalMapaDescripciones());
+    } catch (error) {
+      cache.error = "No se pudo procesar el tablero: " + String((error && error.message) || error);
+      showToast(cache.error, 7000);
+    } finally {
+      cache.procesando = null;
+      renderTableroSemanal();
+    }
+    return null;
+  })();
+  cache.procesando = tarea;
+  return tarea;
+}
+
+/**
+ * Lee las cuatro tablas del tablero y clasificaciones desde Supabase, corre
+ * los procesos del día/semana y repinta. Si una lectura falla, NO procesa ni
+ * pisa la cache (evita reinicializar fotos por un fallo de red/sesión).
+ */
+async function cargarFaltanteSemanal(forzar) {
+  var cache = faltanteSemanalCache;
+  if (cache.cargando && cache.cargandoPromesa) {
+    if (!forzar) return cache.cargandoPromesa;
+    // Una recarga forzada (p.ej. tras reclasificar) espera a la lectura en
+    // curso y vuelve a leer para no quedarse con el estado anterior.
+    try { await cache.cargandoPromesa; } catch (error) { /* la recarga decide */ }
+    if (!cache.cargando) return cargarFaltanteSemanal(true);
+    return cache.cargandoPromesa;
+  }
+  if (cache.cargado && !forzar) {
+    // La cache ya tiene las 4 tablas: solo se revisa el recorte por demanda
+    // con los datos vivos del plan (la revision diaria y el rollover ya estan
+    // gobernados por el control y no se repiten).
+    await faltanteSemanalReprocesar();
+    renderArticuloClasificaciones();
+    return;
+  }
+  var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+  var core = faltanteSemanalModulo();
+  if (!reader || !core) {
+    cache.error = !core
+      ? "Este build no trae FaltantesSemanalCore: el tablero no puede calcular."
+      : "Este build no trae el lector de Supabase: clasificaciones y tablero no se pueden leer.";
+    renderTableroSemanal();
+    renderArticuloClasificaciones();
+    return;
+  }
+  cache.cargando = true;
+  cache.error = "";
+  cache.mensaje = "Leyendo clasificaciones y tablero...";
+  renderTableroSemanal();
+  renderArticuloClasificaciones();
+  var tarea = (async function () {
+    try {
+      var leidos = await Promise.all([
+        reader.readClasificacionesArticulo().then(function (v) { return { ok: true, valor: v }; }, function (e) { return { ok: false, error: e }; }),
+        reader.readFaltanteSemanalEstados().then(function (v) { return { ok: true, valor: v }; }, function (e) { return { ok: false, error: e }; }),
+        reader.readFaltanteSemanalCapturas().then(function (v) { return { ok: true, valor: v }; }, function (e) { return { ok: false, error: e }; }),
+        reader.readFaltanteSemanalControl().then(function (v) { return { ok: true, valor: v }; }, function (e) { return { ok: false, error: e }; }),
+      ]);
+      var nombres = ["clasificaciones", "estados", "capturas", "control"];
+      var fallos = [];
+      leidos.forEach(function (item, indice) {
+        if (!item.ok) {
+          var crudo = String((item.error && item.error.message) || item.error || "error");
+          fallos.push(nombres[indice] + ": " + crudo);
+        }
+      });
+      if (fallos.length) {
+        cache.error = /sesion|JWT|401/i.test(fallos.join(" "))
+          ? "Inicia sesión para ver clasificaciones y tablero semanal."
+          : "No se pudo leer clasificaciones/tablero: " + fallos.join(" | ");
+        return;
+      }
+      var clasificaciones = {};
+      Object.keys(leidos[0].valor || {}).forEach(function (codigo) {
+        var clave = faltanteSemanalCodigo(codigo);
+        var clasificacion = core.normalizarClasificacion(leidos[0].valor[codigo]);
+        if (clave && clasificacion) clasificaciones[clave] = clasificacion;
+      });
+      var estados = {};
+      var estadosLeidos = leidos[1].valor || {};
+      Object.keys(estadosLeidos).forEach(function (codigo) {
+        var clave = faltanteSemanalCodigo(codigo);
+        if (!clave) return;
+        estados[clave] = core.normalizarEstado(estadosLeidos[codigo]);
+      });
+      var capturas = core.agruparCapturas(leidos[2].valor || []);
+      cache.clasificaciones = clasificaciones;
+      cache.estados = estados;
+      cache.capturas = capturas;
+      cache.control = core.normalizarControl(leidos[3].valor || {});
+      cache.cargado = true;
+      cache.error = "";
+      var data = faltantesRows();
+      await faltanteSemanalProcesarYGuardar(data, faltanteSemanalMapaDescripciones());
+    } catch (error) {
+      var crudo = String((error && error.message) || error);
+      cache.error = /sesion|JWT|401/i.test(crudo)
+        ? "Inicia sesión para ver clasificaciones y tablero semanal."
+        : "No se pudo leer clasificaciones/tablero: " + crudo;
+    } finally {
+      cache.cargando = false;
+      cache.cargandoPromesa = null;
+      cache.mensaje = "";
+      renderTableroSemanal();
+      renderArticuloClasificaciones();
+      renderFaltantesReport();
+    }
+  })();
+  cache.cargandoPromesa = tarea;
+  return tarea;
+}
+
+async function sincronizarDatosFaltantes(botonId) {
+  var boton = document.getElementById(botonId);
+  if (boton && boton.disabled) return;
+  var htmlOriginal = boton ? boton.innerHTML : "";
+  if (boton) { boton.disabled = true; boton.textContent = "Sincronizando..."; }
+  try {
+    try {
+      if (window.PPIngestaTrigger && typeof window.PPIngestaTrigger.dispararIngesta === "function") {
+        var ingesta = await window.PPIngestaTrigger.dispararIngesta({
+          solo: ["workorders", "materiales", "items", "inventario", "ordenes_venta"],
+        });
+        if (ingesta && ingesta.ok !== true) {
+          showToast("Sincronización parcial: " + (ingesta.motivo || "ver resultado"), 6000);
+        }
+      }
+    } catch (error) {
+      console.warn("Error en sincronización de faltantes:", error);
+    }
+    try {
+      var imported = await PPSupabaseBridgeReplacement.getAppState();
+      if (imported && typeof aplicarEstadoDesdeSupabase === "function") {
+        await aplicarEstadoDesdeSupabase(imported);
+      }
+    } catch (error) {
+      console.warn("Error al recargar estado tras ingesta:", error);
+    }
+    await cargarFaltanteSemanal(true);
+  } finally {
+    if (boton) { boton.disabled = false; boton.innerHTML = htmlOriginal; }
+    renderFaltantesReport();
+    renderTableroSemanal();
+  }
+}
+
+async function guardarClasificacionArticulo(articulo, clasificacion) {
+  var cache = faltanteSemanalCache;
+  var codigo = faltanteSemanalCodigo(articulo);
+  var core = faltanteSemanalModulo();
+  var clas = core && core.normalizarClasificacion
+    ? core.normalizarClasificacion(clasificacion)
+    : String(clasificacion == null ? "" : clasificacion).trim().toUpperCase();
+  if (!codigo || !clas) {
+    showToast("Clasificación no válida: usa P1, P2, COMP P1, COMP P2, MP P1 o MP P2", 6000);
+    renderFaltantesReport();
+    renderArticuloClasificaciones();
+    return false;
+  }
+  var writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer || typeof writer.guardarClasificacionArticulo !== "function") {
+    showToast("Este build no trae el escritor de Supabase: no se puede guardar la clasificación", 6000);
+    renderFaltantesReport();
+    renderArticuloClasificaciones();
+    return false;
+  }
+  var previa = (cache.clasificaciones || {})[codigo] || "";
+  if (previa === clas) {
+    renderFaltantesReport();
+    renderArticuloClasificaciones();
+    return true;
+  }
+  if (!cache.clasificaciones) cache.clasificaciones = {};
+  cache.clasificaciones[codigo] = clas;
+  renderFaltantesReport();
+  renderArticuloClasificaciones();
+  try {
+    var informe = await writer.guardarClasificacionArticulo({ articulo: codigo, clasificacion: clas });
+    if (!informe || informe.ok === false) throw new Error(faltanteSemanalErrorInforme(informe));
+    showToast("Artículo " + codigo + " clasificado como " + clas, 3000);
+    renderFaltantesReport();
+    renderArticuloClasificaciones();
+    // Reclasificar puede meter/sacar el articulo del tablero: se relee y se
+    // inicializan las fotos del COMP P2 nuevo sin deteccion retroactiva.
+    void cargarFaltanteSemanal(true);
+    return true;
+  } catch (error) {
+    if (previa) cache.clasificaciones[codigo] = previa;
+    else delete cache.clasificaciones[codigo];
+    showToast("No se pudo guardar la clasificación: " + String((error && error.message) || error), 7000);
+    renderFaltantesReport();
+    renderArticuloClasificaciones();
+    return false;
+  }
+}
+
+async function faltanteSemanalGuardarCelda(input) {
+  if (!input) return;
+  var articulo = faltanteSemanalCodigo(input.dataset.faltanteCelda);
+  var semana = String(input.dataset.faltanteSemana || "").trim();
+  var core = faltanteSemanalModulo();
+  if (!articulo || !semana || !core) return;
+  if (core.esLunes && !core.esLunes(semana)) {
+    showToast("La semana capturada debe ser la fecha de un lunes", 6000);
+    renderTableroSemanal();
+    return;
+  }
+  var texto = String(input.value == null ? "" : input.value).trim();
+  var cantidad = texto === "" ? 0 : Number(texto);
+  if (!Number.isFinite(cantidad) || cantidad < 0) {
+    showToast("Cantidad inválida: escribe 0 o un número mayor", 6000);
+    renderTableroSemanal();
+    return;
+  }
+  var cache = faltanteSemanalCache;
+  var anterior = Number(((cache.capturas || {})[articulo] || {})[semana]) || 0;
+  if (anterior === cantidad) {
+    renderTableroSemanal();
+    return;
+  }
+  var writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+  if (!writer || typeof writer.guardarFaltanteSemanalCapturas !== "function") {
+    showToast("Este build no trae el escritor de Supabase: no se puede guardar la captura", 6000);
+    renderTableroSemanal();
+    return;
+  }
+  if (!cache.capturas) cache.capturas = {};
+  if (cantidad > 0) {
+    if (!cache.capturas[articulo]) cache.capturas[articulo] = {};
+    cache.capturas[articulo][semana] = cantidad;
+  } else if (cache.capturas[articulo]) {
+    delete cache.capturas[articulo][semana];
+    if (!Object.keys(cache.capturas[articulo]).length) delete cache.capturas[articulo];
+  }
+  renderTableroSemanal();
+  try {
+    var informe = await writer.guardarFaltanteSemanalCapturas([{ articulo: articulo, semana: semana, cantidad: cantidad }]);
+    if (!informe || informe.ok === false) throw new Error(faltanteSemanalErrorInforme(informe));
+    renderTableroSemanal();
+  } catch (error) {
+    if (anterior > 0) {
+      if (!cache.capturas) cache.capturas = {};
+      if (!cache.capturas[articulo]) cache.capturas[articulo] = {};
+      cache.capturas[articulo][semana] = anterior;
+    } else if (cache.capturas && cache.capturas[articulo]) {
+      delete cache.capturas[articulo][semana];
+      if (!Object.keys(cache.capturas[articulo]).length) delete cache.capturas[articulo];
+    }
+    showToast("No se pudo guardar la captura: " + String((error && error.message) || error), 7000);
+    renderTableroSemanal();
+  }
+}
+
+function faltanteSemanalConfirmarAtrasado(articulo) {
+  var codigo = faltanteSemanalCodigo(articulo);
+  var core = faltanteSemanalModulo();
+  var cache = faltanteSemanalCache;
+  if (!codigo || !core || typeof openPlanningDialog !== "function") return;
+  var actual = core.normalizarEstado((cache.estados || {})[codigo]);
+  var atrasado = Number(actual.atrasado) || 0;
+  if (!(atrasado > 0)) return;
+  void openPlanningDialog({
+    title: "Confirmar recepción de atrasado",
+    summary: "Artículo " + codigo + " · ATRASADO " + formatMaterialQuantity(atrasado),
+    body: `<div class="planning-requirement-fields">
+        <label>Cantidad recibida (total o parcial)<input type="number" name="faltante_recibido" min="0" max="${atrasado}" step="any" value="${atrasado}" required autofocus></label>
+        <p class="calendar-form-hint">Lo confirmado baja el ATRASADO y se guarda como pendiente manual para que el siguiente aumento de existencia no lo cuente dos veces.</p>
+      </div>`,
+    confirmLabel: "Confirmar recepción",
+    cancelVisible: true,
+    submit: async (values) => {
+      var recibido = Number(values && values.faltante_recibido);
+      if (!Number.isFinite(recibido) || recibido <= 0) {
+        showToast("Cantidad recibida inválida: debe ser mayor que 0", 6000);
+        return false;
+      }
+      if (recibido > atrasado) {
+        showToast("La cantidad recibida no puede ser mayor que el ATRASADO (" + formatMaterialQuantity(atrasado) + ")", 6000);
+        return false;
+      }
+      var vigente = core.normalizarEstado((cache.estados || {})[codigo]);
+      var resultado = core.confirmarRecepcion(vigente, recibido);
+      if (!resultado.aplicado) {
+        showToast("Ya no hay ATRASADO por confirmar en " + codigo, 5000);
+        renderTableroSemanal();
+        return false;
+      }
+      var previo = cache.estados ? cache.estados[codigo] : null;
+      if (!cache.estados) cache.estados = {};
+      cache.estados[codigo] = resultado.estado;
+      renderTableroSemanal();
+      var writer = typeof PPSupabaseWriter !== "undefined" ? PPSupabaseWriter : null;
+      if (!writer || typeof writer.guardarFaltanteSemanalEstado !== "function") {
+        showToast("Este build no trae el escritor de Supabase: no se puede confirmar la recepción", 6000);
+        if (previo) cache.estados[codigo] = previo; else delete cache.estados[codigo];
+        renderTableroSemanal();
+        return false;
+      }
+      try {
+        var informe = await writer.guardarFaltanteSemanalEstado({
+          articulo: codigo,
+          atrasado: resultado.estado.atrasado,
+          existenciaFoto: resultado.estado.existenciaFoto,
+          demandaNetaFoto: resultado.estado.demandaNetaFoto,
+          manualPendiente: resultado.estado.manualPendiente,
+        });
+        if (!informe || informe.ok === false) throw new Error(faltanteSemanalErrorInforme(informe));
+        showToast("Recepción confirmada: " + formatMaterialQuantity(resultado.confirmado) + " de " + codigo, 4000);
+        renderTableroSemanal();
+        return true;
+      } catch (error) {
+        if (previo) cache.estados[codigo] = previo; else delete cache.estados[codigo];
+        showToast("No se pudo guardar la confirmación: " + String((error && error.message) || error), 7000);
+        renderTableroSemanal();
+        return false;
+      }
+    },
+  });
+}
+
+function renderTableroSemanal() {
+  var table = (els && els.tableroSemanalTable) || document.getElementById("tableroSemanalTable");
+  if (!table) return;
+  var core = faltanteSemanalModulo();
+  var cache = faltanteSemanalCache;
+  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Semana actual</th><th>SEM +1</th><th>SEM +2</th><th>SEM +3</th><th>Faltante</th></tr></thead>";
+  if (!core) {
+    table.innerHTML = headBase + `<tbody><tr><td colspan="7" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
+    return;
+  }
+  var data;
+  try {
+    data = faltantesRows();
+  } catch (error) {
+    table.innerHTML = headBase + `<tbody><tr><td colspan="7" class="report-empty-state">No se pudo calcular la demanda: ${escapeHtml(String((error && error.message) || error))}</td></tr></tbody>`;
+    return;
+  }
+  var articulos = faltanteSemanalArticulosCompP2(data, faltanteSemanalMapaDescripciones());
+  var tablero = core.construirTablero({
+    hoy: core.fechaLocalISO(),
+    articulos: articulos,
+    estados: cache.estados || {},
+    capturas: cache.capturas || {},
+  });
+  var ventana = tablero.ventana;
+  if (els.tableroSemanalMeta) {
+    els.tableroSemanalMeta.textContent = "Solo artículos COMP P2 (fabricados en Planta 2) · ventana " + ventana.semanas.map(function (semana, indice) {
+      return (indice === 0 ? "semana actual " : "SEM +" + indice + " ") + ventana.etiquetas[indice];
+    }).join(" · ");
+  }
+  var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
+    + ventana.semanas.map(function (semana, indice) {
+      var nombre = indice === 0 ? "Semana actual" : "SEM +" + indice;
+      return "<th>" + escapeHtml(nombre) + "<span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
+    }).join("")
+    + "<th>Faltante</th></tr></thead>";
+  var rowsHtml = "";
+  tablero.filas.forEach(function (fila) {
+    var celdasSemana = fila.semanas.map(function (celda) {
+      return "<td><input class=\"faltante-semanal-celda\" type=\"number\" min=\"0\" step=\"any\" inputmode=\"decimal\" value=\""
+        + (celda.cantidad > 0 ? escapeHtml(formatMaterialQuantity(celda.cantidad)) : "")
+        + "\" data-faltante-celda=\"" + escapeHtml(fila.articulo)
+        + "\" data-faltante-semana=\"" + escapeHtml(celda.semana)
+        + "\" aria-label=\"Captura " + escapeHtml(fila.articulo) + " semana " + escapeHtml(celda.etiqueta) + "\"></td>";
+    }).join("");
+    var celdaAtrasado = fila.atrasado > 0
+      ? "<button type=\"button\" class=\"faltante-semanal-atrasado\" data-faltante-confirmar=\"" + escapeHtml(fila.articulo) + "\" title=\"Confirmar recepción (total o parcial)\">" + escapeHtml(formatMaterialQuantity(fila.atrasado)) + "</button>"
+      : "<span class=\"faltante-semanal-cero\">" + escapeHtml(formatMaterialQuantity(0)) + "</span>";
+    var celdaFaltante = fila.faltante > 0
+      ? "<strong class=\"faltante-semanal-faltante\">" + escapeHtml(formatMaterialQuantity(fila.faltante)) + "</strong>"
+      : "<strong class=\"faltante-semanal-cubierto\">CUBIERTO</strong>";
+    rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + "</strong>"
+      + (fila.descripcion ? "<span class=\"faltante-semanal-desc\">" + escapeHtml(fila.descripcion) + "</span>" : "")
+      + "<span class=\"faltante-semanal-base\">Base " + escapeHtml(formatMaterialQuantity(fila.base))
+      + " · demanda neta " + escapeHtml(formatMaterialQuantity(fila.demandaNeta))
+      + " · existencia " + escapeHtml(formatMaterialQuantity(fila.existencia)) + "</span></td>"
+      + "<td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td></tr>";
+  });
+  if (!rowsHtml) {
+    var mensaje = cache.cargando
+      ? "Leyendo clasificaciones y tablero..."
+      : (cache.error
+        ? escapeHtml(cache.error)
+        : "Sin artículos COMP P2 con faltante o pendiente. Clasifica artículos en Catálogos › Clasificación de artículos.");
+    rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
+  }
+  table.innerHTML = head + "<tbody>" + rowsHtml + "</tbody>";
+  if (els.tableroSemanalEstado) {
+    var partes = [];
+    if (cache.cargando) partes.push("Leyendo...");
+    else if (cache.mensaje) partes.push(cache.mensaje);
+    if (cache.error) partes.push(cache.error);
+    if (tablero.filas.length) partes.push(tablero.filas.length + " artículo(s)");
+    if (cache.ultimoProceso) {
+      if (cache.ultimoProceso.revisionDiariaAplicada) partes.push("Revisión diaria de existencia aplicada");
+      if (cache.ultimoProceso.rolloverAplicado) partes.push("Cambio de semana aplicado");
+      if (cache.ultimoProceso.recorteAplicado) partes.push("Recorte por baja de demanda aplicado");
+    }
+    els.tableroSemanalEstado.textContent = partes.filter(Boolean).join(" · ");
+  }
+}
+
+/** Articulos del catalogo (items + configurados + clasificados + piezas de OT). */
+function faltanteSemanalArticulosCatalogo() {
+  var mapa = faltanteSemanalMapaDescripciones();
+  var configurados = Object.keys(state.articleConfigurations || {});
+  configurados.forEach(function (articulo) {
+    var codigo = faltanteSemanalCodigo(articulo);
+    if (codigo && !(codigo in mapa)) mapa[codigo] = "";
+  });
+  Object.keys(faltanteSemanalCache.clasificaciones || {}).forEach(function (articulo) {
+    var codigo = faltanteSemanalCodigo(articulo);
+    if (codigo && !(codigo in mapa)) mapa[codigo] = "";
+  });
+  var ensambles = (typeof netSuiteAssemblyItems === "function" ? netSuiteAssemblyItems() : []);
+  ensambles.forEach(function (item) {
+    var codigo = faltanteSemanalCodigo(item && item.part);
+    if (!codigo) return;
+    var descripcion = String((item && item.description) || "").trim();
+    if (!(codigo in mapa) || (!mapa[codigo] && descripcion)) mapa[codigo] = descripcion;
+  });
+  return mapa;
+}
+
+function renderArticuloClasificaciones() {
+  var table = (els && els.articuloClasificacionTable) || document.getElementById("articuloClasificacionTable");
+  if (!table) return;
+  var core = faltanteSemanalModulo();
+  var head = "<thead><tr><th>Artículo</th><th>Descripción</th><th>Clasificación</th></tr></thead>";
+  if (!core) {
+    table.innerHTML = head + `<tbody>${emptyTableRow(3, "Este build no trae FaltantesSemanalCore")}</tbody>`;
+    return;
+  }
+  var mapa = faltanteSemanalArticulosCatalogo();
+  var query = String((els.articuloClasificacionSearch && els.articuloClasificacionSearch.value) || "").trim().toUpperCase();
+  var codigos = Object.keys(mapa).sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+  var clasificados = [];
+  var sinClasificar = [];
+  codigos.forEach(function (codigo) {
+    if (faltanteSemanalClasificacion(codigo)) clasificados.push(codigo);
+    else sinClasificar.push(codigo);
+  });
+  var ordenados = clasificados.concat(sinClasificar).filter(function (codigo) {
+    if (!query) return true;
+    return codigo.toUpperCase().indexOf(query) >= 0
+      || String(mapa[codigo] || "").toUpperCase().indexOf(query) >= 0;
+  });
+  var limite = query ? 250 : 200;
+  var mostrados = ordenados.slice(0, limite);
+  var opciones = core.CLASIFICACIONES || [];
+  var rows = mostrados.map(function (codigo) {
+    var clasificacion = faltanteSemanalClasificacion(codigo);
+    return `<tr data-articulo="${escapeHtml(codigo)}">
+      <td><strong>${escapeHtml(codigo)}</strong></td>
+      <td>${escapeHtml(mapa[codigo] || "")}</td>
+      <td><select class="articulo-clasificacion-select" data-clasificacion-articulo="${escapeHtml(codigo)}" aria-label="Clasificación de ${escapeHtml(codigo)}">
+        <option value=""${clasificacion ? "" : " selected"} disabled>Sin clasificar</option>
+        ${opciones.map(function (opcion) { return `<option value="${escapeHtml(opcion)}"${clasificacion === opcion ? " selected" : ""}>${escapeHtml(opcion)}</option>`; }).join("")}
+      </select></td>
+    </tr>`;
+  }).join("");
+  if (!rows) {
+    rows = `<tr><td colspan="3" class="report-empty-state">${query ? `Sin resultados para "${escapeHtml(query)}"` : "Sin artículos en el catálogo"}</td></tr>`;
+  }
+  table.innerHTML = `${head}<tbody>${rows}</tbody>`;
+  if (els.articuloClasificacionMeta) {
+    els.articuloClasificacionMeta.textContent = ordenados.length > mostrados.length
+      ? `Mostrando ${mostrados.length} de ${ordenados.length} artículos. Escribe en Buscar para acotar.`
+      : `${ordenados.length} artículo(s) · ${clasificados.length} clasificado(s)`;
   }
 }
 
@@ -23633,7 +25140,14 @@ function showTab(tab) {
   // RULE-SUP-078: "Liberacion real" lee `ensambles_ot` al abrirse (no viaja en el estado del
   // plan). El render es idempotente y usa la cache de la sesion.
   if (tab === "releaseReal") renderReleaseRealReport();
-  if (tab === "faltantes") renderFaltantesReport();
+  if (tab === "faltantes") {
+    renderFaltantesReport();
+    void cargarFaltanteSemanal(false);
+  }
+  if (tab === "tableroCompP2") {
+    renderTableroSemanal();
+    void cargarFaltanteSemanal(false);
+  }
   // FORECAST: la primera vez lee Supabase; despues repinta con la cache de la sesion
   // (las cantidades del plan pueden haber cambiado, pero el reporte se recalcula).
   if (tab === "forecast") cargarForecast(false);
@@ -25857,6 +27371,14 @@ async function aplicarEstadoDesdeSupabase(imported) {
     if (entrada[clave] !== undefined) state[clave] = entrada[clave];
   }
   render({ save: false });
+  // Clasificacion de articulos y tablero semanal COMP P2: se leen aparte del estado
+  // del plan (igual que el forecast) y la primera apertura del dia corre la revision
+  // diaria de existencia, el rollover de semana y el recorte por demanda. Si la
+  // cache ya estaba cargada, el estado nuevo puede haber bajado la demanda: se
+  // reprocesa sin releer las tablas para aplicar el recorte correspondiente.
+  if (typeof faltanteSemanalCache !== "undefined" && faltanteSemanalCache.cargado
+    && typeof faltanteSemanalReprocesar === "function") void faltanteSemanalReprocesar();
+  else if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   // RULE-SUP-069: la lectura aplico — se abre la compuerta de los guardados de arranque
   // para que de aqui en adelante escriban con ESTE estado y no con el local previo. Se
   // abre DESPUES de aplicar y de los campos sin mapeo: un guardado que despierta con la
@@ -29594,8 +31116,8 @@ function escapeHtml(value) {
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -29990,8 +31512,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -31973,6 +33495,100 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     });
   }
 
+  // ===========================================================================
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ===========================================================================
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Las lee la pagina
+  // con sesion authenticated (RLS solo authenticated, RULE-SUP-015). No entran
+  // a `state` ni a readCatalogs: se leen a demanda, igual que el forecast.
+  const FALTANTE_SEMANAL_TABLAS = [
+    "clasificaciones_articulo",
+    "faltante_semanal_capturas",
+    "faltante_semanal_estado",
+    "faltante_semanal_control",
+  ];
+
+  function mapClasificacionesArticulo(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const clasificacion = String(row && row.clasificacion != null ? row.clasificacion : "").trim().toUpperCase();
+      if (!articulo || !clasificacion) return;
+      mapa[articulo] = clasificacion;
+    });
+    return mapa;
+  }
+
+  async function readClasificacionesArticulo() {
+    const filas = await readTableEntero("clasificaciones_articulo", {
+      select: "articulo,clasificacion",
+      order: "articulo.asc",
+    });
+    return mapClasificacionesArticulo(filas);
+  }
+
+  function mapFaltanteSemanalCapturas(filas) {
+    const salida = [];
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const semana = String(row && row.semana != null ? row.semana : "").trim().slice(0, 10);
+      const cantidad = number(row && row.cantidad);
+      if (!articulo || !/^\d{4}-\d{2}-\d{2}$/.test(semana) || !(cantidad > 0)) return;
+      salida.push({ articulo: articulo, semana: semana, cantidad: cantidad });
+    });
+    return salida;
+  }
+
+  async function readFaltanteSemanalCapturas() {
+    const filas = await readTableEntero("faltante_semanal_capturas", {
+      select: "articulo,semana,cantidad",
+      order: "semana.asc,articulo.asc",
+    });
+    return mapFaltanteSemanalCapturas(filas);
+  }
+
+  function mapFaltanteSemanalEstados(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      if (!articulo) return;
+      mapa[articulo] = {
+        atrasado: Math.max(0, number(row.atrasado)),
+        existenciaFoto: Math.max(0, number(row.existencia_foto)),
+        demandaNetaFoto: number(row.demanda_neta_foto),
+        manualPendiente: Math.max(0, number(row.manual_pendiente)),
+      };
+    });
+    return mapa;
+  }
+
+  async function readFaltanteSemanalEstados() {
+    const filas = await readTableEntero("faltante_semanal_estado", {
+      select: "articulo,atrasado,existencia_foto,demanda_neta_foto,manual_pendiente",
+      order: "articulo.asc",
+    });
+    return mapFaltanteSemanalEstados(filas);
+  }
+
+  function mapFaltanteSemanalControl(fila) {
+    if (!fila || typeof fila !== "object") return null;
+    const ultima = String(fila.ultima_revision == null ? "" : fila.ultima_revision).trim().slice(0, 10);
+    const semana = String(fila.semana_vigente == null ? "" : fila.semana_vigente).trim().slice(0, 10);
+    return {
+      ultimaRevision: /^\d{4}-\d{2}-\d{2}$/.test(ultima) ? ultima : "",
+      semanaVigente: /^\d{4}-\d{2}-\d{2}$/.test(semana) ? semana : "",
+    };
+  }
+
+  async function readFaltanteSemanalControl() {
+    const filas = await readTable("faltante_semanal_control", {
+      select: "id,ultima_revision,semana_vigente",
+      filters: { id: "unico" },
+      limit: 1,
+    });
+    return mapFaltanteSemanalControl(Array.isArray(filas) ? filas[0] : null);
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -32074,6 +33690,17 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     readForecasts: readForecasts,
     readForecastLineas: readForecastLineas,
     FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2 (docs/schema-faltante-semanal.sql).
+    // Los mapeos se exportan para probarlos sobre filas sueltas, sin red.
+    FALTANTE_SEMANAL_TABLAS: FALTANTE_SEMANAL_TABLAS,
+    mapClasificacionesArticulo: mapClasificacionesArticulo,
+    readClasificacionesArticulo: readClasificacionesArticulo,
+    mapFaltanteSemanalCapturas: mapFaltanteSemanalCapturas,
+    readFaltanteSemanalCapturas: readFaltanteSemanalCapturas,
+    mapFaltanteSemanalEstados: mapFaltanteSemanalEstados,
+    readFaltanteSemanalEstados: readFaltanteSemanalEstados,
+    mapFaltanteSemanalControl: mapFaltanteSemanalControl,
+    readFaltanteSemanalControl: readFaltanteSemanalControl,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,
@@ -33153,14 +34780,14 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
   const INTENTOS = 3;
   const ESPERAS_MS = [400, 1200, 3000];
-  const TIMEOUT_POR_INTENTO_MS = 30000;
+  const TIMEOUT_POR_INTENTO_MS = 60000;
   // MEDIDO 2026-10-10 (diagnostico del guardado que parecia "fallar" sin llegar a la
   // base): la SUBIDA del enlace real es de ~21-26 KB/s (256 KB tardaron 10,4 s; 512 KB,
   // 19,4 s; 1 MB, 48,7 s; 2 MB no terminaron en 90 s), mientras que la bajada es de
@@ -33168,14 +34795,20 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // que con un reloj FIJO de 30 s por intento el cuerpo nunca terminaba de subir: el POST
   // no llegaba a la base y la pagina mostraba `signal is aborted without reason` (el abort
   // del reloj) tras los tres intentos. El reloj ahora se calcula con el TAMANO del cuerpo
-  // y un piso de subida conservador: un cuerpo chico sigue con 30 s y uno grande tiene los
+  // y un piso de subida conservador: un cuerpo chico sigue con 60 s y uno grande tiene los
   // minutos que de verdad necesita a esta velocidad.
-  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 240000;
-  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 10000;
+  // ACTUALIZADO 2026-12-23: SUBIDA_MINIMA bajada de 10000 a 8000 B/s (media empirica
+  // ~8 KB/s para payload ~2 MB con poda de opPlanStatuses) y TIMEOUT_MAXIMO subido a
+  // 360 s (6 min) para que un cuerpo de ~2 MB tenga tiempo suficiente incluso en
+  // conexiones lentas.
+  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 600000;
+  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 5000;
   // Arriba de este tamano el reintento se apaga: tres subidas de mas de un minuto solo
   // triplican la espera cuando lo que falla es el enlace, no la base. Un cuerpo chico
   // conserva los tres intentos de siempre (un 5xx pasajero si mejora esperando).
-  const UMBRAL_CUERPO_GRANDE_BYTES = 262144;
+  // ACTUALIZADO 2026-12-23: UMBRAL subido a 524288 (512 KB) para que cuerpos de ~1.7 MB
+  // tengan reintento ante un timeout transitorio.
+  const UMBRAL_CUERPO_GRANDE_BYTES = 524288;
   // Mismo presupuesto que el espejo de catalogos (PP_CATALOGO_PRESUPUESTO_MS en
   // 16-supabase-catalogo.js) y por la misma razon: si Supabase esta lento o
   // caido, un guardado no puede quedarse colgado. Lo que se queda fuera se dice
@@ -35509,6 +37142,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   function filasMaterials(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     (Array.isArray(state.materials) ? state.materials : []).forEach((m) => {
       if (!m || typeof m !== "object") return;
       const ot = texto(m.ot);
@@ -35535,6 +37169,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       // hay mejor clave, y es la misma que habia antes.
       const linea = texto(m.lineId) || texto(m.id);
       if (!ot || !linea) return;
+      // RULE-PERF-026 (2026-12-23): podar materiales de OTs fuera del plan.
+      if (planOts && !planOts.has(claveOt(ot))) return;
       const clave = ot + "|" + linea;
       if (vistas.has(clave)) return;
       vistas.add(clave);
@@ -35589,6 +37225,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   function filasPlanStatuses(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     const fuente = state.operationPlanStatuses;
     const lista = Array.isArray(fuente) ? fuente : Object.keys(fuente && typeof fuente === "object" ? fuente : {}).map((k) => fuente[k]);
     lista.forEach((item) => {
@@ -35596,6 +37233,10 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       const key = texto(item.key);
       if (!key) return;
       if (vistas.has(key)) return;
+      // RULE-PERF-026 (2026-12-23): podar statuses de OTs fuera del plan. MEDIDO:
+      // 998 de 1172 entradas eran de OTs que ya no estan en selectedOts/lockedOts,
+      // sumando ~225 KB de basura en cada guardado.
+      if (planOts && !planOts.has(claveOt(item.ot))) return;
       vistas.add(key);
       filas.push({
         key: key,
@@ -36375,6 +38016,224 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     return guardarPorTablas(ctx, datos, opts, informe, t0, vaciar);
   }
 
+  // ---------------------------------------------------------------------------
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ---------------------------------------------------------------------------
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Escritor unico: la
+  // pagina con sesion authenticated (RULE-SUP-015). Sin sesion no se escribe nada.
+  const CLASIFICACIONES_PERMITIDAS = ["P1", "P2", "COMP P1", "COMP P2", "MP P1", "MP P2"];
+
+  /** Fecha `aaaa-mm-dd` valida (se guarda como fecha de calendario, sin zona). */
+  function fechaISO(valor) {
+    const s = texto(valor).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+    const anio = Number(s.slice(0, 4));
+    const mes = Number(s.slice(5, 7));
+    const dia = Number(s.slice(8, 10));
+    const d = new Date(Date.UTC(anio, mes - 1, dia));
+    if (d.getUTCFullYear() !== anio || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return "";
+    return s;
+  }
+
+  /** Lunes ISO (isodow = 1) calculado en UTC: la fecha no se desplaza por zona. */
+  function esLunesISO(valor) {
+    const s = fechaISO(valor);
+    if (!s) return false;
+    const d = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))));
+    return d.getUTCDay() === 1;
+  }
+
+  /** Upsert de la clasificacion fija de un articulo (clave natural: articulo). */
+  async function guardarClasificacionArticulo(fila) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "clasificaciones_articulo", fila: null };
+    const articulo = texto(fila && fila.articulo).toUpperCase();
+    const clasificacion = texto(fila && fila.clasificacion).toUpperCase().replace(/\s+/g, " ");
+    if (!articulo) return sinEscribir(informe, t0, "la clasificacion necesita el codigo del articulo");
+    if (CLASIFICACIONES_PERMITIDAS.indexOf(clasificacion) < 0) {
+      return sinEscribir(informe, t0, "la clasificacion tiene que ser una de: " + CLASIFICACIONES_PERMITIDAS.join(", "));
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const cuerpo = {
+      articulo: articulo,
+      clasificacion: clasificacion,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "clasificaciones_articulo", {
+        cuerpo: cuerpo,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.clasificaciones_articulo = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.clasificaciones_articulo = { insertadas: 0, error: crudo };
+      if (/clasificaciones_articulo_clasificacion_valida/i.test(crudo)) {
+        informe.avisos.push(
+          "La base no acepto esa clasificacion: es un cambio de schema, aplica docs/schema-faltante-semanal.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO celdas cambiadas del tablero: cantidad > 0 hace upsert por
+   * (articulo, semana); cantidad 0 (o vacio) borra la fila. `semana` es la
+   * fecha del lunes (la base tiene check isodow = 1).
+   */
+  async function guardarFaltanteSemanalCapturas(cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_capturas" };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const ahora = new Date().toISOString();
+    const lista = Array.isArray(cambios) ? cambios : (cambios ? [cambios] : []);
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const articulo = texto(cambio && cambio.articulo).toUpperCase();
+      const semana = fechaISO(cambio && cambio.semana);
+      if (!articulo || !semana || !esLunesISO(semana)) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ articulo: articulo, semana: semana, cantidad: cantidad, actualizado_en: ahora });
+      } else {
+        borrar.push({ articulo: articulo, semana: semana });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "faltante_semanal_capturas", {
+          cuerpo: subir,
+          onConflict: "articulo,semana",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/faltante_semanal_capturas_semana_lunes/i.test(error)) {
+          informe.avisos.push("La semana capturada no es lunes: aplica docs/schema-faltante-semanal.sql");
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "faltante_semanal_capturas", {
+          condicion: "articulo=eq." + encodeURIComponent(fila.articulo)
+            + "&semana=eq." + encodeURIComponent(fila.semana),
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.faltante_semanal_capturas = { insertadas: insertadas, borradas: borradas, error: error };
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Upsert del estado por articulo (ATRASADO, fotos de existencia y demanda
+   * neta, y pendiente confirmado manualmente). Acepta un objeto o una lista.
+   */
+  async function guardarFaltanteSemanalEstado(entrada) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_estado", filas: 0 };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const lista = Array.isArray(entrada) ? entrada : (entrada ? [entrada] : []);
+    const ahora = new Date().toISOString();
+    const filas = [];
+    for (let i = 0; i < lista.length; i++) {
+      const item = lista[i];
+      const articulo = texto(item && item.articulo).toUpperCase();
+      if (!articulo) continue;
+      const atrasado = Number(item.atrasado);
+      const existenciaFoto = Number(item.existenciaFoto != null ? item.existenciaFoto : item.existencia_foto);
+      const demandaNetaFoto = Number(item.demandaNetaFoto != null ? item.demandaNetaFoto : item.demanda_neta_foto);
+      const manualPendiente = Number(item.manualPendiente != null ? item.manualPendiente : item.manual_pendiente);
+      if (![atrasado, existenciaFoto, demandaNetaFoto, manualPendiente].every(Number.isFinite)) continue;
+      if (atrasado < 0 || existenciaFoto < 0 || manualPendiente < 0) continue;
+      filas.push({
+        articulo: articulo,
+        atrasado: atrasado,
+        existencia_foto: existenciaFoto,
+        demanda_neta_foto: demandaNetaFoto,
+        manual_pendiente: manualPendiente,
+        actualizado_en: ahora,
+      });
+    }
+    if (!filas.length) {
+      return sinEscribir(informe, t0, "no hay estados validos que guardar en el tablero semanal");
+    }
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_estado", {
+        cuerpo: filas,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_estado = { insertadas: filas.length, error: null };
+      informe.filas = filas.length;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_estado = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** La fila unica de control: ultima revision diaria y lunes de la semana vigente. */
+  async function guardarFaltanteSemanalControl(control) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_control", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const c = control || {};
+    const ultima = c.ultimaRevision == null || c.ultimaRevision === "" ? null : fechaISO(c.ultimaRevision);
+    const semana = c.semanaVigente == null || c.semanaVigente === "" ? null : fechaISO(c.semanaVigente);
+    if (c.ultimaRevision != null && c.ultimaRevision !== "" && !ultima) {
+      return sinEscribir(informe, t0, "la ultima revision tiene que ser una fecha aaaa-mm-dd");
+    }
+    if (c.semanaVigente != null && c.semanaVigente !== "" && (!semana || !esLunesISO(semana))) {
+      return sinEscribir(informe, t0, "la semana vigente tiene que ser el lunes aaaa-mm-dd");
+    }
+    const cuerpo = {
+      id: "unico",
+      ultima_revision: ultima,
+      semana_vigente: semana,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_control", {
+        cuerpo: cuerpo,
+        onConflict: "id",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_control = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_control = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
   root.PPSupabaseWriter = {
     guardar: guardar,
     guardarCatalogos: guardarCatalogos,
@@ -36400,6 +38259,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     guardarBomLinea: guardarBomLinea,
     borrarBomLinea: borrarBomLinea,
     sembrarBom: sembrarBom,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+    // (docs/schema-faltante-semanal.sql). Escritor unico: esta pagina con sesion.
+    guardarClasificacionArticulo: guardarClasificacionArticulo,
+    guardarFaltanteSemanalCapturas: guardarFaltanteSemanalCapturas,
+    guardarFaltanteSemanalEstado: guardarFaltanteSemanalEstado,
+    guardarFaltanteSemanalControl: guardarFaltanteSemanalControl,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace

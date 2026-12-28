@@ -19,10 +19,10 @@ test("ningun DDL del repo abre lectura a anon: la pagina exige sesion", () => {
   const culpables = [];
   for (const f of archivos) {
     const txt = readFileSync(path.join(RAIZ, "docs", f), "utf8");
-    for (const linea of txt.split("\n")) {
-      // Solo codigo: una linea de comentario que nombre la politica no es una politica.
-      const codigo = linea.replace(/--.*$/, "");
-      if (/create\s+policy\s+"?lectura_web"?/i.test(codigo)) {
+    for (const linea of txt.split(/\r?\n/)) {
+      // Solo codigo: quitar comentarios de linea (--) y de bloque (/* ... */) en una linea sola.
+      const codigo = linea.replace(/--.*$/, "").replace(/\/\*.*\*\//g, "");
+      if (/^\s*create\s+policy\s+"?lectura_web"?/i.test(codigo)) {
         culpables.push(`docs/${f}: ${linea.trim()}`);
       }
     }
@@ -36,9 +36,9 @@ test("toda politica de lectura que quede en el DDL es para authenticated", () =>
   const paraAnon = [];
   for (const f of archivos) {
     const txt = readFileSync(path.join(RAIZ, "docs", f), "utf8");
-    for (const linea of txt.split("\n")) {
-      const codigo = linea.replace(/--.*$/, "");
-      if (/create\s+policy/i.test(codigo) && /\bto\s+anon\b/i.test(codigo)) {
+    for (const linea of txt.split(/\r?\n/)) {
+      const codigo = linea.replace(/--.*$/, "").replace(/\/\*.*\*\//g, "");
+      if (/^\s*create\s+policy/i.test(codigo) && /\bto\s+anon\b/i.test(codigo)) {
         paraAnon.push(`docs/${f}: ${linea.trim()}`);
       }
     }

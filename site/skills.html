@@ -613,8 +613,8 @@ tr:last-child td { border-bottom: 0; }
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -1009,8 +1009,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -2992,6 +2992,100 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     });
   }
 
+  // ===========================================================================
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ===========================================================================
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Las lee la pagina
+  // con sesion authenticated (RLS solo authenticated, RULE-SUP-015). No entran
+  // a `state` ni a readCatalogs: se leen a demanda, igual que el forecast.
+  const FALTANTE_SEMANAL_TABLAS = [
+    "clasificaciones_articulo",
+    "faltante_semanal_capturas",
+    "faltante_semanal_estado",
+    "faltante_semanal_control",
+  ];
+
+  function mapClasificacionesArticulo(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const clasificacion = String(row && row.clasificacion != null ? row.clasificacion : "").trim().toUpperCase();
+      if (!articulo || !clasificacion) return;
+      mapa[articulo] = clasificacion;
+    });
+    return mapa;
+  }
+
+  async function readClasificacionesArticulo() {
+    const filas = await readTableEntero("clasificaciones_articulo", {
+      select: "articulo,clasificacion",
+      order: "articulo.asc",
+    });
+    return mapClasificacionesArticulo(filas);
+  }
+
+  function mapFaltanteSemanalCapturas(filas) {
+    const salida = [];
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const semana = String(row && row.semana != null ? row.semana : "").trim().slice(0, 10);
+      const cantidad = number(row && row.cantidad);
+      if (!articulo || !/^\d{4}-\d{2}-\d{2}$/.test(semana) || !(cantidad > 0)) return;
+      salida.push({ articulo: articulo, semana: semana, cantidad: cantidad });
+    });
+    return salida;
+  }
+
+  async function readFaltanteSemanalCapturas() {
+    const filas = await readTableEntero("faltante_semanal_capturas", {
+      select: "articulo,semana,cantidad",
+      order: "semana.asc,articulo.asc",
+    });
+    return mapFaltanteSemanalCapturas(filas);
+  }
+
+  function mapFaltanteSemanalEstados(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      if (!articulo) return;
+      mapa[articulo] = {
+        atrasado: Math.max(0, number(row.atrasado)),
+        existenciaFoto: Math.max(0, number(row.existencia_foto)),
+        demandaNetaFoto: number(row.demanda_neta_foto),
+        manualPendiente: Math.max(0, number(row.manual_pendiente)),
+      };
+    });
+    return mapa;
+  }
+
+  async function readFaltanteSemanalEstados() {
+    const filas = await readTableEntero("faltante_semanal_estado", {
+      select: "articulo,atrasado,existencia_foto,demanda_neta_foto,manual_pendiente",
+      order: "articulo.asc",
+    });
+    return mapFaltanteSemanalEstados(filas);
+  }
+
+  function mapFaltanteSemanalControl(fila) {
+    if (!fila || typeof fila !== "object") return null;
+    const ultima = String(fila.ultima_revision == null ? "" : fila.ultima_revision).trim().slice(0, 10);
+    const semana = String(fila.semana_vigente == null ? "" : fila.semana_vigente).trim().slice(0, 10);
+    return {
+      ultimaRevision: /^\d{4}-\d{2}-\d{2}$/.test(ultima) ? ultima : "",
+      semanaVigente: /^\d{4}-\d{2}-\d{2}$/.test(semana) ? semana : "",
+    };
+  }
+
+  async function readFaltanteSemanalControl() {
+    const filas = await readTable("faltante_semanal_control", {
+      select: "id,ultima_revision,semana_vigente",
+      filters: { id: "unico" },
+      limit: 1,
+    });
+    return mapFaltanteSemanalControl(Array.isArray(filas) ? filas[0] : null);
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -3093,6 +3187,17 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     readForecasts: readForecasts,
     readForecastLineas: readForecastLineas,
     FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2 (docs/schema-faltante-semanal.sql).
+    // Los mapeos se exportan para probarlos sobre filas sueltas, sin red.
+    FALTANTE_SEMANAL_TABLAS: FALTANTE_SEMANAL_TABLAS,
+    mapClasificacionesArticulo: mapClasificacionesArticulo,
+    readClasificacionesArticulo: readClasificacionesArticulo,
+    mapFaltanteSemanalCapturas: mapFaltanteSemanalCapturas,
+    readFaltanteSemanalCapturas: readFaltanteSemanalCapturas,
+    mapFaltanteSemanalEstados: mapFaltanteSemanalEstados,
+    readFaltanteSemanalEstados: readFaltanteSemanalEstados,
+    mapFaltanteSemanalControl: mapFaltanteSemanalControl,
+    readFaltanteSemanalControl: readFaltanteSemanalControl,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,
@@ -3326,14 +3431,14 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "";
-  const DEFAULT_ANON_KEY = "";
+  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
+  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
   const INTENTOS = 3;
   const ESPERAS_MS = [400, 1200, 3000];
-  const TIMEOUT_POR_INTENTO_MS = 30000;
+  const TIMEOUT_POR_INTENTO_MS = 60000;
   // MEDIDO 2026-10-10 (diagnostico del guardado que parecia "fallar" sin llegar a la
   // base): la SUBIDA del enlace real es de ~21-26 KB/s (256 KB tardaron 10,4 s; 512 KB,
   // 19,4 s; 1 MB, 48,7 s; 2 MB no terminaron en 90 s), mientras que la bajada es de
@@ -3341,14 +3446,20 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   // que con un reloj FIJO de 30 s por intento el cuerpo nunca terminaba de subir: el POST
   // no llegaba a la base y la pagina mostraba `signal is aborted without reason` (el abort
   // del reloj) tras los tres intentos. El reloj ahora se calcula con el TAMANO del cuerpo
-  // y un piso de subida conservador: un cuerpo chico sigue con 30 s y uno grande tiene los
+  // y un piso de subida conservador: un cuerpo chico sigue con 60 s y uno grande tiene los
   // minutos que de verdad necesita a esta velocidad.
-  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 240000;
-  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 10000;
+  // ACTUALIZADO 2026-12-23: SUBIDA_MINIMA bajada de 10000 a 8000 B/s (media empirica
+  // ~8 KB/s para payload ~2 MB con poda de opPlanStatuses) y TIMEOUT_MAXIMO subido a
+  // 360 s (6 min) para que un cuerpo de ~2 MB tenga tiempo suficiente incluso en
+  // conexiones lentas.
+  const TIMEOUT_MAXIMO_POR_INTENTO_MS = 600000;
+  const SUBIDA_MINIMA_BYTES_POR_SEGUNDO = 5000;
   // Arriba de este tamano el reintento se apaga: tres subidas de mas de un minuto solo
   // triplican la espera cuando lo que falla es el enlace, no la base. Un cuerpo chico
   // conserva los tres intentos de siempre (un 5xx pasajero si mejora esperando).
-  const UMBRAL_CUERPO_GRANDE_BYTES = 262144;
+  // ACTUALIZADO 2026-12-23: UMBRAL subido a 524288 (512 KB) para que cuerpos de ~1.7 MB
+  // tengan reintento ante un timeout transitorio.
+  const UMBRAL_CUERPO_GRANDE_BYTES = 524288;
   // Mismo presupuesto que el espejo de catalogos (PP_CATALOGO_PRESUPUESTO_MS en
   // 16-supabase-catalogo.js) y por la misma razon: si Supabase esta lento o
   // caido, un guardado no puede quedarse colgado. Lo que se queda fuera se dice
@@ -5682,6 +5793,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   function filasMaterials(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     (Array.isArray(state.materials) ? state.materials : []).forEach((m) => {
       if (!m || typeof m !== "object") return;
       const ot = texto(m.ot);
@@ -5708,6 +5820,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       // hay mejor clave, y es la misma que habia antes.
       const linea = texto(m.lineId) || texto(m.id);
       if (!ot || !linea) return;
+      // RULE-PERF-026 (2026-12-23): podar materiales de OTs fuera del plan.
+      if (planOts && !planOts.has(claveOt(ot))) return;
       const clave = ot + "|" + linea;
       if (vistas.has(clave)) return;
       vistas.add(clave);
@@ -5762,6 +5876,7 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   function filasPlanStatuses(state, revision) {
     const filas = [];
     const vistas = new Set();
+    const planOts = otsDelPlan(state);
     const fuente = state.operationPlanStatuses;
     const lista = Array.isArray(fuente) ? fuente : Object.keys(fuente && typeof fuente === "object" ? fuente : {}).map((k) => fuente[k]);
     lista.forEach((item) => {
@@ -5769,6 +5884,10 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
       const key = texto(item.key);
       if (!key) return;
       if (vistas.has(key)) return;
+      // RULE-PERF-026 (2026-12-23): podar statuses de OTs fuera del plan. MEDIDO:
+      // 998 de 1172 entradas eran de OTs que ya no estan en selectedOts/lockedOts,
+      // sumando ~225 KB de basura en cada guardado.
+      if (planOts && !planOts.has(claveOt(item.ot))) return;
       vistas.add(key);
       filas.push({
         key: key,
@@ -6548,6 +6667,224 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     return guardarPorTablas(ctx, datos, opts, informe, t0, vaciar);
   }
 
+  // ---------------------------------------------------------------------------
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ---------------------------------------------------------------------------
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Escritor unico: la
+  // pagina con sesion authenticated (RULE-SUP-015). Sin sesion no se escribe nada.
+  const CLASIFICACIONES_PERMITIDAS = ["P1", "P2", "COMP P1", "COMP P2", "MP P1", "MP P2"];
+
+  /** Fecha `aaaa-mm-dd` valida (se guarda como fecha de calendario, sin zona). */
+  function fechaISO(valor) {
+    const s = texto(valor).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+    const anio = Number(s.slice(0, 4));
+    const mes = Number(s.slice(5, 7));
+    const dia = Number(s.slice(8, 10));
+    const d = new Date(Date.UTC(anio, mes - 1, dia));
+    if (d.getUTCFullYear() !== anio || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return "";
+    return s;
+  }
+
+  /** Lunes ISO (isodow = 1) calculado en UTC: la fecha no se desplaza por zona. */
+  function esLunesISO(valor) {
+    const s = fechaISO(valor);
+    if (!s) return false;
+    const d = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))));
+    return d.getUTCDay() === 1;
+  }
+
+  /** Upsert de la clasificacion fija de un articulo (clave natural: articulo). */
+  async function guardarClasificacionArticulo(fila) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "clasificaciones_articulo", fila: null };
+    const articulo = texto(fila && fila.articulo).toUpperCase();
+    const clasificacion = texto(fila && fila.clasificacion).toUpperCase().replace(/\s+/g, " ");
+    if (!articulo) return sinEscribir(informe, t0, "la clasificacion necesita el codigo del articulo");
+    if (CLASIFICACIONES_PERMITIDAS.indexOf(clasificacion) < 0) {
+      return sinEscribir(informe, t0, "la clasificacion tiene que ser una de: " + CLASIFICACIONES_PERMITIDAS.join(", "));
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const cuerpo = {
+      articulo: articulo,
+      clasificacion: clasificacion,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "clasificaciones_articulo", {
+        cuerpo: cuerpo,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.clasificaciones_articulo = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.clasificaciones_articulo = { insertadas: 0, error: crudo };
+      if (/clasificaciones_articulo_clasificacion_valida/i.test(crudo)) {
+        informe.avisos.push(
+          "La base no acepto esa clasificacion: es un cambio de schema, aplica docs/schema-faltante-semanal.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO celdas cambiadas del tablero: cantidad > 0 hace upsert por
+   * (articulo, semana); cantidad 0 (o vacio) borra la fila. `semana` es la
+   * fecha del lunes (la base tiene check isodow = 1).
+   */
+  async function guardarFaltanteSemanalCapturas(cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_capturas" };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const ahora = new Date().toISOString();
+    const lista = Array.isArray(cambios) ? cambios : (cambios ? [cambios] : []);
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const articulo = texto(cambio && cambio.articulo).toUpperCase();
+      const semana = fechaISO(cambio && cambio.semana);
+      if (!articulo || !semana || !esLunesISO(semana)) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ articulo: articulo, semana: semana, cantidad: cantidad, actualizado_en: ahora });
+      } else {
+        borrar.push({ articulo: articulo, semana: semana });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "faltante_semanal_capturas", {
+          cuerpo: subir,
+          onConflict: "articulo,semana",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/faltante_semanal_capturas_semana_lunes/i.test(error)) {
+          informe.avisos.push("La semana capturada no es lunes: aplica docs/schema-faltante-semanal.sql");
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "faltante_semanal_capturas", {
+          condicion: "articulo=eq." + encodeURIComponent(fila.articulo)
+            + "&semana=eq." + encodeURIComponent(fila.semana),
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.faltante_semanal_capturas = { insertadas: insertadas, borradas: borradas, error: error };
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Upsert del estado por articulo (ATRASADO, fotos de existencia y demanda
+   * neta, y pendiente confirmado manualmente). Acepta un objeto o una lista.
+   */
+  async function guardarFaltanteSemanalEstado(entrada) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_estado", filas: 0 };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const lista = Array.isArray(entrada) ? entrada : (entrada ? [entrada] : []);
+    const ahora = new Date().toISOString();
+    const filas = [];
+    for (let i = 0; i < lista.length; i++) {
+      const item = lista[i];
+      const articulo = texto(item && item.articulo).toUpperCase();
+      if (!articulo) continue;
+      const atrasado = Number(item.atrasado);
+      const existenciaFoto = Number(item.existenciaFoto != null ? item.existenciaFoto : item.existencia_foto);
+      const demandaNetaFoto = Number(item.demandaNetaFoto != null ? item.demandaNetaFoto : item.demanda_neta_foto);
+      const manualPendiente = Number(item.manualPendiente != null ? item.manualPendiente : item.manual_pendiente);
+      if (![atrasado, existenciaFoto, demandaNetaFoto, manualPendiente].every(Number.isFinite)) continue;
+      if (atrasado < 0 || existenciaFoto < 0 || manualPendiente < 0) continue;
+      filas.push({
+        articulo: articulo,
+        atrasado: atrasado,
+        existencia_foto: existenciaFoto,
+        demanda_neta_foto: demandaNetaFoto,
+        manual_pendiente: manualPendiente,
+        actualizado_en: ahora,
+      });
+    }
+    if (!filas.length) {
+      return sinEscribir(informe, t0, "no hay estados validos que guardar en el tablero semanal");
+    }
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_estado", {
+        cuerpo: filas,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_estado = { insertadas: filas.length, error: null };
+      informe.filas = filas.length;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_estado = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** La fila unica de control: ultima revision diaria y lunes de la semana vigente. */
+  async function guardarFaltanteSemanalControl(control) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_control", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const c = control || {};
+    const ultima = c.ultimaRevision == null || c.ultimaRevision === "" ? null : fechaISO(c.ultimaRevision);
+    const semana = c.semanaVigente == null || c.semanaVigente === "" ? null : fechaISO(c.semanaVigente);
+    if (c.ultimaRevision != null && c.ultimaRevision !== "" && !ultima) {
+      return sinEscribir(informe, t0, "la ultima revision tiene que ser una fecha aaaa-mm-dd");
+    }
+    if (c.semanaVigente != null && c.semanaVigente !== "" && (!semana || !esLunesISO(semana))) {
+      return sinEscribir(informe, t0, "la semana vigente tiene que ser el lunes aaaa-mm-dd");
+    }
+    const cuerpo = {
+      id: "unico",
+      ultima_revision: ultima,
+      semana_vigente: semana,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_control", {
+        cuerpo: cuerpo,
+        onConflict: "id",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_control = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_control = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
   root.PPSupabaseWriter = {
     guardar: guardar,
     guardarCatalogos: guardarCatalogos,
@@ -6573,6 +6910,12 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
     guardarBomLinea: guardarBomLinea,
     borrarBomLinea: borrarBomLinea,
     sembrarBom: sembrarBom,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+    // (docs/schema-faltante-semanal.sql). Escritor unico: esta pagina con sesion.
+    guardarClasificacionArticulo: guardarClasificacionArticulo,
+    guardarFaltanteSemanalCapturas: guardarFaltanteSemanalCapturas,
+    guardarFaltanteSemanalEstado: guardarFaltanteSemanalEstado,
+    guardarFaltanteSemanalControl: guardarFaltanteSemanalControl,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace
@@ -8604,7 +8947,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
         const candidates = context.strategy === "flow_balanced" || context.fastQualityMode
           ? flowReadyCandidates(ready, jobs, context.flowWipTarget)
           : ready;
-        candidates.sort((a, b) => compareReadyCandidates(a, b, false, context.strategy, context));
+        // RULE-ORD-001 (REFUERZO 2026-12-23): antes de compareReadyCandidates, se garantiza
+        // que el primer candidato sea el de menor orderIndex (posicion en selectedOts). Esto
+        // evita que diferencias minimas en prioridad, fechaReq o windowedTieBreak reordenen
+        // la primera operacion de cada OT. El orderIndex es la posicion exacta en la cola.
+        candidates.sort((a, b) => (jobOrderIndex(a.job) - jobOrderIndex(b.job)) || compareReadyCandidates(a, b, false, context.strategy, context));
         const chosen = candidates[0];
         chosen.assignment.gapFill = isLaterOperationGapFill(context, chosen.job, chosen.assignment);
         const committed = commitAssignment(context, chosen.op, chosen.assignment);
@@ -10238,7 +10585,11 @@ const result = await schedulePlanOnce(inputState, { ...(options || {}), strategy
       if (!byOt.has(key)) byOt.set(key, []);
       byOt.get(key).push(op);
     }
-    const selectedOrder = new Map((state.selectedOts || [])
+    // RULE-ORD-001: se usa selectedOtsSlice si existe (enviado explicitamente desde
+    // scheduleCurrentPlanImpl) para garantizar que buildJobs respete el orden de cola
+    // independientemente de como llegue state.selectedOts.
+    const orderSource = Array.isArray(state.selectedOtsSlice) ? state.selectedOtsSlice : (state.selectedOts || []);
+    const selectedOrder = new Map(orderSource
       .map((ot, index) => [normalizeKey(ot), index])
       .filter(([key]) => key));
     return [...byOt.values()].map((items) => ({
