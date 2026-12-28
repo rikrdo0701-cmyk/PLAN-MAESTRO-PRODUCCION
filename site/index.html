@@ -3130,6 +3130,7 @@ body.printing-inspection .inspection-cell.inspection-prototype{background:#000;c
               <div><h2>Tablero semanal COMP P2</h2><span id="tableroSemanalMeta">Solo artículos clasificados COMP P2 (fabricados en Planta 2) · semana local lunes a viernes</span></div>
               <div class="report-actions">
                 <button id="syncTableroSemanalBtn" class="button small" type="button" title="Sincroniza las tablas de Faltantes y relee el tablero semanal (revisión diaria, cambio de semana y capturas)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.7-2.6L20 9M4 15l2.2 2.6A7 7 0 0 0 18 15"/></svg></span>Sincronizar</button>
+                <button id="copiarTableroSemanalBtn" class="button small" type="button" title="Copia el tablero al portapapeles como texto tabulado (formato ejecutivo minimalista)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="12" height="18" rx="2"/><path d="M4 6v14a2 2 0 0 0 2 2h10"/><path d="M11 9h6M11 12h6M11 15h4"/></svg></span>Copiar</button>
               </div>
             </div>
             <output id="tableroSemanalEstado" class="report-row-count" aria-live="polite"></output>
@@ -13053,6 +13054,9 @@ function bindEvents() {
   });
   document.getElementById("syncTableroSemanalBtn")?.addEventListener("click", () => {
     void sincronizarDatosFaltantes("syncTableroSemanalBtn");
+  });
+  document.getElementById("copiarTableroSemanalBtn")?.addEventListener("click", () => {
+    faltanteSemanalCopiarTablero();
   });
   // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2. Delegacion en los
   // contenedores que persisten aunque su tabla se repinte.
@@ -23259,6 +23263,93 @@ function renderTableroSemanal() {
   }
 }
 
+/**
+ * Copia el tablero semanal COMP P2 al portapapeles como texto tabulado minimalista.
+ * Los encabezados de semana muestran la fecha real ("dd/mm") en vez de SEM +N.
+ */
+function faltanteSemanalCopiarTablero() {
+  var core = faltanteSemanalModulo();
+  var cache = faltanteSemanalCache;
+  if (!core || !cache || !cache.estados) {
+    showToast("El tablero no está cargado. Sincroniza primero.", 3000);
+    return;
+  }
+  var data;
+  try { data = faltantesRows(); } catch (_) { data = null; }
+  if (!data) { showToast("No se pudo leer la demanda.", 3000); return; }
+  var articulos = faltanteSemanalArticulosCompP2(data, faltanteSemanalMapaDescripciones());
+  var tablero = core.construirTablero({
+    hoy: core.fechaLocalISO(),
+    articulos: articulos,
+    estados: cache.estados || {},
+    capturas: cache.capturas || {},
+  });
+  if (!tablero || !tablero.filas || !tablero.filas.length) {
+    showToast("El tablero no tiene filas que copiar.", 3000);
+    return;
+  }
+  var ventana = tablero.ventana;
+  var tab = "\t";
+  // Encabezados: "COMPONENTE", "ATRASADO", fechas reales de cada semana, "FALTANTE"
+  var headers = ["COMPONENTE", "ATRASADO"];
+  ventana.semanas.forEach(function (semana, indice) {
+    headers.push(ventana.etiquetas[indice]);
+  });
+  headers.push("FALTANTE");
+  var filas = [];
+  // Fecha del reporte como referencia
+  var hoy = ventana.hoy;
+  var diaSemana = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(hoy + "T12:00:00").getDay()];
+  filas.push("Tablero semanal COMP P2 — " + hoy + " (" + diaSemana + ")");
+  filas.push("Semana " + ventana.etiquetas[0] + " a " + ventana.etiquetas[ventana.semanas.length - 1]);
+  filas.push("");
+  filas.push(headers.join(tab));
+  tablero.filas.forEach(function (fila) {
+    var vals = [fila.articulo, formatMaterialQuantity(fila.atrasado)];
+    fila.semanas.forEach(function (celda) {
+      vals.push(celda.cantidad > 0 ? formatMaterialQuantity(celda.cantidad) : "0");
+    });
+    vals.push(fila.cubierto ? "CUBIERTO" : formatMaterialQuantity(fila.faltante));
+    filas.push(vals.join(tab));
+  });
+  var texto = filas.join("\r\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(texto).then(function () {
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+    }).catch(function () {
+      // Fallback: seleccion de texto
+      var ta = document.createElement("textarea");
+      ta.value = texto;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+      } catch (_) {
+        showToast("No se pudo copiar. Selecciona y copia manualmente.", 4000);
+      }
+      document.body.removeChild(ta);
+    });
+  } else {
+    // Sin API de portapapeles: mostrar dialogo
+    var ta = document.createElement("textarea");
+    ta.value = texto;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+    } catch (_) {
+      showToast("No se pudo copiar. Abre la consola para ver el texto.", 4000);
+    }
+    document.body.removeChild(ta);
+  }
+}
+
 /** Articulos del catalogo (items + configurados + clasificados + piezas de OT). */
 function faltanteSemanalArticulosCatalogo() {
   var mapa = faltanteSemanalMapaDescripciones();
@@ -31116,8 +31207,8 @@ function escapeHtml(value) {
 (function (root) {
   "use strict";
 
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const CLAVE_ALMACEN = "pp_supabase_session";
   const REFRESCO_MARGEN_MS = 60 * 1000;
@@ -31512,8 +31603,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
   "use strict";
 
   // El build reemplaza estos dos marcadores. Si quedan asi, el lector esta apagado.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 
@@ -34780,8 +34871,8 @@ border:1px solid #2b3442;background:#171c24;color:#9aa7b6;font:12px system-ui,sa
 
   // El build reemplaza estos dos marcadores (scripts/build-appscript.mjs). Si
   // quedan asi, este modulo esta apagado, igual que el lector.
-  const DEFAULT_URL = "https://xtgtfjcwxcoxvixholpj.supabase.co";
-  const DEFAULT_ANON_KEY = "sb_publishable_oq0sGsj-Wwe60ZElujJ3Cg_4a7aycuU";
+  const DEFAULT_URL = "";
+  const DEFAULT_ANON_KEY = "";
 
   const config = { url: DEFAULT_URL, anonKey: DEFAULT_ANON_KEY };
 

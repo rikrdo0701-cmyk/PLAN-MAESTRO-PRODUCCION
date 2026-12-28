@@ -1600,6 +1600,9 @@ function bindEvents() {
   document.getElementById("syncTableroSemanalBtn")?.addEventListener("click", () => {
     void sincronizarDatosFaltantes("syncTableroSemanalBtn");
   });
+  document.getElementById("copiarTableroSemanalBtn")?.addEventListener("click", () => {
+    faltanteSemanalCopiarTablero();
+  });
   // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2. Delegacion en los
   // contenedores que persisten aunque su tabla se repinte.
   els.faltantesReport?.addEventListener("change", (event) => {
@@ -11802,6 +11805,93 @@ function renderTableroSemanal() {
       if (cache.ultimoProceso.recorteAplicado) partes.push("Recorte por baja de demanda aplicado");
     }
     els.tableroSemanalEstado.textContent = partes.filter(Boolean).join(" · ");
+  }
+}
+
+/**
+ * Copia el tablero semanal COMP P2 al portapapeles como texto tabulado minimalista.
+ * Los encabezados de semana muestran la fecha real ("dd/mm") en vez de SEM +N.
+ */
+function faltanteSemanalCopiarTablero() {
+  var core = faltanteSemanalModulo();
+  var cache = faltanteSemanalCache;
+  if (!core || !cache || !cache.estados) {
+    showToast("El tablero no está cargado. Sincroniza primero.", 3000);
+    return;
+  }
+  var data;
+  try { data = faltantesRows(); } catch (_) { data = null; }
+  if (!data) { showToast("No se pudo leer la demanda.", 3000); return; }
+  var articulos = faltanteSemanalArticulosCompP2(data, faltanteSemanalMapaDescripciones());
+  var tablero = core.construirTablero({
+    hoy: core.fechaLocalISO(),
+    articulos: articulos,
+    estados: cache.estados || {},
+    capturas: cache.capturas || {},
+  });
+  if (!tablero || !tablero.filas || !tablero.filas.length) {
+    showToast("El tablero no tiene filas que copiar.", 3000);
+    return;
+  }
+  var ventana = tablero.ventana;
+  var tab = "\t";
+  // Encabezados: "COMPONENTE", "ATRASADO", fechas reales de cada semana, "FALTANTE"
+  var headers = ["COMPONENTE", "ATRASADO"];
+  ventana.semanas.forEach(function (semana, indice) {
+    headers.push(ventana.etiquetas[indice]);
+  });
+  headers.push("FALTANTE");
+  var filas = [];
+  // Fecha del reporte como referencia
+  var hoy = ventana.hoy;
+  var diaSemana = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(hoy + "T12:00:00").getDay()];
+  filas.push("Tablero semanal COMP P2 — " + hoy + " (" + diaSemana + ")");
+  filas.push("Semana " + ventana.etiquetas[0] + " a " + ventana.etiquetas[ventana.semanas.length - 1]);
+  filas.push("");
+  filas.push(headers.join(tab));
+  tablero.filas.forEach(function (fila) {
+    var vals = [fila.articulo, formatMaterialQuantity(fila.atrasado)];
+    fila.semanas.forEach(function (celda) {
+      vals.push(celda.cantidad > 0 ? formatMaterialQuantity(celda.cantidad) : "0");
+    });
+    vals.push(fila.cubierto ? "CUBIERTO" : formatMaterialQuantity(fila.faltante));
+    filas.push(vals.join(tab));
+  });
+  var texto = filas.join("\r\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(texto).then(function () {
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+    }).catch(function () {
+      // Fallback: seleccion de texto
+      var ta = document.createElement("textarea");
+      ta.value = texto;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+      } catch (_) {
+        showToast("No se pudo copiar. Selecciona y copia manualmente.", 4000);
+      }
+      document.body.removeChild(ta);
+    });
+  } else {
+    // Sin API de portapapeles: mostrar dialogo
+    var ta = document.createElement("textarea");
+    ta.value = texto;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas)", 2500);
+    } catch (_) {
+      showToast("No se pudo copiar. Abre la consola para ver el texto.", 4000);
+    }
+    document.body.removeChild(ta);
   }
 }
 
