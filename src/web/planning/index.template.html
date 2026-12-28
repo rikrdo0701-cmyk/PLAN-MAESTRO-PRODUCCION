@@ -341,6 +341,14 @@
               <div class="table-wrap config-table"><table id="articleConfigTable"></table></div>
             </div>
             <div class="config-section">
+              <div class="section-heading"><div><h2>Clasificación de artículos</h2><span>Clasificación fija por código de artículo (items.code): P1, P2, COMP P1, COMP P2, MP P1, MP P2. COMP P1 = fabricados en Planta 1; COMP P2 = fabricados en Planta 2. Persiste aunque el artículo no tenga faltante</span></div></div>
+              <div class="config-form article-classification-form">
+                <label><span>Buscar</span><input id="articuloClasificacionSearch" type="search" placeholder="Código o descripción" autocomplete="off" /></label>
+                <span id="articuloClasificacionMeta" class="status-note"></span>
+              </div>
+              <div class="table-wrap config-table"><table id="articuloClasificacionTable"></table></div>
+            </div>
+            <div class="config-section">
               <div class="section-heading"><div><h2>Tramos de inspección</h2><span>Valores guardados por artículo y material para la hoja de inspección</span></div></div>
               <div class="config-form inspection-route-catalog-form">
                 <label><span>Buscar</span><input id="inspectionRouteCatalogSearch" type="search" placeholder="Artículo o material" /></label>
@@ -415,6 +423,7 @@
             <button data-tab="release" type="button">Liberación final</button>
             <button data-tab="releaseReal" type="button">Liberación real</button>
             <button data-tab="faltantes" type="button">Faltantes</button>
+            <button data-tab="tableroCompP2" type="button">Tablero COMP P2</button>
             <button data-tab="forecast" type="button">Forecast</button>
           </div>
           <section id="weekTab" class="tab-panel">
@@ -519,12 +528,28 @@
 
           <section id="faltantesTab" class="tab-panel">
             <div class="report-toolbar">
-              <div><h2>Faltantes</h2><span>Artículos con faltante > 0 · planta MM del Llano · tachado: ya surtido o empacado, no suma al faltante</span></div>
+              <div><h2>Faltantes</h2><span>Artículos con faltante > 0 · planta MM del Llano · tachado: ya surtido o empacado, no suma al faltante. Se ocultan P2, COMP P2 y MP P2; los artículos sin clasificar se clasifican aquí</span></div>
               <div class="report-actions">
                 <button id="syncFaltantesBtn" class="button small" type="button" title="Sincroniza solo las tablas que alimentan el reporte (inventario, OV, artículos, OTs, materiales)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.7-2.6L20 9M4 15l2.2 2.6A7 7 0 0 0 18 15"/></svg></span>Sincronizar</button>
               </div>
             </div>
             <div class="table-wrap"><table id="faltantesReport" class="production-report-table report-page-table"></table></div>
+          </section>
+
+          <!-- TABLERO SEMANAL COMP P2: solo artículos clasificados COMP P2 (fabricados
+               en Planta 2). Faltante base vivo con OVs, materiales de OTs abiertas,
+               cobertura de OTs abiertas e inventario de Planta 1. Captura por semana
+               (lunes a viernes), ATRASADO acumulado y FALTANTE final. -->
+          <section id="tableroCompP2Tab" class="tab-panel">
+            <div class="report-toolbar">
+              <div><h2>Tablero semanal COMP P2</h2><span id="tableroSemanalMeta">Solo artículos clasificados COMP P2 (fabricados en Planta 2) · semana local lunes a viernes</span></div>
+              <div class="report-actions">
+                <button id="syncTableroSemanalBtn" class="button small" type="button" title="Sincroniza las tablas de Faltantes y relee el tablero semanal (revisión diaria, cambio de semana y capturas)"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.7-2.6L20 9M4 15l2.2 2.6A7 7 0 0 0 18 15"/></svg></span>Sincronizar</button>
+              </div>
+            </div>
+            <output id="tableroSemanalEstado" class="report-row-count" aria-live="polite"></output>
+            <div class="table-wrap"><table id="tableroSemanalTable" class="production-report-table faltante-semanal-table"></table></div>
+            <p class="calendar-form-hint">FALTANTE = máx(0, base − ATRASADO − capturas de las 4 semanas); base = máx(0, demanda OV + demanda OT − existencia Planta 1 − cobertura OT). Al cambiar de semana lo no cubierto de la semana que cierra pasa a ATRASADO (naranja) y se confirma la recepción con un clic. La revisión diaria de existencia y el recorte por baja de demanda corren una vez al día al abrir o sincronizar.</p>
           </section>
 
           <!-- FORECAST DE MATERIALES (decision del usuario 2026-12-14 y 2026-12-15).
@@ -623,6 +648,9 @@
 </script>
     <script>
 {{FORECAST_CORE}}
+</script>
+    <script>
+{{FALTANTES_SEMANAL_CORE}}
 </script>
     <script>
 {{XLSX_READER}}

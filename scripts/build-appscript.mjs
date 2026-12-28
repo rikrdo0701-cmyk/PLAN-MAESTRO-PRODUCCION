@@ -127,7 +127,7 @@ export function resolverCredencialesSupabase(opciones = {}) {
   };
 }
 
-function renderPlanningPage(template, styles, inspectionStyles, backendBridge, plannerCore, workflowCore, inspectionCore, app, inspectionApp, performanceClient, generatedComment, pwaHead = "", xlsxReader = "", forecastCore = "") {
+function renderPlanningPage(template, styles, inspectionStyles, backendBridge, plannerCore, workflowCore, inspectionCore, app, inspectionApp, performanceClient, generatedComment, pwaHead = "", xlsxReader = "", forecastCore = "", faltantesSemanalCore = "") {
   const templateWithHead = pwaHead
     ? template.replace('    <link rel="icon" href="data:," />', '    <link rel="icon" href="data:," />\n' + pwaHead)
     : template;
@@ -142,6 +142,7 @@ function renderPlanningPage(template, styles, inspectionStyles, backendBridge, p
     .replace("{{INSPECTION_STYLES}}", inspectionStyles.trimEnd())
     .replace("{{PLANNER_CORE}}", plannerCore.trimEnd())
     .replace("{{FORECAST_CORE}}", () => forecastCore.trimEnd())
+    .replace("{{FALTANTES_SEMANAL_CORE}}", () => faltantesSemanalCore.trimEnd())
     // Funcion y no cadena: si el codigo reemplazado trae "$'" o "$&", String.replace los
     // interpreta como patrones y reinyecta parte del texto (dejaba {{XLSX_READER}} sin
     // reemplazar). Con una funcion el valor entra literal.
@@ -207,6 +208,7 @@ function patchPlanningApp(app) {
   saveState("ui");
   render({ save: false });
   applyInitialWorkspaceView({ scrollToTop: false });
+  if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   const bootSync = syncNetSuiteInBackground({ showMessage: state.workOrders.length === 0, background: true });
   // Los dos .catch NO son cosmeticos. Este Promise.all es UNO de los dos disparadores de
   // maybeRestoreSavedDraftOnBoot; el otro es la cadena de reintentos de scheduleDraftBootRestoreRetry.
@@ -242,6 +244,7 @@ function patchPlanningApp(app) {
   render({ save: false });
   applyInitialWorkspaceView({ scrollToTop: false });
   if (restoredDraft) showToast("Se cargo el plan guardado desde Google Sheets");
+  if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   const bootSync = syncNetSuiteInBackground({ showMessage: state.workOrders.length === 0, background: true });
   // Los dos .catch NO son cosmeticos. Este Promise.all es UNO de los dos disparadores de
   // maybeRestoreSavedDraftOnBoot; el otro es la cadena de reintentos de scheduleDraftBootRestoreRetry.
@@ -688,7 +691,7 @@ export async function buildProject(opciones = {}) {
     mkdir(siteDir, { recursive: true }),
   ]);
 
-  const [template, styles, bridgeSource, plannerCore, workflowCore, inspectionCore, appSource, inspectionApp, performanceClient, fluidClient, inspectionStyles, skillsSource, supabaseReaderRaw, supabaseAuthRaw, catalogBootRaw, catalogApplyRaw, supabaseWriterRaw, eventLogRaw, supabaseBridgeReplacementRaw, ingestaTriggerRaw, prdTemplate, prdStyles, prdCore, prdAppSource, xlsxReader, forecastCore] = await Promise.all([
+  const [template, styles, bridgeSource, plannerCore, workflowCore, inspectionCore, appSource, inspectionApp, performanceClient, fluidClient, inspectionStyles, skillsSource, supabaseReaderRaw, supabaseAuthRaw, catalogBootRaw, catalogApplyRaw, supabaseWriterRaw, eventLogRaw, supabaseBridgeReplacementRaw, ingestaTriggerRaw, prdTemplate, prdStyles, prdCore, prdAppSource, xlsxReader, forecastCore, faltantesSemanalCore] = await Promise.all([
     read("src/web/planning/index.template.html"),
     read("src/web/planning/styles.css"),
     read("src/web/shared/apps-script-bridge-client.js"),
@@ -715,6 +718,7 @@ export async function buildProject(opciones = {}) {
     read("src/web/prd/prd-app.js"),
     read("src/web/planning/xlsx-reader.js"),
     read("src/web/planning/forecast-core.js"),
+    read("src/web/planning/faltantes-semanal-core.js"),
   ]);
   const backendBridge = bridgeSource.replace("__PP_APPS_SCRIPT_WEB_APP_URL__", appsScriptWebAppUrl);
   // La URL y la clave PUBLICABLE (cliente) de Supabase nunca estan en el repo. Se resuelven UNA sola
@@ -809,6 +813,7 @@ export async function buildProject(opciones = {}) {
     "",
     xlsxReader,
     forecastCore,
+    faltantesSemanalCore,
   );
   const pagesIndex = renderPlanningPage(
     template,
@@ -825,6 +830,7 @@ export async function buildProject(opciones = {}) {
     '    <link rel="manifest" href="./manifest.webmanifest" />',
     xlsxReader,
     forecastCore,
+    faltantesSemanalCore,
   );
   const pagesBuildId = createHash("sha256").update(pagesIndex).digest("hex").slice(0, 12);
 

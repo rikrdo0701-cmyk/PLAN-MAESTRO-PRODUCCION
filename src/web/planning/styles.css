@@ -1722,6 +1722,72 @@ tr:last-child td { border-bottom: 0; }
    faltante. El tachado es la unica marca (sin letras ni colores) para que se lea igual en la
    impresion en blanco y negro. */
 #faltantesReport s { color: var(--muted); text-decoration-thickness: 1px; }
+/* CLASIFICACION DE ARTICULOS (Faltantes y Catalogos) y TABLERO SEMANAL COMP P2.
+   Faltantes: selector solo en filas sin clasificar. Tablero: celdas semanales
+   angostas, ATRASADO naranja y clicable para confirmar recepcion. */
+#faltantesReport .col-clasificacion { width: 150px; }
+.faltante-clasificacion-select,
+.articulo-clasificacion-select {
+  width: 100%;
+  min-height: 27px;
+  padding: 2px 5px;
+  border: 1px solid #cbd4d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #101820;
+  font: inherit;
+  font-size: 10px;
+}
+.faltante-clasificacion-valor {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #edf1f3;
+  color: #33454e;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.faltante-semanal-table { min-width: 900px; }
+.faltante-semanal-table th { background: #8ca9d8; color: #101820; white-space: nowrap; }
+.faltante-semanal-table th.faltante-semanal-th-atrasado { background: #ffb26b; }
+.faltante-semanal-table th:last-child,
+.faltante-semanal-table td:last-child { min-width: 120px; }
+.faltante-semanal-table td.faltante-semanal-componente { min-width: 220px; }
+.faltante-semanal-componente strong { display: block; }
+.faltante-semanal-desc { display: block; color: var(--muted); font-size: 9px; }
+.faltante-semanal-base { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+.faltante-semanal-encabezado-semana { display: block; color: #33454e; font-size: 8px; font-weight: 500; }
+.faltante-semanal-table input.faltante-semanal-celda {
+  width: 70px;
+  min-height: 27px;
+  padding: 2px 5px;
+  border: 1px solid #cbd4d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #101820;
+  font: inherit;
+  font-size: 11px;
+  text-align: right;
+}
+.faltante-semanal-table input.faltante-semanal-celda:focus { border-color: var(--teal); outline: 2px solid rgba(8, 127, 122, 0.16); }
+.faltante-semanal-atrasado {
+  min-width: 62px;
+  padding: 4px 8px;
+  border: 1px solid #d97706;
+  border-radius: 3px;
+  background: #f59e0b;
+  color: #201400;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.faltante-semanal-atrasado:hover,
+.faltante-semanal-atrasado:focus-visible { background: #fb923c; outline: 2px solid rgba(217, 119, 6, 0.35); }
+.faltante-semanal-cubierto { color: #218a60; font-weight: 700; letter-spacing: 0.02em; }
+.faltante-semanal-faltante { font-variant-numeric: tabular-nums; }
+.faltante-semanal-cero { color: var(--muted); }
 .specialized-report-table { min-width: 1120px; }
 .specialized-report-table th:last-child,
 .specialized-report-table td:last-child { min-width: 280px; white-space: normal; }

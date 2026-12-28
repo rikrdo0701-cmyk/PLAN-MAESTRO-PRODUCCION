@@ -886,6 +886,22 @@ siguiente sincronización (RULE-PRD-001).
 - **Registros estructurados**: `.project-memory/data-sources.json`
   `SUPABASE-TABLE-PRDTIEMPO-REGISTROS` y `SUPABASE-RPC-PRDTIEMPO`.
 
+## Clasificaci?n de art?culos y tablero semanal COMP P2 ? Supabase (2026-12-28)
+
+Decisiones del usuario del 2026-12-28. DDL: `docs/schema-faltante-semanal.sql` (4 tablas; **aplicado** en el proyecto Supabase `xtgtfjcwxcoxvixholpj` el 2026-12-28: 41/41 sentencias, RLS solo `authenticated`, 2 policies por tabla). Ninguna tabla tiene FK a `items` (la ingesta vac?a y reinserta el espejo, RULE-SUP-048) y ninguna entra a la whitelist de `ingesta_mirror`. Escritor ?nico: la p?gina con sesi?n (`PPSupabaseWriter`); lector ?nico: `PPSupabaseReader`.
+
+| Tabla | Qu? es | Escribe (?nico escritor) | Lee (?nico lector) | Reglas |
+|---|---|---|---|---|
+| `clasificaciones_articulo` | Clasificaci?n fija por c?digo de art?culo (`articulo` PK en MAY?SCULAS, `clasificacion` en P1/P2/COMP P1/COMP P2/MP P1/MP P2, `actualizado_en`). Persiste aunque el art?culo no tenga faltante. | La p?gina: `guardarClasificacionArticulo` (upsert por `articulo`, valida las 6 clases, exige sesi?n). | `readClasificacionesArticulo`. | RULE-FAL-001, RULE-FAL-007 |
+| `faltante_semanal_capturas` | Cantidad capturada por art?culo y semana (lunes; PK `(articulo, semana)`, check `isodow = 1`, `cantidad >= 0`). 0 o vac?o borra la fila. | La p?gina: `guardarFaltanteSemanalCapturas` (solo celdas cambiadas; lunes obligatorio). | `readFaltanteSemanalCapturas` (orden `semana.asc, articulo.asc`). | RULE-FAL-002, RULE-FAL-007 |
+| `faltante_semanal_estado` | Estado semanal por art?culo COMP P2: `atrasado`, `existencia_foto`, `demanda_neta_foto`, `manual_pendiente` (todos >= 0, default 0). Se conserva si el art?culo sale de COMP P2. | La p?gina: `guardarFaltanteSemanalEstado` (upsert por `articulo`, solo COMP P2 cambiados, acepta 0). | `readFaltanteSemanalEstados`. | RULE-FAL-004, RULE-FAL-005, RULE-FAL-006, RULE-FAL-007 |
+| `faltante_semanal_control` | Fila ?nica `id = 'unico'`: `ultima_revision` (?ltimo d?a local procesado) y `semana_vigente` (lunes de la ventana). | La p?gina: `guardarFaltanteSemanalControl` (upsert por `id`, semana lunes, solo si cambi?). | `readFaltanteSemanalControl` (`id=eq.unico`, `limit=1`). | RULE-FAL-004, RULE-FAL-005, RULE-FAL-007 |
+
+- **F?rmula del tablero (solo COMP P2):** `base = max(0, demandaOV + demandaOT ? existencia ? coberturaOT)` con datos vivos de Planta 1 (`faltantesRows()` expone `metricas` sin cambiar el c?lculo de Faltantes); `FALTANTE = max(0, base ? ATRASADO ? ? 4 semanas)`. La ingesta/RESTlet no se tocan.
+- **Procesos sin servidor:** revisi?n diaria de existencia, rollover de semana y recorte por baja de demanda corren en la p?gina al abrir/sincronizar; el estado resultante vive en estas 4 tablas. Si falla una lectura no se procesa ni escribe (degradaci?n segura).
+- **Registros estructurados:** `.project-memory/data-sources.json` `SUPABASE-CLASIFICACIONES-ARTICULO`, `SUPABASE-FALTANTE-SEMANAL-CAPTURAS`, `SUPABASE-FALTANTE-SEMANAL-ESTADO`, `SUPABASE-FALTANTE-SEMANAL-CONTROL`.
+- **Reglas:** RULE-FAL-001 a RULE-FAL-007.
+
 ---
 
 # Conflictos y pendientes (documentados, sin corregir)

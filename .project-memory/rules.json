@@ -3620,6 +3620,116 @@
         "src/web/planning/planning-workflow-core.js"
       ],
       "updated_at": "2026-12-23"
+    },
+    {
+      "rule_id": "RULE-FAL-001",
+      "name": "Clasificacion de articulos: seis clases fijas y Faltantes oculta Planta 2",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: seis clasificaciones fijas (P1, P2, COMP P1, COMP P2, MP P1, MP P2) por codigo de articulo en MAYUSCULAS (items.code), guardadas en public.clasificaciones_articulo y persistentes aunque el articulo no tenga faltante. COMP P1 = fabricados en Planta 1; COMP P2 = fabricados en Planta 2. Faltantes muestra sin clasificar, P1, COMP P1, MP P1 y oculta P2, COMP P2, MP P2; solo las filas sin clasificar tienen selector en Faltantes y las ya clasificadas se cambian en Catalogos > Clasificacion de articulos.",
+      "source": "decision usuario 2026-12-28; docs/schema-faltante-semanal.sql; src/web/planning/faltantes-semanal-core.js; src/web/planning/app.js (faltanteClasificacionCelda, renderFaltantesReport, renderArticuloClasificaciones, guardarClasificacionArticulo); tests/faltantes-semanal-core.test.mjs; tests/clasificaciones-faltantes.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js",
+        "src/web/shared/supabase-reader.js",
+        "src/web/shared/supabase-writer.js"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-002",
+      "name": "Tablero semanal solo COMP P2: ventana lunes-viernes +3 y FALTANTE final",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: tablero semanal solo de articulos COMP P2 con columnas COMPONENTE | ATRASADO | SEMANA ACTUAL | SEM +1 | SEM +2 | SEM +3 | FALTANTE. Semana lunes a viernes identificada por la fecha del lunes con fecha local del navegador; ventana rodante semana actual + 3. FALTANTE final = max(0, base - ATRASADO - suma de las 4 celdas semanales); si es 0 se muestra CUBIERTO. Filas visibles: COMP P2 con base > 0 o pendiente (ATRASADO o celdas) > 0. Celdas semanales siempre editables.",
+      "source": "decision usuario 2026-12-28; src/web/planning/faltantes-semanal-core.js (ventanaSemanal, construirTablero, faltanteFinal, filaVisible); src/web/planning/app.js (renderTableroSemanal, faltanteSemanalGuardarCelda); tests/faltantes-semanal-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js",
+        "src/web/planning/index.template.html",
+        "src/web/planning/styles.css"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-003",
+      "name": "Base COMP P2 con datos vivos de Planta 1 sin cambiar Faltantes ni la ingesta",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: base = max(0, demandaOV + demandaOT - existencia - coberturaOT) con datos vivos de Supabase Planta 1. demandaOV = OVs abiertas (pendiente = cantidad - enviado, ignora IVA/IMPUESTO/FLETE/SERVICIO); demandaOT = pendiente de materiales de OTs abiertas (required - issued o pending si required=0, ignora PROTOTIPO); coberturaOT = OTs abiertas que fabrican el articulo (quantity - builtQuantity); existencia = inventory.physical de PLANTA MM DEL LLANO. faltantesRows expone metricas sin cambiar la salida grupos/hijos ni el calculo del reporte Faltantes. No se toca el RESTlet ni la ingesta.",
+      "source": "decision usuario 2026-12-28; src/web/planning/faltantes-semanal-core.js (baseFaltante, demandaNeta); src/web/planning/app.js (faltantesRows -> metricas, faltanteSemanalArticulosCompP2); tests/clasificaciones-faltantes.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-004",
+      "name": "Revision diaria de existencia: fotos, manual_pendiente primero y descuento viejo a nuevo",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: una vez al dia local (primera apertura/sincronizacion; si no se abrio, acumula contra la ultima foto) por articulo: existencia_foto; delta = existenciaHoy - existencia_foto. Si delta > 0 se descuenta primero manual_pendiente y luego ATRASADO -> SEMANA ACTUAL -> SEM +1 -> SEM +2 -> SEM +3; el sobrante se ignora. Si delta < 0 no se resta nada y se actualiza la foto. Opcion A: excedente capturado sobre faltante permanece visible hasta recibirse o confirmarse.",
+      "source": "decision usuario 2026-12-28; src/web/planning/faltantes-semanal-core.js (procesarTablero, descontarPendiente); src/web/planning/app.js (faltanteSemanalProcesarYGuardar); tests/faltantes-semanal-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-005",
+      "name": "Rollover semanal, recorte por baja de demanda con excepcion de una casilla e inicializacion COMP P2",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: al cambiar de semana local las capturas de semanas vencidas se acumulan en ATRASADO, se borran y la ventana recorre con SEM +3 vacia (si no se abrio varias semanas se acumulan todas). Si demandaNeta < demandaNetaFoto se recorta el exceso de pendiente sobre la base de viejo a nuevo (ATRASADO -> semanas) hasta igualar la base, SALVO que todo el pendiente viva en una sola casilla (no se recorta). demandaNetaFoto se actualiza siempre. Articulo COMP P2 nuevo inicializa existenciaFoto y demandaNetaFoto con los valores actuales sin deteccion retroactiva. Cambiar la clasificacion fuera de COMP P2 conserva el estado.",
+      "source": "decision usuario 2026-12-28; src/web/planning/faltantes-semanal-core.js (procesarTablero, estadoInicial, recortePorDemanda); tests/faltantes-semanal-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-006",
+      "name": "Confirmacion manual de ATRASADO total o parcial con manual_pendiente",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: ATRASADO > 0 se pinta naranja; al clic se confirma cantidad recibida total o parcial (0 < recibido <= atrasado): atrasado -= recibido y manual_pendiente += recibido para evitar doble conteo con el siguiente aumento de existencia (que consume manual_pendiente primero).",
+      "source": "decision usuario 2026-12-28; src/web/planning/faltantes-semanal-core.js (confirmarRecepcion); src/web/planning/app.js (faltanteSemanalConfirmarAtrasado); src/web/planning/styles.css; tests/faltantes-semanal-core.test.mjs",
+      "applies_to": [
+        "src/web/planning/faltantes-semanal-core.js",
+        "src/web/planning/app.js",
+        "src/web/planning/styles.css"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-FAL-007",
+      "name": "Persistencia del tablero en 4 tablas Supabase con escritor unico, solo diffs y degradacion segura",
+      "status": "implementada",
+      "domain": "faltantes",
+      "rule": "DECISION DEL USUARIO 2026-12-28: tablas public.clasificaciones_articulo, faltante_semanal_capturas, faltante_semanal_estado y faltante_semanal_control (docs/schema-faltante-semanal.sql, aplicado en Supabase xtgtfjcwxcoxvixholpj) con RLS solo authenticated, sin FK a items y fuera de la whitelist de ingesta_mirror. Escritor unico: la pagina con sesion via PPSupabaseWriter; lector unico PPSupabaseReader. Solo se guardan diferencias (capturas cambiadas, estados COMP P2 cambiados, control si cambio). Si falla cualquiera de las 4 lecturas no se procesa ni escribe: error visible y reintento en la siguiente apertura/sincronizacion.",
+      "source": "decision usuario 2026-12-28; docs/schema-faltante-semanal.sql; src/web/shared/supabase-reader.js; src/web/shared/supabase-writer.js; src/web/planning/app.js (cargarFaltanteSemanal, faltanteSemanalProcesarYGuardar, sincronizarDatosFaltantes); tests/clasificaciones-faltantes.test.mjs",
+      "applies_to": [
+        "docs/schema-faltante-semanal.sql",
+        "src/web/shared/supabase-reader.js",
+        "src/web/shared/supabase-writer.js",
+        "src/web/planning/app.js"
+      ],
+      "updated_at": "2026-12-28"
+    },
+    {
+      "rule_id": "RULE-PERF-026",
+      "name": "Poda al guardar: materials y operation_plan_statuses solo de OTs del plan",
+      "status": "implementada",
+      "domain": "PERF",
+      "rule": "MEDIDO el 2026-12-23: 998 de 1172 entradas de operation_plan_statuses eran de OTs fuera de selectedOts/lockedOts y sumaban ~225 KB de basura en cada guardado. Al guardar el plan, mapMaterials y filasPlanStatuses de supabase-writer.js filtran por planOts = otsDelPlan(state) y omiten filas de OTs fuera del plan. Reduce el cuerpo que sube el guardado; no borra filas del espejo de NetSuite (la pagina solo deja de reenviar filas ajenas al plan).",
+      "source": "src/web/shared/supabase-writer.js (mapMaterials ~2614, filasPlanStatuses ~2678, otsDelPlan); RULE-PERF-021; RULE-SUP-073",
+      "applies_to": [
+        "src/web/shared/supabase-writer.js"
+      ],
+      "updated_at": "2026-12-28"
     }
   ]
 }

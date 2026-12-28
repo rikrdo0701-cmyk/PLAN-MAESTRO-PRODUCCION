@@ -2007,6 +2007,100 @@
     });
   }
 
+  // ===========================================================================
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ===========================================================================
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Las lee la pagina
+  // con sesion authenticated (RLS solo authenticated, RULE-SUP-015). No entran
+  // a `state` ni a readCatalogs: se leen a demanda, igual que el forecast.
+  const FALTANTE_SEMANAL_TABLAS = [
+    "clasificaciones_articulo",
+    "faltante_semanal_capturas",
+    "faltante_semanal_estado",
+    "faltante_semanal_control",
+  ];
+
+  function mapClasificacionesArticulo(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const clasificacion = String(row && row.clasificacion != null ? row.clasificacion : "").trim().toUpperCase();
+      if (!articulo || !clasificacion) return;
+      mapa[articulo] = clasificacion;
+    });
+    return mapa;
+  }
+
+  async function readClasificacionesArticulo() {
+    const filas = await readTableEntero("clasificaciones_articulo", {
+      select: "articulo,clasificacion",
+      order: "articulo.asc",
+    });
+    return mapClasificacionesArticulo(filas);
+  }
+
+  function mapFaltanteSemanalCapturas(filas) {
+    const salida = [];
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      const semana = String(row && row.semana != null ? row.semana : "").trim().slice(0, 10);
+      const cantidad = number(row && row.cantidad);
+      if (!articulo || !/^\d{4}-\d{2}-\d{2}$/.test(semana) || !(cantidad > 0)) return;
+      salida.push({ articulo: articulo, semana: semana, cantidad: cantidad });
+    });
+    return salida;
+  }
+
+  async function readFaltanteSemanalCapturas() {
+    const filas = await readTableEntero("faltante_semanal_capturas", {
+      select: "articulo,semana,cantidad",
+      order: "semana.asc,articulo.asc",
+    });
+    return mapFaltanteSemanalCapturas(filas);
+  }
+
+  function mapFaltanteSemanalEstados(filas) {
+    const mapa = {};
+    (filas || []).forEach(function (row) {
+      const articulo = String(row && row.articulo != null ? row.articulo : "").trim().toUpperCase();
+      if (!articulo) return;
+      mapa[articulo] = {
+        atrasado: Math.max(0, number(row.atrasado)),
+        existenciaFoto: Math.max(0, number(row.existencia_foto)),
+        demandaNetaFoto: number(row.demanda_neta_foto),
+        manualPendiente: Math.max(0, number(row.manual_pendiente)),
+      };
+    });
+    return mapa;
+  }
+
+  async function readFaltanteSemanalEstados() {
+    const filas = await readTableEntero("faltante_semanal_estado", {
+      select: "articulo,atrasado,existencia_foto,demanda_neta_foto,manual_pendiente",
+      order: "articulo.asc",
+    });
+    return mapFaltanteSemanalEstados(filas);
+  }
+
+  function mapFaltanteSemanalControl(fila) {
+    if (!fila || typeof fila !== "object") return null;
+    const ultima = String(fila.ultima_revision == null ? "" : fila.ultima_revision).trim().slice(0, 10);
+    const semana = String(fila.semana_vigente == null ? "" : fila.semana_vigente).trim().slice(0, 10);
+    return {
+      ultimaRevision: /^\d{4}-\d{2}-\d{2}$/.test(ultima) ? ultima : "",
+      semanaVigente: /^\d{4}-\d{2}-\d{2}$/.test(semana) ? semana : "",
+    };
+  }
+
+  async function readFaltanteSemanalControl() {
+    const filas = await readTable("faltante_semanal_control", {
+      select: "id,ultima_revision,semana_vigente",
+      filters: { id: "unico" },
+      limit: 1,
+    });
+    return mapFaltanteSemanalControl(Array.isArray(filas) ? filas[0] : null);
+  }
+
   return {
     configure: configure,
     // MEDIDO 2026-09-29: el modulo de arranque (supabase-catalog-boot.js) necesita
@@ -2108,6 +2202,17 @@
     readForecasts: readForecasts,
     readForecastLineas: readForecastLineas,
     FORECAST_BOM_ORDEN: FORECAST_BOM_ORDEN,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2 (docs/schema-faltante-semanal.sql).
+    // Los mapeos se exportan para probarlos sobre filas sueltas, sin red.
+    FALTANTE_SEMANAL_TABLAS: FALTANTE_SEMANAL_TABLAS,
+    mapClasificacionesArticulo: mapClasificacionesArticulo,
+    readClasificacionesArticulo: readClasificacionesArticulo,
+    mapFaltanteSemanalCapturas: mapFaltanteSemanalCapturas,
+    readFaltanteSemanalCapturas: readFaltanteSemanalCapturas,
+    mapFaltanteSemanalEstados: mapFaltanteSemanalEstados,
+    readFaltanteSemanalEstados: readFaltanteSemanalEstados,
+    mapFaltanteSemanalControl: mapFaltanteSemanalControl,
+    readFaltanteSemanalControl: readFaltanteSemanalControl,
     // La regla de las fechas se exporta para que se pueda probar SOLA, sobre un valor, sin
     // montar una lectura: es la parte del lector que mas dano hace si se cambia por error.
     partirFechaTexto: partirFechaTexto,

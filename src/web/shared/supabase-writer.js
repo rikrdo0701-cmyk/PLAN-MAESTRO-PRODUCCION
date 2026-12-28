@@ -3458,6 +3458,224 @@
     return guardarPorTablas(ctx, datos, opts, informe, t0, vaciar);
   }
 
+  // ---------------------------------------------------------------------------
+  // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+  // ---------------------------------------------------------------------------
+  // Cuatro tablas nuevas (docs/schema-faltante-semanal.sql). Escritor unico: la
+  // pagina con sesion authenticated (RULE-SUP-015). Sin sesion no se escribe nada.
+  const CLASIFICACIONES_PERMITIDAS = ["P1", "P2", "COMP P1", "COMP P2", "MP P1", "MP P2"];
+
+  /** Fecha `aaaa-mm-dd` valida (se guarda como fecha de calendario, sin zona). */
+  function fechaISO(valor) {
+    const s = texto(valor).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+    const anio = Number(s.slice(0, 4));
+    const mes = Number(s.slice(5, 7));
+    const dia = Number(s.slice(8, 10));
+    const d = new Date(Date.UTC(anio, mes - 1, dia));
+    if (d.getUTCFullYear() !== anio || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return "";
+    return s;
+  }
+
+  /** Lunes ISO (isodow = 1) calculado en UTC: la fecha no se desplaza por zona. */
+  function esLunesISO(valor) {
+    const s = fechaISO(valor);
+    if (!s) return false;
+    const d = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))));
+    return d.getUTCDay() === 1;
+  }
+
+  /** Upsert de la clasificacion fija de un articulo (clave natural: articulo). */
+  async function guardarClasificacionArticulo(fila) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "clasificaciones_articulo", fila: null };
+    const articulo = texto(fila && fila.articulo).toUpperCase();
+    const clasificacion = texto(fila && fila.clasificacion).toUpperCase().replace(/\s+/g, " ");
+    if (!articulo) return sinEscribir(informe, t0, "la clasificacion necesita el codigo del articulo");
+    if (CLASIFICACIONES_PERMITIDAS.indexOf(clasificacion) < 0) {
+      return sinEscribir(informe, t0, "la clasificacion tiene que ser una de: " + CLASIFICACIONES_PERMITIDAS.join(", "));
+    }
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const cuerpo = {
+      articulo: articulo,
+      clasificacion: clasificacion,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "clasificaciones_articulo", {
+        cuerpo: cuerpo,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.clasificaciones_articulo = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.clasificaciones_articulo = { insertadas: 0, error: crudo };
+      if (/clasificaciones_articulo_clasificacion_valida/i.test(crudo)) {
+        informe.avisos.push(
+          "La base no acepto esa clasificacion: es un cambio de schema, aplica docs/schema-faltante-semanal.sql"
+        );
+      }
+    }
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Guarda SOLO celdas cambiadas del tablero: cantidad > 0 hace upsert por
+   * (articulo, semana); cantidad 0 (o vacio) borra la fila. `semana` es la
+   * fecha del lunes (la base tiene check isodow = 1).
+   */
+  async function guardarFaltanteSemanalCapturas(cambios) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_capturas" };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const subir = [];
+    const borrar = [];
+    const ahora = new Date().toISOString();
+    const lista = Array.isArray(cambios) ? cambios : (cambios ? [cambios] : []);
+    for (let i = 0; i < lista.length; i++) {
+      const cambio = lista[i];
+      const articulo = texto(cambio && cambio.articulo).toUpperCase();
+      const semana = fechaISO(cambio && cambio.semana);
+      if (!articulo || !semana || !esLunesISO(semana)) continue;
+      const cantidad = Number(cambio && cambio.cantidad);
+      if (Number.isFinite(cantidad) && cantidad > 0) {
+        subir.push({ articulo: articulo, semana: semana, cantidad: cantidad, actualizado_en: ahora });
+      } else {
+        borrar.push({ articulo: articulo, semana: semana });
+      }
+    }
+
+    let insertadas = 0;
+    let borradas = 0;
+    let error = null;
+    if (subir.length) {
+      try {
+        await pedir(sesion.token, "POST", "faltante_semanal_capturas", {
+          cuerpo: subir,
+          onConflict: "articulo,semana",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+        insertadas = subir.length;
+      } catch (fallo) {
+        error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+        if (/faltante_semanal_capturas_semana_lunes/i.test(error)) {
+          informe.avisos.push("La semana capturada no es lunes: aplica docs/schema-faltante-semanal.sql");
+        }
+      }
+    }
+    for (let i = 0; i < borrar.length; i++) {
+      const fila = borrar[i];
+      try {
+        await pedir(sesion.token, "DELETE", "faltante_semanal_capturas", {
+          condicion: "articulo=eq." + encodeURIComponent(fila.articulo)
+            + "&semana=eq." + encodeURIComponent(fila.semana),
+          prefer: "return=minimal",
+        });
+        borradas += 1;
+      } catch (fallo) {
+        if (!error) error = sano((fallo && fallo.message) || fallo, sesion.ctx.secretos);
+      }
+    }
+    informe.tablas.faltante_semanal_capturas = { insertadas: insertadas, borradas: borradas, error: error };
+    return cerrar(informe, t0);
+  }
+
+  /**
+   * Upsert del estado por articulo (ATRASADO, fotos de existencia y demanda
+   * neta, y pendiente confirmado manualmente). Acepta un objeto o una lista.
+   */
+  async function guardarFaltanteSemanalEstado(entrada) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_estado", filas: 0 };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const lista = Array.isArray(entrada) ? entrada : (entrada ? [entrada] : []);
+    const ahora = new Date().toISOString();
+    const filas = [];
+    for (let i = 0; i < lista.length; i++) {
+      const item = lista[i];
+      const articulo = texto(item && item.articulo).toUpperCase();
+      if (!articulo) continue;
+      const atrasado = Number(item.atrasado);
+      const existenciaFoto = Number(item.existenciaFoto != null ? item.existenciaFoto : item.existencia_foto);
+      const demandaNetaFoto = Number(item.demandaNetaFoto != null ? item.demandaNetaFoto : item.demanda_neta_foto);
+      const manualPendiente = Number(item.manualPendiente != null ? item.manualPendiente : item.manual_pendiente);
+      if (![atrasado, existenciaFoto, demandaNetaFoto, manualPendiente].every(Number.isFinite)) continue;
+      if (atrasado < 0 || existenciaFoto < 0 || manualPendiente < 0) continue;
+      filas.push({
+        articulo: articulo,
+        atrasado: atrasado,
+        existencia_foto: existenciaFoto,
+        demanda_neta_foto: demandaNetaFoto,
+        manual_pendiente: manualPendiente,
+        actualizado_en: ahora,
+      });
+    }
+    if (!filas.length) {
+      return sinEscribir(informe, t0, "no hay estados validos que guardar en el tablero semanal");
+    }
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_estado", {
+        cuerpo: filas,
+        onConflict: "articulo",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_estado = { insertadas: filas.length, error: null };
+      informe.filas = filas.length;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_estado = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
+  /** La fila unica de control: ultima revision diaria y lunes de la semana vigente. */
+  async function guardarFaltanteSemanalControl(control) {
+    const t0 = Date.now();
+    const informe = { ok: true, tablas: {}, ms: 0, avisos: [], camino: "faltante_semanal_control", fila: null };
+    const sesion = await sesionParaEscribir(informe, t0);
+    if (sesion.error) return sesion.error;
+
+    const c = control || {};
+    const ultima = c.ultimaRevision == null || c.ultimaRevision === "" ? null : fechaISO(c.ultimaRevision);
+    const semana = c.semanaVigente == null || c.semanaVigente === "" ? null : fechaISO(c.semanaVigente);
+    if (c.ultimaRevision != null && c.ultimaRevision !== "" && !ultima) {
+      return sinEscribir(informe, t0, "la ultima revision tiene que ser una fecha aaaa-mm-dd");
+    }
+    if (c.semanaVigente != null && c.semanaVigente !== "" && (!semana || !esLunesISO(semana))) {
+      return sinEscribir(informe, t0, "la semana vigente tiene que ser el lunes aaaa-mm-dd");
+    }
+    const cuerpo = {
+      id: "unico",
+      ultima_revision: ultima,
+      semana_vigente: semana,
+      actualizado_en: new Date().toISOString(),
+    };
+    try {
+      await pedir(sesion.token, "POST", "faltante_semanal_control", {
+        cuerpo: cuerpo,
+        onConflict: "id",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      informe.tablas.faltante_semanal_control = { insertadas: 1, error: null };
+      informe.fila = cuerpo;
+    } catch (error) {
+      const crudo = sano((error && error.message) || error, sesion.ctx.secretos);
+      informe.ok = false;
+      informe.tablas.faltante_semanal_control = { insertadas: 0, error: crudo };
+    }
+    return cerrar(informe, t0);
+  }
+
   root.PPSupabaseWriter = {
     guardar: guardar,
     guardarCatalogos: guardarCatalogos,
@@ -3483,6 +3701,12 @@
     guardarBomLinea: guardarBomLinea,
     borrarBomLinea: borrarBomLinea,
     sembrarBom: sembrarBom,
+    // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2
+    // (docs/schema-faltante-semanal.sql). Escritor unico: esta pagina con sesion.
+    guardarClasificacionArticulo: guardarClasificacionArticulo,
+    guardarFaltanteSemanalCapturas: guardarFaltanteSemanalCapturas,
+    guardarFaltanteSemanalEstado: guardarFaltanteSemanalEstado,
+    guardarFaltanteSemanalControl: guardarFaltanteSemanalControl,
     // MEDIDO 2026-10-01: el UNICO escritor de `inspection_history`. Aparte de
     // guardarInspectionRoute a proposito: esa actualiza la fila del CATALOGO de
     // tramos y esta INSERTA una fila nueva por impresion, que es lo unico que hace
