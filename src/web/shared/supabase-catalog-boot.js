@@ -277,11 +277,13 @@
       }
     }
     const inyectado = (informe && typeof informe === "object" && informe.calendario) || {};
-    return {
+    const resultado = {
       workSchedule: inyectado.workSchedule || base.workSchedule || HORARIO_LABORAL_POR_DEFECTO,
       dailyBreaks: inyectado.dailyBreaks || base.dailyBreaks || DESCANSOS_DIARIOS_POR_DEFECTO,
       calendarExceptions: inyectado.calendarExceptions || base.calendarExceptions || [],
     };
+    console.log("[catalog-boot] calendario inyectado:", JSON.stringify(inyectado), "base localStorage:", JSON.stringify(base.workSchedule), "resultado dailyBreaks:", JSON.stringify(resultado.dailyBreaks));
+    return resultado;
   }
 
   function claveDeFecha(dia) {

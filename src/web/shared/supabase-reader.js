@@ -1485,6 +1485,8 @@
       preparedPlanningByOt: objeto(fila.prepared_planning_by_ot, {}),
       workSchedule: objeto(fila.work_schedule, {}),
       dailyBreaks: objeto(fila.daily_breaks, {}),
+      _rawWorkSchedule: fila.work_schedule,
+      _rawDailyBreaks: fila.daily_breaks,
     };
   }
 

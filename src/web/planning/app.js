@@ -15796,8 +15796,14 @@ async function applyImported(imported, options = {}) {
   }
   if (Array.isArray(imported.lockedOts) && !importedIsStaleSchedule) state.lockedOts = imported.lockedOts;
   if (Array.isArray(imported.expandedOts) && !importedIsStaleSchedule) state.expandedOts = imported.expandedOts;
-  if (imported.workSchedule) state.workSchedule = imported.workSchedule;
-  if (imported.dailyBreaks) state.dailyBreaks = imported.dailyBreaks;
+  if (imported.workSchedule) {
+    console.log("[applyImported] workSchedule desde Supabase:", JSON.stringify(imported.workSchedule), "raw:", imported._rawWorkSchedule);
+    state.workSchedule = imported.workSchedule;
+  }
+  if (imported.dailyBreaks) {
+    console.log("[applyImported] dailyBreaks desde Supabase:", JSON.stringify(imported.dailyBreaks), "raw:", imported._rawDailyBreaks);
+    state.dailyBreaks = imported.dailyBreaks;
+  }
   if (imported.settings) state.settings = imported.settings;
   if (imported.operationRules) state.operationRules = imported.operationRules;
   if (Array.isArray(imported.machines)) state.machines = imported.machines;
