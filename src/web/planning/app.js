@@ -12038,6 +12038,7 @@ function faltanteSemanalBuscarArticulo(input, lista) {
   lista.style.display = "";
   // Evento click en cada item
   Array.from(lista.querySelectorAll(".faltante-semanal-item-lista[data-articulo]")).forEach(function (div) {
+    div.addEventListener("mousedown", function (e) { e.preventDefault(); });
     div.addEventListener("click", function () {
       var articulo = div.dataset.articulo;
       if (!articulo) return;
