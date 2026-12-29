@@ -11851,35 +11851,31 @@ function faltanteSemanalCopiarTablero() {
     filas.push(vals.join(tab));
   });
   var texto = filas.join("\r\n");
-  // Copiar al portapapeles
-  var copiarAlClipboard = function (txt) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function () { return true; }).catch(function () { return false; });
-    } else {
-      var ta = document.createElement("textarea");
-      ta.value = txt;
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand("copy"); return true; } catch (_) { return false; }
-      finally { document.body.removeChild(ta); }
+  // Copiar al portapapeles — texto tabulado para que el correo lo pegue como tabla
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(texto).then(function () {
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas). Pégalo en el correo con Ctrl+V.", 3500);
+    }).catch(function () {
+      fallbackCopiar(texto, tablero.filas.length);
+    });
+  } else {
+    fallbackCopiar(texto, tablero.filas.length);
+  }
+  function fallbackCopiar(txt, n) {
+    var ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast("Tablero copiado al portapapeles (" + n + " filas). Pégalo en el correo con Ctrl+V.", 3500);
+    } catch (_) {
+      showToast("No se pudo copiar. Selecciona y copia manualmente.", 4000);
     }
-  };
-  // Descargar .tsv para abrir en Excel como tabla
-  var bom = "\uFEFF";
-  var tsv = bom + texto;
-  var blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8" });
-  var url = URL.createObjectURL(blob);
-  var link = document.createElement("a");
-  link.href = url;
-  link.download = "tablero-comp-p2.tsv";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-  copiarAlClipboard(texto);
-  showToast("Tablero descargado (TSV) y copiado al portapapeles (" + tablero.filas.length + " filas)", 3000);
+    document.body.removeChild(ta);
+  }
 }
 
 /** Articulos del catalogo (items + configurados + clasificados + piezas de OT). */

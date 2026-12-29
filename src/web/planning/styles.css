@@ -1758,6 +1758,7 @@ tr:last-child td { border-bottom: 0; }
 .faltante-semanal-table th:last-child,
 .faltante-semanal-table td:last-child { min-width: 90px; text-align: center; }
 .faltante-semanal-table td { padding: 4px 6px; vertical-align: middle; }
+.faltante-semanal-table td:not(.faltante-semanal-componente) { text-align: center; }
 .faltante-semanal-table td.faltante-semanal-componente { min-width: 120px; text-align: left; }
 .faltante-semanal-componente strong { font-size: 13px; font-weight: 700; line-height: 1.4; }
 .faltante-semanal-encabezado-semana { font-size: 12px; font-weight: 700; color: #33454e; }
@@ -1772,7 +1773,7 @@ tr:last-child td { border-bottom: 0; }
   font: inherit;
   font-size: 12px;
   font-weight: 600;
-  text-align: right;
+  text-align: center;
 }
 .faltante-semanal-table input.faltante-semanal-celda:focus { border-color: var(--teal); outline: 1.5px solid rgba(8, 127, 122, 0.2); }
 .faltante-semanal-atrasado {

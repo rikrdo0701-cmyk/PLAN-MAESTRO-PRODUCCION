@@ -1768,6 +1768,7 @@ tr:last-child td { border-bottom: 0; }
 .faltante-semanal-table th:last-child,
 .faltante-semanal-table td:last-child { min-width: 90px; text-align: center; }
 .faltante-semanal-table td { padding: 4px 6px; vertical-align: middle; }
+.faltante-semanal-table td:not(.faltante-semanal-componente) { text-align: center; }
 .faltante-semanal-table td.faltante-semanal-componente { min-width: 120px; text-align: left; }
 .faltante-semanal-componente strong { font-size: 13px; font-weight: 700; line-height: 1.4; }
 .faltante-semanal-encabezado-semana { font-size: 12px; font-weight: 700; color: #33454e; }
@@ -1782,7 +1783,7 @@ tr:last-child td { border-bottom: 0; }
   font: inherit;
   font-size: 12px;
   font-weight: 600;
-  text-align: right;
+  text-align: center;
 }
 .faltante-semanal-table input.faltante-semanal-celda:focus { border-color: var(--teal); outline: 1.5px solid rgba(8, 127, 122, 0.2); }
 .faltante-semanal-atrasado {
@@ -23310,35 +23311,31 @@ function faltanteSemanalCopiarTablero() {
     filas.push(vals.join(tab));
   });
   var texto = filas.join("\r\n");
-  // Copiar al portapapeles
-  var copiarAlClipboard = function (txt) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function () { return true; }).catch(function () { return false; });
-    } else {
-      var ta = document.createElement("textarea");
-      ta.value = txt;
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand("copy"); return true; } catch (_) { return false; }
-      finally { document.body.removeChild(ta); }
+  // Copiar al portapapeles — texto tabulado para que el correo lo pegue como tabla
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(texto).then(function () {
+      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas). Pégalo en el correo con Ctrl+V.", 3500);
+    }).catch(function () {
+      fallbackCopiar(texto, tablero.filas.length);
+    });
+  } else {
+    fallbackCopiar(texto, tablero.filas.length);
+  }
+  function fallbackCopiar(txt, n) {
+    var ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast("Tablero copiado al portapapeles (" + n + " filas). Pégalo en el correo con Ctrl+V.", 3500);
+    } catch (_) {
+      showToast("No se pudo copiar. Selecciona y copia manualmente.", 4000);
     }
-  };
-  // Descargar .tsv para abrir en Excel como tabla
-  var bom = "\uFEFF";
-  var tsv = bom + texto;
-  var blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8" });
-  var url = URL.createObjectURL(blob);
-  var link = document.createElement("a");
-  link.href = url;
-  link.download = "tablero-comp-p2.tsv";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-  copiarAlClipboard(texto);
-  showToast("Tablero descargado (TSV) y copiado al portapapeles (" + tablero.filas.length + " filas)", 3000);
+    document.body.removeChild(ta);
+  }
 }
 
 /** Articulos del catalogo (items + configurados + clasificados + piezas de OT). */
