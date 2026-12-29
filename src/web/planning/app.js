@@ -11822,7 +11822,10 @@ function renderTableroSemanal() {
   if (els.tableroSemanalMeta) {
     els.tableroSemanalMeta.style.display = "none";
   }
-  var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
+  var head = "<thead><tr><th class=\"faltante-semanal-th-buscar\"><span>Componente</span>"
+    + "<div class=\"faltante-semanal-buscar-wrapper\"><span class=\"faltante-semanal-buscar-icono\">🔍</span><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente...\" autocomplete=\"off\">"
+    + "<div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div>"
+    + "</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
     + ventana.semanas.map(function (semana, indice) {
       return "<th><span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
     }).join("")
@@ -12018,6 +12021,12 @@ function faltanteSemanalBuscarArticulo(input, lista) {
   }
   if (claves.length > max) html += "<div class=\"faltante-semanal-item-lista mas\">… " + (claves.length - max) + " más</div>";
   lista.innerHTML = html;
+  // Posicionar la lista con fixed respecto al input
+  var rect = input.getBoundingClientRect();
+  lista.style.position = "fixed";
+  lista.style.left = rect.left + "px";
+  lista.style.top = (rect.bottom + 2) + "px";
+  lista.style.width = Math.max(rect.width, 260) + "px";
   lista.style.display = "";
   // Evento click en cada item
   Array.from(lista.querySelectorAll(".faltante-semanal-item-lista[data-articulo]")).forEach(function (div) {
