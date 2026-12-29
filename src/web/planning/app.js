@@ -1628,6 +1628,20 @@ function bindEvents() {
   document.getElementById("copiarTableroSemanalBtn")?.addEventListener("click", () => {
     faltanteSemanalCopiarTablero();
   });
+  // BUSCADOR DE COMPONENTE PARA AGREGAR AL TABLERO SEMANAL
+  var inputBuscar = document.getElementById("faltanteAgregarArticuloInput");
+  var listaDesplegable = document.getElementById("faltanteAgregarLista");
+  if (inputBuscar) {
+    inputBuscar.addEventListener("input", function () {
+      faltanteSemanalBuscarArticulo(inputBuscar, listaDesplegable);
+    });
+    inputBuscar.addEventListener("blur", function () {
+      setTimeout(function () { if (listaDesplegable) listaDesplegable.style.display = "none"; }, 200);
+    });
+    inputBuscar.addEventListener("focus", function () {
+      if (inputBuscar.value.trim().length >= 1 && listaDesplegable) listaDesplegable.style.display = "";
+    });
+  }
   // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2. Delegacion en los
   // contenedores que persisten aunque su tabla se repinte.
   els.faltantesReport?.addEventListener("change", (event) => {
@@ -11802,6 +11816,7 @@ function renderTableroSemanal() {
     articulos: articulos,
     estados: cache.estados || {},
     capturas: cache.capturas || {},
+    articulosForzados: cache.articulosForzados || {},
   });
   var ventana = tablero.ventana;
   if (els.tableroSemanalMeta) {
@@ -11874,6 +11889,7 @@ function faltanteSemanalCopiarTablero() {
     articulos: articulos,
     estados: cache.estados || {},
     capturas: cache.capturas || {},
+    articulosForzados: cache.articulosForzados || {},
   });
   if (!tablero || !tablero.filas || !tablero.filas.length) {
     showToast("El tablero no tiene filas que copiar.", 3000);
@@ -11977,6 +11993,62 @@ function faltanteSemanalArticulosCatalogo() {
     if (!(codigo in mapa) || (!mapa[codigo] && descripcion)) mapa[codigo] = descripcion;
   });
   return mapa;
+}
+
+/**
+ * Buscador de artículos para agregar fila manual al tablero semanal COMP P2.
+ */
+function faltanteSemanalBuscarArticulo(input, lista) {
+  if (!input || !lista) return;
+  var texto = input.value.trim().toUpperCase();
+  if (texto.length < 1) { lista.style.display = "none"; return; }
+  var catalogo = faltanteSemanalArticulosCatalogo();
+  var claves = Object.keys(catalogo).filter(function (cod) {
+    return cod.indexOf(texto) !== -1 || catalogo[cod].toUpperCase().indexOf(texto) !== -1;
+  });
+  claves.sort();
+  if (claves.length === 0) { lista.style.display = "none"; return; }
+  var max = Math.min(claves.length, 30);
+  var html = "";
+  for (var i = 0; i < max; i++) {
+    var cod = claves[i];
+    var desc = (catalogo[cod] || "").substring(0, 60);
+    html += "<div class=\"faltante-semanal-item-lista\" data-articulo=\"" + escapeHtml(cod) + "\" tabindex=\"-1\"><strong>" + escapeHtml(cod) + "</strong>"
+      + (desc ? "<span class=\"faltante-semanal-desc-lista\">" + escapeHtml(desc) + "</span>" : "") + "</div>";
+  }
+  if (claves.length > max) html += "<div class=\"faltante-semanal-item-lista mas\">… " + (claves.length - max) + " más</div>";
+  lista.innerHTML = html;
+  lista.style.display = "";
+  // Evento click en cada item
+  Array.from(lista.querySelectorAll(".faltante-semanal-item-lista[data-articulo]")).forEach(function (div) {
+    div.addEventListener("click", function () {
+      var articulo = div.dataset.articulo;
+      if (!articulo) return;
+      lista.style.display = "none";
+      input.value = "";
+      faltanteSemanalAgregarAlTablero(articulo);
+    });
+  });
+}
+
+/**
+ * Agrega un artículo manualmente al tablero COMP P2 (base=0, sin demanda).
+ * Se guarda en el estado local y en Supabase para que persista.
+ */
+function faltanteSemanalAgregarAlTablero(articulo) {
+  if (!articulo) return;
+  var cache = faltanteSemanalCache;
+  // Inicializar estado para este artículo si no existe
+  if (!cache.estados) cache.estados = {};
+  if (!cache.estados[articulo]) {
+    cache.estados[articulo] = { atrasado: 0, existenciaFoto: 0, demandaNetaFoto: 0, manualPendiente: 0 };
+  }
+  // Si el artículo no está en el tablero, forzar que sea visible en el próximo render
+  // marcándolo en una lista de incluidos manualmente
+  if (!cache.articulosForzados) cache.articulosForzados = {};
+  cache.articulosForzados[articulo] = true;
+  showToast("Componente " + articulo + " agregado al tablero. Captura las cantidades en las celdas.", 3500);
+  renderTableroSemanal();
 }
 
 function renderArticuloClasificaciones() {

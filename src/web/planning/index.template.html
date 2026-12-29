@@ -550,7 +550,10 @@
             </div>
             <output id="tableroSemanalEstado" class="report-row-count" aria-live="polite"></output>
             <div class="table-wrap"><table id="tableroSemanalTable" class="production-report-table faltante-semanal-table"></table></div>
-            
+            <div class="faltante-semanal-agregar" style="margin-top:8px;display:flex;align-items:center;gap:6px">
+              <input id="faltanteAgregarArticuloInput" type="text" class="inline-edit" style="flex:1;min-width:200px;max-width:320px" placeholder="Agregar componente manual (escribe código o descripción)..." autocomplete="off">
+              <div id="faltanteAgregarLista" class="faltante-semanal-lista-desplegable" style="display:none"></div>
+            </div>
           </section>
 
           <!-- FORECAST DE MATERIALES (decision del usuario 2026-12-14 y 2026-12-15).

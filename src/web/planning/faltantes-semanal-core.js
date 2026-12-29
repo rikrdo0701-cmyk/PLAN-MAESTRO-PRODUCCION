@@ -527,6 +527,7 @@
     const ventana = ventanaSemanal(datos.hoy);
     const estados = datos.estados && typeof datos.estados === "object" ? datos.estados : {};
     const capturas = datos.capturas && typeof datos.capturas === "object" ? datos.capturas : {};
+    const forzados = datos.articulosForzados && typeof datos.articulosForzados === "object" ? datos.articulosForzados : {};
     const filas = [];
     const lista = Array.isArray(datos.articulos) ? datos.articulos : [];
     for (let i = 0; i < lista.length; i++) {
@@ -542,7 +543,8 @@
       const base = noNegativo(fila.base);
       const atrasado = estado.atrasado;
       const suma = sumaSemanas(semanas);
-      if (!(base > 0 || atrasado > 0 || suma > 0)) continue;
+      const esForzado = forzados[articulo] === true;
+      if (!(esForzado || base > 0 || atrasado > 0 || suma > 0)) continue;
       const faltante = faltanteFinal(base, atrasado, semanas);
       filas.push({
         articulo: articulo,
