@@ -2767,6 +2767,11 @@
       // RULE-OT-057: firma "ya preparado" por OT. Sin columna, la firma vivia solo en
       // cache local y "Generar plan" reabria el dialogo de detalles tras cada carga.
       prepared_planning_by_ot: jsonb(state.preparedPlanningByOt, {}),
+      // Horario laboral semanal y pausas diarias. Se leen de app_state al cargar
+      // (supabase-catalog-boot.js) y se escriben aqui para que persistan en Supabase.
+      // Antes solo vivian en localStorage y se perdian al recargar desde otro equipo.
+      work_schedule: jsonb(state.workSchedule, {}),
+      daily_breaks: jsonb(state.dailyBreaks, {}),
     };
   }
 

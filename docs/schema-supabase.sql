@@ -277,6 +277,10 @@ create table public.app_state (
   -- RULE-OT-057: firma de "ya preparado" por OT. Sin esta columna la firma vivia solo
   -- en cache local y "Generar plan" volvia a pedir los detalles de OT tras cada carga.
   prepared_planning_by_ot jsonb not null default '{}'::jsonb,
+  -- Horario laboral semanal (workSchedule) y pausas diarias (dailyBreaks).
+  -- Se leen de app_state al cargar y se escriben desde filaAppState().
+  work_schedule jsonb not null default '{}'::jsonb,
+  daily_breaks jsonb not null default '{}'::jsonb,
   updated_at  timestamptz not null default now()
 );
 

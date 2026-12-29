@@ -940,6 +940,8 @@ begin
          plant = p_payload -> 'app_state' -> 'plant',
          operation_catalog_warning = p_payload -> 'app_state' ->> 'operation_catalog_warning',
          last_schedule = p_payload -> 'app_state' -> 'last_schedule',
+         work_schedule = p_payload -> 'app_state' -> 'work_schedule',
+         daily_breaks = p_payload -> 'app_state' -> 'daily_breaks',
          updated_at = now()
    where id = 1;
 
