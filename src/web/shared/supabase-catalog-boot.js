@@ -286,11 +286,6 @@
     } catch {
       // ignorar
     }
-        }
-      } catch {
-        // El cache local roto no puede matar la medicion: se sigue con lo que hay.
-      }
-    }
     const inyectado = (informe && typeof informe === "object" && informe.calendario) || {};
     const resultado = {
       workSchedule: inyectado.workSchedule || base.workSchedule || HORARIO_LABORAL_POR_DEFECTO,
