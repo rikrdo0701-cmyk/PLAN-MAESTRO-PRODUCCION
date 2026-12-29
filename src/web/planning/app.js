@@ -25,6 +25,18 @@ if (typeof document !== "undefined") {
           state.workSchedule = parsedWS;
         }
       }
+      // Restaurar articulos forzados (agregados manualmente al tablero COMP P2)
+      var fa = localStorage.getItem("pp_articulosForzados");
+      if (fa) {
+        var parsedFA = JSON.parse(fa);
+        if (parsedFA && typeof parsedFA === "object") {
+          var cache = typeof faltanteSemanalCache !== "undefined" ? faltanteSemanalCache : null;
+          if (cache) {
+            if (!cache.articulosForzados) cache.articulosForzados = {};
+            Object.keys(parsedFA).forEach(function (k) { if (parsedFA[k]) cache.articulosForzados[k] = true; });
+          }
+        }
+      }
     } catch (_) {}
   }, { once: true });
 }
@@ -11886,7 +11898,7 @@ function renderTableroSemanal() {
       var art = btn.dataset.quitarForzado;
       if (!art) return;
       if (cache.articulosForzados) delete cache.articulosForzados[art];
-      // Si ademas estaba en estados, marcar para no incluirlo mas
+      try { localStorage.setItem("pp_articulosForzados", JSON.stringify(cache.articulosForzados || {})); } catch (_) {}
       renderTableroSemanal();
       showToast(art + " quitado del tablero.", 2500);
     });
@@ -12082,15 +12094,14 @@ function faltanteSemanalBuscarArticulo(input, lista) {
 function faltanteSemanalAgregarAlTablero(articulo) {
   if (!articulo) return;
   var cache = faltanteSemanalCache;
-  // Inicializar estado para este artículo si no existe
   if (!cache.estados) cache.estados = {};
   if (!cache.estados[articulo]) {
     cache.estados[articulo] = { atrasado: 0, existenciaFoto: 0, demandaNetaFoto: 0, manualPendiente: 0 };
   }
-  // Si el artículo no está en el tablero, forzar que sea visible en el próximo render
-  // marcándolo en una lista de incluidos manualmente
   if (!cache.articulosForzados) cache.articulosForzados = {};
   cache.articulosForzados[articulo] = true;
+  // Persistir en localStorage
+  try { localStorage.setItem("pp_articulosForzados", JSON.stringify(cache.articulosForzados)); } catch (_) {}
   showToast("Componente " + articulo + " agregado al tablero. Captura las cantidades en las celdas.", 3500);
   renderTableroSemanal();
 }
