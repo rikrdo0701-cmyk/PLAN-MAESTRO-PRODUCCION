@@ -856,9 +856,9 @@ async function loadAppStateInBackground() {
   syncReportFiltersToPlanWeekOrToday();
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
   if (selectedOperationId) state.selectedOperationId = selectedOperationId;
+  applyInitialWorkspaceView({ scrollToTop: false });
   saveState("ui");
   render({ save: false });
-  applyInitialWorkspaceView({ scrollToTop: false });
   if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   const bootSync = syncNetSuiteInBackground({ showMessage: state.workOrders.length === 0, background: true });
   // Los dos .catch NO son cosmeticos. Este Promise.all es UNO de los dos disparadores de
