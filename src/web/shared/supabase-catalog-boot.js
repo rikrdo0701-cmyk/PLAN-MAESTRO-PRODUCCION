@@ -290,7 +290,11 @@
     // Leer dailyBreaks y workSchedule desde appState de Supabase (lo guarda filaAppState())
     var supabaseAppState = informe && typeof informe === "object" && informe.appState;
     var supabaseDailyBreaks = supabaseAppState && supabaseAppState.dailyBreaks;
+    // {} vacio de Supabase significa que el guardado aun no escribio datos reales:
+    // no es un valor valido, se ignora y se cae al siguiente nivel.
+    if (supabaseDailyBreaks && typeof supabaseDailyBreaks === "object" && Object.keys(supabaseDailyBreaks).length === 0) supabaseDailyBreaks = null;
     var supabaseWorkSchedule = supabaseAppState && supabaseAppState.workSchedule;
+    if (supabaseWorkSchedule && typeof supabaseWorkSchedule === "object" && Object.keys(supabaseWorkSchedule).length === 0) supabaseWorkSchedule = null;
     const resultado = {
       workSchedule: supabaseWorkSchedule || inyectado.workSchedule || base.workSchedule || HORARIO_LABORAL_POR_DEFECTO,
       dailyBreaks: supabaseDailyBreaks || inyectado.dailyBreaks || base.dailyBreaks || DESCANSOS_DIARIOS_POR_DEFECTO,
