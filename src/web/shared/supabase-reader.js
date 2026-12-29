@@ -1483,6 +1483,8 @@
       // RULE-OT-057: firma "ya preparado" por OT. Sin leerla, el registro de OTs ya
       // confirmadas se perdia en cada carga y el dialogo de preparacion volvia a abrirse.
       preparedPlanningByOt: objeto(fila.prepared_planning_by_ot, {}),
+      workSchedule: objeto(fila.work_schedule, {}),
+      dailyBreaks: objeto(fila.daily_breaks, {}),
     };
   }
 
