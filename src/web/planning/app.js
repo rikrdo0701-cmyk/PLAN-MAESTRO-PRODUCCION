@@ -11324,9 +11324,12 @@ function faltanteSemanalArticulosCompP2(data, descripciones) {
       if (cache.articulosForzados[art]) codigos[art] = true;
     });
   }
-  return Object.keys(codigos)
-    .sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); })
-    .map(function (codigo) {
+  // Separar: normales (COMP P2) primero ordenados, forzados al final
+    var normales = Object.keys(codigos).filter(function (c) { return !(cache.articulosForzados && cache.articulosForzados[c]); });
+    var forzados = Object.keys(codigos).filter(function (c) { return cache.articulosForzados && cache.articulosForzados[c]; });
+    normales.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+    forzados.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+    return normales.concat(forzados).map(function (codigo) {
       var m = metricas[codigo] || {};
       var demandaOV = Number(m.demandaOV) || 0;
       var demandaOT = Number(m.demandaOT) || 0;

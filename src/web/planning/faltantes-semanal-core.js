@@ -560,9 +560,9 @@
         cubierto: faltante <= 0,
       });
     }
-    filas.sort(function (a, b) {
-      return b.faltante - a.faltante || a.articulo.localeCompare(b.articulo, "es");
-    });
+    // NO reordenar: las filas se muestran en el orden de entrada (primero las
+    // que vienen de faltanteSemanalArticulosCompP2, que son COMP P2 ordenados
+    // alfabeticamente, y al final se agregaran los forzados manuales).
     return { ventana: ventana, filas: filas };
   }
 
