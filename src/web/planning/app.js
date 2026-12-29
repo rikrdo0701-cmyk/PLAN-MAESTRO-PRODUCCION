@@ -6507,6 +6507,8 @@ function renderDailyBreaks() {
       state.dailyBreaks[key] = current;
       console.log("[dailyBreaks] state.dailyBreaks despues de asignar:", JSON.stringify(state.dailyBreaks));
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
+      // persistir en localStorage para que catalog-boot lo recoja al recargar
+      try { localStorage.setItem("pp_dailyBreaks", JSON.stringify(state.dailyBreaks)); } catch (_) {}
     });
   });
 }

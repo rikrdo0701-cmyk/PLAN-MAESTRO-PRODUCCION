@@ -273,6 +273,21 @@
           if (!base.calendarExceptions && Array.isArray(parseado.calendarExceptions)) base.calendarExceptions = parseado.calendarExceptions;
         }
       } catch {
+        local = null;
+      }
+    }
+    // Leer dailyBreaks desde localStorage directo (lo escribe el evento change de dailyBreaks)
+    try {
+      const d = root.localStorage.getItem("pp_dailyBreaks");
+      if (d) {
+        const parsed = JSON.parse(d);
+        if (parsed && typeof parsed === "object") base.dailyBreaks = parsed;
+      }
+    } catch {
+      // ignorar
+    }
+        }
+      } catch {
         // El cache local roto no puede matar la medicion: se sigue con lo que hay.
       }
     }
