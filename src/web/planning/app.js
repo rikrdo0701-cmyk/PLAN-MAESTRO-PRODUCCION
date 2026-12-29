@@ -11853,7 +11853,17 @@ function renderTableroSemanal() {
         : "Sin artículos COMP P2 con faltante o pendiente. Clasifica artículos en Catálogos › Clasificación de artículos.");
     rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
   }
-  table.innerHTML = "<div class=\"faltante-semanal-buscar-bar\"><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div>" + head + "<tbody>" + rowsHtml + "</tbody>";
+  table.innerHTML = head + "<tbody>" + rowsHtml + "</tbody>";
+  // Insertar barra de busqueda fuera de la tabla, entre el estado y la tabla
+  var buscarBar = document.getElementById("faltanteSemanalBuscarBar");
+  if (!buscarBar) {
+    buscarBar = document.createElement("div");
+    buscarBar.id = "faltanteSemanalBuscarBar";
+    buscarBar.className = "faltante-semanal-buscar-bar";
+    buscarBar.innerHTML = "<input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div>";
+    var wrap = table.parentNode;
+    if (wrap) wrap.parentNode.insertBefore(buscarBar, wrap);
+  }
   if (els.tableroSemanalEstado) {
     var partes = [];
     if (cache.cargando) partes.push("Leyendo...");
