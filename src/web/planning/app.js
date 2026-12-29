@@ -857,12 +857,6 @@ async function loadAppStateInBackground() {
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
   if (selectedOperationId) state.selectedOperationId = selectedOperationId;
   applyInitialWorkspaceView({ scrollToTop: false });
-  // Limpiar scopes sucios del arranque: catalog-boot ya asigno dailyBreaks y workSchedule
-  // desde Supabase/localStorage. Si no se limpian, el saveAppSheet del timer guarda los
-  // valores default (false) y pisa los datos recien cargados.
-  window.clearTimeout(appSheetSaveTimer);
-  appSheetSaveTimer = null;
-  appSheetDirtyScopes.clear();
   saveState("ui");
   render({ save: false });
   if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
@@ -6513,6 +6507,27 @@ function renderDailyBreaks() {
       state.dailyBreaks[key] = current;
       console.log("[dailyBreaks] state.dailyBreaks despues de asignar:", JSON.stringify(state.dailyBreaks));
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
+      // Escribir directo a Supabase app_state para que persista independientemente del timer
+      var delay = setTimeout(function () {
+        try {
+          var token;
+          if (typeof PPSupabaseAuth !== "undefined" && typeof PPSupabaseAuth.token === "function") {
+            PPSupabaseAuth.token().then(function (t) { token = t; }).catch(function () { token = null; });
+          }
+          if (token && typeof PPSupabaseReader !== "undefined") {
+            var cfg = PPSupabaseReader.config();
+            var url = String(cfg.url || "").replace(/\/+$/, "");
+            var key = String(cfg.anonKey || "");
+            if (url && key) {
+              fetch(url + "/rest/v1/app_state?id=eq.1", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token, "Prefer": "return=minimal" },
+                body: JSON.stringify({ daily_breaks: state.dailyBreaks }),
+              }).catch(function () {});
+            }
+          }
+        } catch (_) {}
+      }, 100);
       // persistir en localStorage para que catalog-boot lo recoja al recargar
       try { localStorage.setItem("pp_dailyBreaks", JSON.stringify(state.dailyBreaks)); } catch (_) {}
     });
