@@ -6525,6 +6525,8 @@ function renderDailyBreaks() {
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
       // persistir en localStorage para que catalog-boot lo recoja al recargar
       try { localStorage.setItem("pp_dailyBreaks", JSON.stringify(state.dailyBreaks)); } catch (_) {}
+      // PATCH directo a app_state para garantizar que Supabase tenga el valor real
+      escribirDirectoAppState({ daily_breaks: state.dailyBreaks });
     });
   });
 }
@@ -19720,6 +19722,26 @@ function deepClone(value) {
   // sync de NetSuite. undefined no se clona: no hay nada que clonar.
   if (value === undefined) return undefined;
   return JSON.parse(JSON.stringify(value));
+}
+
+function escribirDirectoAppState(campos) {
+  try {
+    var tokenPromise = typeof PPSupabaseAuth !== "undefined" && typeof PPSupabaseAuth.token === "function"
+      ? PPSupabaseAuth.token() : Promise.resolve(null);
+    tokenPromise.then(function (token) {
+      if (!token) return;
+      var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+      if (!reader || typeof reader.config !== "function") return;
+      var cfg = reader.config();
+      var url = cfg.url ? String(cfg.url).replace(/\/+$/, "") : "";
+      if (!url) return;
+      fetch(url + "/rest/v1/app_state?id=eq.1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token, "Prefer": "return=minimal" },
+        body: JSON.stringify(campos),
+      }).catch(function () {});
+    }).catch(function () {});
+  } catch (_) {}
 }
 
 function uniq(items) {

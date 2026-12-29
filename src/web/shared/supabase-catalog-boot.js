@@ -300,6 +300,13 @@
       dailyBreaks: supabaseDailyBreaks || inyectado.dailyBreaks || base.dailyBreaks || DESCANSOS_DIARIOS_POR_DEFECTO,
       calendarExceptions: inyectado.calendarExceptions || base.calendarExceptions || [],
     };
+    // Asignar a state directamente para que el guardado del arranque vea los valores reales
+    if (root.state && resultado.dailyBreaks && Object.keys(resultado.dailyBreaks).length) {
+      root.state.dailyBreaks = resultado.dailyBreaks;
+    }
+    if (root.state && resultado.workSchedule && Object.keys(resultado.workSchedule).length) {
+      root.state.workSchedule = resultado.workSchedule;
+    }
     console.log("[catalog-boot] appState dailyBreaks de Supabase:", JSON.stringify(supabaseDailyBreaks), "localStorage:", JSON.stringify(base.dailyBreaks), "resultado:", JSON.stringify(resultado.dailyBreaks));
     return resultado;
   }
