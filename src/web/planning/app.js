@@ -11822,15 +11822,13 @@ function renderTableroSemanal() {
   if (els.tableroSemanalMeta) {
     els.tableroSemanalMeta.style.display = "none";
   }
-  var head = "<thead><tr><th class=\"faltante-semanal-th-buscar\"><span>Componente</span>"
-    + "<div class=\"faltante-semanal-buscar-wrapper\"><span class=\"faltante-semanal-buscar-icono\">🔍</span><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente...\" autocomplete=\"off\">"
-    + "<div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div>"
-    + "</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
+  var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
     + ventana.semanas.map(function (semana, indice) {
       return "<th><span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
     }).join("")
     + "<th>Faltante</th></tr></thead>";
   var rowsHtml = "";
+  rowsHtml += "<tr class=\"faltante-semanal-fila-buscar\"><td colspan=\"7\"><div class=\"faltante-semanal-buscar-wrapper\"><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div></td></tr>";
   tablero.filas.forEach(function (fila) {
     var celdasSemana = fila.semanas.map(function (celda) {
       return "<td><input class=\"faltante-semanal-celda\" type=\"number\" min=\"0\" step=\"any\" inputmode=\"decimal\" value=\""
