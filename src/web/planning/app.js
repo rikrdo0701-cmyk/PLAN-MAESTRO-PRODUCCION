@@ -1628,20 +1628,6 @@ function bindEvents() {
   document.getElementById("copiarTableroSemanalBtn")?.addEventListener("click", () => {
     faltanteSemanalCopiarTablero();
   });
-  // BUSCADOR DE COMPONENTE PARA AGREGAR AL TABLERO SEMANAL
-  var inputBuscar = document.getElementById("faltanteAgregarArticuloInput");
-  var listaDesplegable = document.getElementById("faltanteAgregarLista");
-  if (inputBuscar) {
-    inputBuscar.addEventListener("input", function () {
-      faltanteSemanalBuscarArticulo(inputBuscar, listaDesplegable);
-    });
-    inputBuscar.addEventListener("blur", function () {
-      setTimeout(function () { if (listaDesplegable) listaDesplegable.style.display = "none"; }, 200);
-    });
-    inputBuscar.addEventListener("focus", function () {
-      if (inputBuscar.value.trim().length >= 1 && listaDesplegable) listaDesplegable.style.display = "";
-    });
-  }
   // CLASIFICACION DE ARTICULOS Y TABLERO SEMANAL COMP P2. Delegacion en los
   // contenedores que persisten aunque su tabla se repinte.
   els.faltantesReport?.addEventListener("change", (event) => {
@@ -11854,7 +11840,7 @@ function renderTableroSemanal() {
     rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
   }
   table.innerHTML = head + "<tbody>" + rowsHtml + "</tbody>";
-  // Insertar barra de busqueda fuera de la tabla, entre el estado y la tabla
+  // Insertar barra de busqueda fuera de la tabla si no existe
   var buscarBar = document.getElementById("faltanteSemanalBuscarBar");
   if (!buscarBar) {
     buscarBar = document.createElement("div");
@@ -11863,6 +11849,21 @@ function renderTableroSemanal() {
     buscarBar.innerHTML = "<input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div>";
     var wrap = table.parentNode;
     if (wrap) wrap.parentNode.insertBefore(buscarBar, wrap);
+    // Bindear eventos del buscador
+    var inp = document.getElementById("faltanteAgregarArticuloInput");
+    var lst = document.getElementById("faltanteAgregarLista");
+    if (inp) {
+      inp.addEventListener("input", function () { faltanteSemanalBuscarArticulo(inp, lst); });
+      inp.addEventListener("blur", function () { setTimeout(function () { if (lst) lst.style.display = "none"; }, 250); });
+      inp.addEventListener("focus", function () { if (inp.value.trim().length >= 1 && lst) lst.style.display = ""; });
+      inp.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && lst) lst.style.display = "none";
+        if (e.key === "Enter" && lst && lst.style.display !== "none") {
+          var primero = lst.querySelector(".faltante-semanal-item-lista[data-articulo]");
+          if (primero) { primero.click(); e.preventDefault(); }
+        }
+      });
+    }
   }
   if (els.tableroSemanalEstado) {
     var partes = [];
