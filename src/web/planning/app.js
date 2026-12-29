@@ -3,6 +3,23 @@
 var scheduleLocalStorageFlush;
 
 const STORAGE_KEY = "plan-produccion-app-v1";
+
+// Restaurar dailyBreaks desde localStorage al cargar la pagina, despues de que
+// catalog-boot y applyImported hayan terminado. Usar DOMContentLoaded garantiza
+// que state ya existe y el DOM esta listo.
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", function restaurarDailyBreaks() {
+    try {
+      var raw = localStorage.getItem("pp_dailyBreaks");
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && typeof state !== "undefined" && state) {
+          if (parsed.MEAL || parsed.PRODUCTION) state.dailyBreaks = parsed;
+        }
+      }
+    } catch (_) {}
+  }, { once: true });
+}
 const APP_SHEET_API = "/api/plan-sheet";
 const NETSUITE_EXERCISE_API = "/api/netsuite-exercise";
 const NETSUITE_PLANNING_TIMEOUT_MS = 15000;
