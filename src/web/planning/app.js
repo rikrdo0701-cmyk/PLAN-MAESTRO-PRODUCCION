@@ -8,13 +8,21 @@ const STORAGE_KEY = "plan-produccion-app-v1";
 // catalog-boot y applyImported hayan terminado. Usar DOMContentLoaded garantiza
 // que state ya existe y el DOM esta listo.
 if (typeof document !== "undefined") {
-  document.addEventListener("DOMContentLoaded", function restaurarDailyBreaks() {
+  document.addEventListener("DOMContentLoaded", function restaurarHorarioYLaboral() {
     try {
-      var raw = localStorage.getItem("pp_dailyBreaks");
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && typeof state !== "undefined" && state) {
-          if (parsed.MEAL || parsed.PRODUCTION) state.dailyBreaks = parsed;
+      if (typeof state === "undefined" || !state) return;
+      var db = localStorage.getItem("pp_dailyBreaks");
+      if (db) {
+        var parsedDB = JSON.parse(db);
+        if (parsedDB && typeof parsedDB === "object" && (parsedDB.MEAL || parsedDB.PRODUCTION)) {
+          state.dailyBreaks = parsedDB;
+        }
+      }
+      var ws = localStorage.getItem("pp_workSchedule");
+      if (ws) {
+        var parsedWS = JSON.parse(ws);
+        if (parsedWS && typeof parsedWS === "object" && Object.keys(parsedWS).length) {
+          state.workSchedule = parsedWS;
         }
       }
     } catch (_) {}
@@ -6511,6 +6519,7 @@ function renderWorkSchedule() {
       if (input.classList.contains("work-day-start")) current.start = input.value;
       if (input.classList.contains("work-day-end")) current.end = input.value;
       state.workSchedule[key] = current;
+      localStorage.setItem("pp_workSchedule", JSON.stringify(state.workSchedule));
       saveAndRender("Horario laboral actualizado", "catalogs");
     });
   });
