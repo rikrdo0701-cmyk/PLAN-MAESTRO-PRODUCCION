@@ -1766,7 +1766,22 @@ function applyInitialWorkspaceView({ scrollToTop = false } = {}) {
 
 async function cargarHorarioDesdeSupabase() {
   try {
-    // BridgeReplacement.getAppState a veces incluye dailyBreaks/workSchedule
+    // Leer app_state desde readCatalogs (incluye dailyBreaks y workSchedule via mapAppState)
+    var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+    if (reader && typeof reader.readCatalogs === "function") {
+      var catalogs = await reader.readCatalogs();
+      if (catalogs && catalogs.appState) {
+        if (catalogs.appState.dailyBreaks && typeof catalogs.appState.dailyBreaks === "object") {
+          state.dailyBreaks = catalogs.appState.dailyBreaks;
+          console.log("[cargarHorario] dailyBreaks desde readCatalogs:", JSON.stringify(state.dailyBreaks));
+        }
+        if (catalogs.appState.workSchedule && typeof catalogs.appState.workSchedule === "object") {
+          state.workSchedule = catalogs.appState.workSchedule;
+        }
+        return;
+      }
+    }
+    // Fallback: BridgeReplacement.getAppState
     if (typeof PPSupabaseBridgeReplacement !== "undefined" && typeof PPSupabaseBridgeReplacement.getAppState === "function") {
       var completo = await PPSupabaseBridgeReplacement.getAppState();
       if (completo && completo.dailyBreaks && typeof completo.dailyBreaks === "object") {
@@ -1774,18 +1789,7 @@ async function cargarHorarioDesdeSupabase() {
         console.log("[cargarHorario] dailyBreaks desde BridgeReplacement:", JSON.stringify(state.dailyBreaks));
       }
       if (completo && completo.workSchedule && typeof completo.workSchedule === "object") state.workSchedule = completo.workSchedule;
-      return;
     }
-    // Fallback: leer app_state desde readCatalogs
-    var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
-    if (!reader || typeof reader.readCatalogs !== "function") return;
-    var catalogs = await reader.readCatalogs();
-    if (!catalogs || !catalogs.appState) return;
-    if (catalogs.appState.dailyBreaks && typeof catalogs.appState.dailyBreaks === "object") {
-      state.dailyBreaks = catalogs.appState.dailyBreaks;
-      console.log("[cargarHorario] dailyBreaks desde readCatalogs:", JSON.stringify(state.dailyBreaks));
-    }
-    if (catalogs.appState.workSchedule && typeof catalogs.appState.workSchedule === "object") state.workSchedule = catalogs.appState.workSchedule;
   } catch (e) {
     console.warn("[cargarHorario] no se pudo leer app_state:", e);
   }
