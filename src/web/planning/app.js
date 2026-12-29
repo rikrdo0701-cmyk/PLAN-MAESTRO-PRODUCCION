@@ -11828,7 +11828,6 @@ function renderTableroSemanal() {
     }).join("")
     + "<th>Faltante</th></tr></thead>";
   var rowsHtml = "";
-  rowsHtml += "<tr class=\"faltante-semanal-fila-buscar\"><td colspan=\"7\"><div class=\"faltante-semanal-buscar-wrapper\"><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div></td></tr>";
   tablero.filas.forEach(function (fila) {
     var celdasSemana = fila.semanas.map(function (celda) {
       return "<td><input class=\"faltante-semanal-celda\" type=\"number\" min=\"0\" step=\"any\" inputmode=\"decimal\" value=\""
@@ -11854,7 +11853,7 @@ function renderTableroSemanal() {
         : "Sin artículos COMP P2 con faltante o pendiente. Clasifica artículos en Catálogos › Clasificación de artículos.");
     rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
   }
-  table.innerHTML = head + "<tbody>" + rowsHtml + "</tbody>";
+  table.innerHTML = "<div class=\"faltante-semanal-buscar-bar\"><input id=\"faltanteAgregarArticuloInput\" type=\"text\" class=\"faltante-semanal-input-buscar\" placeholder=\"Agregar componente manual al tablero (escribe c\u00F3digo o descripci\u00F3n)...\" autocomplete=\"off\"><div id=\"faltanteAgregarLista\" class=\"faltante-semanal-lista-desplegable\" style=\"display:none\"></div></div>" + head + "<tbody>" + rowsHtml + "</tbody>";
   if (els.tableroSemanalEstado) {
     var partes = [];
     if (cache.cargando) partes.push("Leyendo...");
