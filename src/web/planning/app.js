@@ -6493,9 +6493,11 @@ function renderDailyBreaks() {
     input.addEventListener("change", () => {
       const key = input.dataset.break;
       const current = { ...(state.dailyBreaks[key] || DEFAULT_DAILY_BREAKS[key]) };
+      console.log("[dailyBreaks] change event — key:", key, "class:", input.className, "value:", input.value, "checked:", input.checked);
       if (input.classList.contains("daily-break-enabled")) current.enabled = input.checked;
       if (input.classList.contains("daily-break-start")) current.start = input.value;
       if (input.classList.contains("daily-break-end")) current.end = input.value;
+      console.log("[dailyBreaks] nuevo estado:", JSON.stringify(current));
       if (!current.start || !current.end || current.end <= current.start) {
         showToast("La hora final de la pausa debe ser posterior a la inicial");
         renderDailyBreaks();
@@ -6503,6 +6505,7 @@ function renderDailyBreaks() {
       }
       checkpointState();
       state.dailyBreaks[key] = current;
+      console.log("[dailyBreaks] state.dailyBreaks despues de asignar:", JSON.stringify(state.dailyBreaks));
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
     });
   });
@@ -19035,6 +19038,7 @@ function olvidarFalloDeGuardado() {
  * arrastren sin acordarse de el. Ver el cuerpo.
  */
 async function guardarPlanEnSupabase(opciones = {}) {
+  console.log("[guardarPlanEnSupabase] iniciando — dailyBreaks en estado:", JSON.stringify(state.dailyBreaks));
   // RULE-SUP-069: NADIE GUARDA ESTADO QUE NO LEYO. Esperar aqui, y no en cada uno de
   // los que llaman, es lo que hace que la compuerta cubra TODOS los caminos con un solo
   // punto: el temporizador de queueAppSheetSave, flushPlanSave (el drag), el boton
@@ -19389,6 +19393,7 @@ function ambitosDeCatalogo(scopes) {
 
 async function saveAppSheet(showMessage) {
   const perfMark = typeof planningPerfMark === "function" ? planningPerfMark("save-appsheet") : "";
+  console.log("[saveAppSheet] iniciando — scopes sucios:", [...appSheetDirtyScopes], "disponible:", appSheetDisponible(), "inFlight:", appSheetSaveInFlight, "pending:", appSheetSavePending);
   if (appSheetSaveInFlight) {
     appSheetSavePending = true;
     if (showMessage) showToast("Guardado en curso");
