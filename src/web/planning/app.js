@@ -1759,6 +1759,25 @@ function applyInitialWorkspaceView({ scrollToTop = false } = {}) {
   const item = items.find((candidate) => candidate.getAttribute("href") === hash) || items.find((candidate) => candidate.getAttribute("href") === "#plan-semanal");
   if (!item) return;
   showWorkspaceView(item.dataset.section, item.dataset.tab || "", { scrollToTop });
+  // Forzar re-asignacion de dailyBreaks desde localStorage tras catalog-boot,
+  // porque el timer de guardado del arranque ya se disparo con los valores default.
+  // Al cancelar y reprogramar el guardado, los valores correctos se persistiran.
+  setTimeout(function restaurarDailyBreaks() {
+    var d = state.dailyBreaks;
+    if (!d || !d.MEAL) {
+      try {
+        var raw = localStorage.getItem("pp_dailyBreaks");
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && parsed.MEAL) {
+            state.dailyBreaks = parsed;
+            var tabla = document.getElementById("tableroSemanalTable");
+            if (tabla && tabla.querySelector(".faltante-semanal-celda")) { }
+          }
+        }
+      } catch (_) {}
+    }
+  }, 200);
 }
 
 function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
