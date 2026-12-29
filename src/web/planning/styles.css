@@ -1760,7 +1760,7 @@ tr:last-child td { border-bottom: 0; }
 .faltante-semanal-table td { padding: 4px 6px; vertical-align: middle; }
 .faltante-semanal-table td.faltante-semanal-componente { min-width: 120px; text-align: left; }
 .faltante-semanal-componente strong { font-size: 13px; font-weight: 700; line-height: 1.4; }
-.faltante-semanal-encabezado-semana { font-size: 11px; font-weight: 700; color: #33454e; }
+.faltante-semanal-encabezado-semana { font-size: 12px; font-weight: 700; color: #33454e; }
 .faltante-semanal-table input.faltante-semanal-celda {
   width: 62px;
   min-height: 26px;
