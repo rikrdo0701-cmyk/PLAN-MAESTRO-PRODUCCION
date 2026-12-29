@@ -11752,7 +11752,7 @@ function renderTableroSemanal() {
   });
   var ventana = tablero.ventana;
   if (els.tableroSemanalMeta) {
-    els.tableroSemanalMeta.textContent = "COMP P2 · ventana " + ventana.etiquetas[0] + " a " + ventana.etiquetas[ventana.semanas.length - 1];
+    els.tableroSemanalMeta.style.display = "none";
   }
   var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
     + ventana.semanas.map(function (semana, indice) {
