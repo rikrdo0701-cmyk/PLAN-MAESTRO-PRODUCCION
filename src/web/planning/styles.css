@@ -1831,6 +1831,9 @@ tr:last-child td { border-bottom: 0; }
 .faltante-semanal-item-lista:focus-visible { background: #e2eaf1; }
 .faltante-semanal-item-lista.mas { color: var(--muted); font-style: italic; text-align: center; cursor: default; }
 .faltante-semanal-item-lista.mas:hover { background: transparent; }
+.faltante-semanal-forzado-badge { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 2px; background: #dbeafe; color: #1e40af; font-size: 8px; font-weight: 600; vertical-align: middle; line-height: 1.6; }
+.faltante-semanal-quitar { border: none; background: transparent; color: #9ca3af; cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 2px; }
+.faltante-semanal-quitar:hover { background: #fee2e2; color: #dc2626; }
 .specialized-report-table { min-width: 1120px; }
 .specialized-report-table th:last-child,
 .specialized-report-table td:last-child { min-width: 280px; white-space: normal; }

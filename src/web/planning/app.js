@@ -11791,16 +11791,16 @@ function renderTableroSemanal() {
   if (!table) return;
   var core = faltanteSemanalModulo();
   var cache = faltanteSemanalCache;
-  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Sem. actual</th><th>Sem. +1</th><th>Sem. +2</th><th>Sem. +3</th><th>Faltante</th></tr></thead>";
+  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Sem. actual</th><th>Sem. +1</th><th>Sem. +2</th><th>Sem. +3</th><th>Faltante</th><th style=\"width:30px\"></th></tr></thead>";
   if (!core) {
-    table.innerHTML = headBase + `<tbody><tr><td colspan="7" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
+    table.innerHTML = headBase + `<tbody><tr><td colspan="8" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
     return;
   }
   var data;
   try {
     data = faltantesRows();
   } catch (error) {
-    table.innerHTML = headBase + `<tbody><tr><td colspan="7" class="report-empty-state">No se pudo calcular la demanda: ${escapeHtml(String((error && error.message) || error))}</td></tr></tbody>`;
+    table.innerHTML = headBase + `<tbody><tr><td colspan="8" class="report-empty-state">No se pudo calcular la demanda: ${escapeHtml(String((error && error.message) || error))}</td></tr></tbody>`;
     return;
   }
   var articulos = faltanteSemanalArticulosCompP2(data, faltanteSemanalMapaDescripciones());
@@ -11819,7 +11819,7 @@ function renderTableroSemanal() {
     + ventana.semanas.map(function (semana, indice) {
       return "<th><span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
     }).join("")
-    + "<th>Faltante</th></tr></thead>";
+    + "<th>Faltante</th><th style=\"width:30px\"></th></tr></thead>";
   var rowsHtml = "";
   tablero.filas.forEach(function (fila) {
     var celdasSemana = fila.semanas.map(function (celda) {
@@ -11835,8 +11835,16 @@ function renderTableroSemanal() {
     var celdaFaltante = fila.faltante > 0
       ? "<strong class=\"faltante-semanal-faltante\">" + escapeHtml(formatMaterialQuantity(fila.faltante)) + "</strong>"
       : "<strong class=\"faltante-semanal-cubierto\">CUBIERTO</strong>";
-    rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + "</strong></td>"
-      + "<td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td></tr>";
+    var esForzado = cache.articulosForzados && cache.articulosForzados[fila.articulo] === true;
+    var botonQuitar = esForzado ? "<button type=\"button\" class=\"faltante-semanal-quitar\" data-quitar-forzado=\"" + escapeHtml(fila.articulo) + "\" title=\"Quitar del tablero\">✕</button>" : "<span style=\"display:inline-block;width:24px\"></span>";
+    // Auto-eliminar si es forzado y todas las capturas son 0 y no hay atrasado
+    if (esForzado && fila.atrasado <= 0) {
+      var todasCero = true;
+      for (var si = 0; si < fila.semanas.length; si++) { if (fila.semanas[si].cantidad > 0) { todasCero = false; break; } }
+      if (todasCero) { esForzado = false; botonQuitar = "<span style=\"display:inline-block;width:24px\"></span>"; }
+    }
+    rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + (esForzado ? "<span class=\"faltante-semanal-forzado-badge\">manual</span>" : "") + "</strong></td>"
+      + "<td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td><td>" + botonQuitar + "</td></tr>";
   });
   if (!rowsHtml) {
     var mensaje = cache.cargando
@@ -11871,6 +11879,17 @@ function renderTableroSemanal() {
         }
       });
     }
+    // Delegacion para quitar forzados
+    table.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("[data-quitar-forzado]") : null;
+      if (!btn) return;
+      var art = btn.dataset.quitarForzado;
+      if (!art) return;
+      if (cache.articulosForzados) delete cache.articulosForzados[art];
+      // Si ademas estaba en estados, marcar para no incluirlo mas
+      renderTableroSemanal();
+      showToast(art + " quitado del tablero.", 2500);
+    });
   }
   if (els.tableroSemanalEstado) {
     var partes = [];
