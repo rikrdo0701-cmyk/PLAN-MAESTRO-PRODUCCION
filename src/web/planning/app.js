@@ -852,9 +852,6 @@ async function loadAppStateInBackground() {
   const selectedOperationId = state.selectedOperationId;
   const loaded = await loadAppSheetIfAvailable(false);
   if (loaded) await new Promise((resolve) => requestAnimationFrame(resolve));
-  // Cargar workSchedule y dailyBreaks desde Supabase ANTES de que saveAppSheet del arranque
-  // los pise con defaults. applyImported no los recibe (getAppState no incluye app_state.daily_breaks).
-  await cargarHorarioDesdeSupabase();
   purgeClosedWorkOrderRetention();
   syncReportFiltersToPlanWeekOrToday();
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
@@ -1762,37 +1759,6 @@ function applyInitialWorkspaceView({ scrollToTop = false } = {}) {
   const item = items.find((candidate) => candidate.getAttribute("href") === hash) || items.find((candidate) => candidate.getAttribute("href") === "#plan-semanal");
   if (!item) return;
   showWorkspaceView(item.dataset.section, item.dataset.tab || "", { scrollToTop });
-}
-
-async function cargarHorarioDesdeSupabase() {
-  try {
-    // Leer app_state desde readCatalogs (incluye dailyBreaks y workSchedule via mapAppState)
-    var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
-    if (reader && typeof reader.readCatalogs === "function") {
-      var catalogs = await reader.readCatalogs();
-      if (catalogs && catalogs.appState) {
-        if (catalogs.appState.dailyBreaks && typeof catalogs.appState.dailyBreaks === "object") {
-          state.dailyBreaks = catalogs.appState.dailyBreaks;
-          console.log("[cargarHorario] dailyBreaks desde readCatalogs:", JSON.stringify(state.dailyBreaks));
-        }
-        if (catalogs.appState.workSchedule && typeof catalogs.appState.workSchedule === "object") {
-          state.workSchedule = catalogs.appState.workSchedule;
-        }
-        return;
-      }
-    }
-    // Fallback: BridgeReplacement.getAppState
-    if (typeof PPSupabaseBridgeReplacement !== "undefined" && typeof PPSupabaseBridgeReplacement.getAppState === "function") {
-      var completo = await PPSupabaseBridgeReplacement.getAppState();
-      if (completo && completo.dailyBreaks && typeof completo.dailyBreaks === "object") {
-        state.dailyBreaks = completo.dailyBreaks;
-        console.log("[cargarHorario] dailyBreaks desde BridgeReplacement:", JSON.stringify(state.dailyBreaks));
-      }
-      if (completo && completo.workSchedule && typeof completo.workSchedule === "object") state.workSchedule = completo.workSchedule;
-    }
-  } catch (e) {
-    console.warn("[cargarHorario] no se pudo leer app_state:", e);
-  }
 }
 
 function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {

@@ -287,12 +287,16 @@
       // ignorar
     }
     const inyectado = (informe && typeof informe === "object" && informe.calendario) || {};
+    // Leer dailyBreaks y workSchedule desde appState de Supabase (lo guarda filaAppState())
+    var supabaseAppState = informe && typeof informe === "object" && informe.appState;
+    var supabaseDailyBreaks = supabaseAppState && supabaseAppState.dailyBreaks;
+    var supabaseWorkSchedule = supabaseAppState && supabaseAppState.workSchedule;
     const resultado = {
-      workSchedule: inyectado.workSchedule || base.workSchedule || HORARIO_LABORAL_POR_DEFECTO,
-      dailyBreaks: inyectado.dailyBreaks || base.dailyBreaks || DESCANSOS_DIARIOS_POR_DEFECTO,
+      workSchedule: supabaseWorkSchedule || inyectado.workSchedule || base.workSchedule || HORARIO_LABORAL_POR_DEFECTO,
+      dailyBreaks: supabaseDailyBreaks || inyectado.dailyBreaks || base.dailyBreaks || DESCANSOS_DIARIOS_POR_DEFECTO,
       calendarExceptions: inyectado.calendarExceptions || base.calendarExceptions || [],
     };
-    console.log("[catalog-boot] calendario inyectado:", JSON.stringify(inyectado), "base localStorage:", JSON.stringify(base.workSchedule), "resultado dailyBreaks:", JSON.stringify(resultado.dailyBreaks));
+    console.log("[catalog-boot] appState dailyBreaks de Supabase:", JSON.stringify(supabaseDailyBreaks), "localStorage:", JSON.stringify(base.dailyBreaks), "resultado:", JSON.stringify(resultado.dailyBreaks));
     return resultado;
   }
 
