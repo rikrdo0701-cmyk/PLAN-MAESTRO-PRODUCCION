@@ -6525,8 +6525,12 @@ function renderDailyBreaks() {
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
       // persistir en localStorage para que catalog-boot lo recoja al recargar
       try { localStorage.setItem("pp_dailyBreaks", JSON.stringify(state.dailyBreaks)); } catch (_) {}
-      // PATCH directo a app_state para garantizar que Supabase tenga el valor real
-      escribirDirectoAppState({ daily_breaks: state.dailyBreaks });
+      // Forzar guardado inmediato para que Supabase tenga el valor real antes de que
+      // el timer de 900ms del arranque (u otro) pueda pisarlo con defaults.
+      window.clearTimeout(appSheetSaveTimer);
+      appSheetSaveTimer = null;
+      appSheetDirtyScopes.add("catalogs");
+      void saveAppSheet(false);
     });
   });
 }
