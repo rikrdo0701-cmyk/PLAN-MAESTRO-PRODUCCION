@@ -11850,18 +11850,43 @@ function faltanteSemanalCopiarTablero() {
     vals.push(fila.cubierto ? "CUBIERTO" : formatMaterialQuantity(fila.faltante));
     filas.push(vals.join(tab));
   });
-  var texto = filas.join("\r\n");
-  // Copiar al portapapeles — texto tabulado para que el correo lo pegue como tabla
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(texto).then(function () {
-      showToast("Tablero copiado al portapapeles (" + tablero.filas.length + " filas). Pégalo en el correo con Ctrl+V.", 3500);
-    }).catch(function () {
-      fallbackCopiar(texto, tablero.filas.length);
+  var textoPlano = filas.join("\r\n");
+  // Construir HTML de tabla para que Outlook/Gmail lo peguen como tabla real
+  var tr = function (celdas, tag) {
+    tag = tag || "td";
+    return "<tr>" + celdas.map(function (v) { return "<" + tag + ">" + escapeHtml(String(v)) + "</" + tag + ">"; }).join("") + "</tr>";
+  };
+  var htmlFilas = [];
+  htmlFilas.push("<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:11px\">");
+  htmlFilas.push("<thead>" + tr(headers, "th") + "</thead>");
+  htmlFilas.push("<tbody>");
+  tablero.filas.forEach(function (fila) {
+    var vals = [fila.articulo, formatMaterialQuantity(fila.atrasado)];
+    fila.semanas.forEach(function (celda) {
+      vals.push(celda.cantidad > 0 ? formatMaterialQuantity(celda.cantidad) : "0");
     });
-  } else {
-    fallbackCopiar(texto, tablero.filas.length);
-  }
-  function fallbackCopiar(txt, n) {
+    vals.push(fila.cubierto ? "CUBIERTO" : formatMaterialQuantity(fila.faltante));
+    htmlFilas.push(tr(vals, "td"));
+  });
+  htmlFilas.push("</tbody></table>");
+  var htmlTabla = htmlFilas.join("");
+  // Copiar al portapapeles con formato HTML para que el correo pegue como tabla
+  var copiarHtml = function (html, texto, n) {
+    if (navigator.clipboard && navigator.clipboard.write) {
+      var blobHtml = new Blob([html], { type: "text/html" });
+      var blobText = new Blob([texto], { type: "text/plain" });
+      navigator.clipboard.write([
+        new ClipboardItem({ "text/html": blobHtml, "text/plain": blobText })
+      ]).then(function () {
+        showToast("Tablero copiado (" + n + " filas). Pégalo en Outlook con Ctrl+V.", 3500);
+      }).catch(function () {
+        copiarTextoSolo(texto, n);
+      });
+    } else {
+      copiarTextoSolo(texto, n);
+    }
+  };
+  function copiarTextoSolo(txt, n) {
     var ta = document.createElement("textarea");
     ta.value = txt;
     ta.style.position = "fixed";
@@ -11870,12 +11895,13 @@ function faltanteSemanalCopiarTablero() {
     ta.select();
     try {
       document.execCommand("copy");
-      showToast("Tablero copiado al portapapeles (" + n + " filas). Pégalo en el correo con Ctrl+V.", 3500);
+      showToast("Tablero copiado (" + n + " filas, texto plano). Pégalo en Outlook con Ctrl+V.", 3500);
     } catch (_) {
       showToast("No se pudo copiar. Selecciona y copia manualmente.", 4000);
     }
     document.body.removeChild(ta);
   }
+  copiarHtml(htmlTabla, textoPlano, tablero.filas.length);
 }
 
 /** Articulos del catalogo (items + configurados + clasificados + piezas de OT). */
