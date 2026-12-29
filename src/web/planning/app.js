@@ -856,9 +856,9 @@ async function loadAppStateInBackground() {
   syncReportFiltersToPlanWeekOrToday();
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
   if (selectedOperationId) state.selectedOperationId = selectedOperationId;
-  applyInitialWorkspaceView({ scrollToTop: false });
   saveState("ui");
   render({ save: false });
+  applyInitialWorkspaceView({ scrollToTop: false });
   if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
   const bootSync = syncNetSuiteInBackground({ showMessage: state.workOrders.length === 0, background: true });
   // Los dos .catch NO son cosmeticos. Este Promise.all es UNO de los dos disparadores de
@@ -6493,11 +6493,9 @@ function renderDailyBreaks() {
     input.addEventListener("change", () => {
       const key = input.dataset.break;
       const current = { ...(state.dailyBreaks[key] || DEFAULT_DAILY_BREAKS[key]) };
-      console.log("[dailyBreaks] change event — key:", key, "class:", input.className, "value:", input.value, "checked:", input.checked);
       if (input.classList.contains("daily-break-enabled")) current.enabled = input.checked;
       if (input.classList.contains("daily-break-start")) current.start = input.value;
       if (input.classList.contains("daily-break-end")) current.end = input.value;
-      console.log("[dailyBreaks] nuevo estado:", JSON.stringify(current));
       if (!current.start || !current.end || current.end <= current.start) {
         showToast("La hora final de la pausa debe ser posterior a la inicial");
         renderDailyBreaks();
@@ -6505,29 +6503,7 @@ function renderDailyBreaks() {
       }
       checkpointState();
       state.dailyBreaks[key] = current;
-      console.log("[dailyBreaks] state.dailyBreaks despues de asignar:", JSON.stringify(state.dailyBreaks));
       saveAndRender(`${key === "MEAL" ? "Horario de comida" : "Pausa de produccion"} actualizado`, "catalogs");
-      // Escribir directo a Supabase app_state para que persista independientemente del timer
-      var delay = setTimeout(function () {
-        try {
-          var token;
-          if (typeof PPSupabaseAuth !== "undefined" && typeof PPSupabaseAuth.token === "function") {
-            PPSupabaseAuth.token().then(function (t) { token = t; }).catch(function () { token = null; });
-          }
-          if (token && typeof PPSupabaseReader !== "undefined") {
-            var cfg = PPSupabaseReader.config();
-            var url = String(cfg.url || "").replace(/\/+$/, "");
-            var key = String(cfg.anonKey || "");
-            if (url && key) {
-              fetch(url + "/rest/v1/app_state?id=eq.1", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token, "Prefer": "return=minimal" },
-                body: JSON.stringify({ daily_breaks: state.dailyBreaks }),
-              }).catch(function () {});
-            }
-          }
-        } catch (_) {}
-      }, 100);
       // persistir en localStorage para que catalog-boot lo recoja al recargar
       try { localStorage.setItem("pp_dailyBreaks", JSON.stringify(state.dailyBreaks)); } catch (_) {}
     });
@@ -19061,7 +19037,6 @@ function olvidarFalloDeGuardado() {
  * arrastren sin acordarse de el. Ver el cuerpo.
  */
 async function guardarPlanEnSupabase(opciones = {}) {
-  console.log("[guardarPlanEnSupabase] iniciando — dailyBreaks en estado:", JSON.stringify(state.dailyBreaks));
   // RULE-SUP-069: NADIE GUARDA ESTADO QUE NO LEYO. Esperar aqui, y no en cada uno de
   // los que llaman, es lo que hace que la compuerta cubra TODOS los caminos con un solo
   // punto: el temporizador de queueAppSheetSave, flushPlanSave (el drag), el boton
@@ -19416,7 +19391,6 @@ function ambitosDeCatalogo(scopes) {
 
 async function saveAppSheet(showMessage) {
   const perfMark = typeof planningPerfMark === "function" ? planningPerfMark("save-appsheet") : "";
-  console.log("[saveAppSheet] iniciando — scopes sucios:", [...appSheetDirtyScopes], "disponible:", appSheetDisponible(), "inFlight:", appSheetSaveInFlight, "pending:", appSheetSavePending);
   if (appSheetSaveInFlight) {
     appSheetSavePending = true;
     if (showMessage) showToast("Guardado en curso");
