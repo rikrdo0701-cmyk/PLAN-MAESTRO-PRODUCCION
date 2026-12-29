@@ -1764,6 +1764,33 @@ function applyInitialWorkspaceView({ scrollToTop = false } = {}) {
   showWorkspaceView(item.dataset.section, item.dataset.tab || "", { scrollToTop });
 }
 
+async function cargarHorarioDesdeSupabase() {
+  try {
+    // BridgeReplacement.getAppState a veces incluye dailyBreaks/workSchedule
+    if (typeof PPSupabaseBridgeReplacement !== "undefined" && typeof PPSupabaseBridgeReplacement.getAppState === "function") {
+      var completo = await PPSupabaseBridgeReplacement.getAppState();
+      if (completo && completo.dailyBreaks && typeof completo.dailyBreaks === "object") {
+        state.dailyBreaks = completo.dailyBreaks;
+        console.log("[cargarHorario] dailyBreaks desde BridgeReplacement:", JSON.stringify(state.dailyBreaks));
+      }
+      if (completo && completo.workSchedule && typeof completo.workSchedule === "object") state.workSchedule = completo.workSchedule;
+      return;
+    }
+    // Fallback: leer app_state desde readCatalogs
+    var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+    if (!reader || typeof reader.readCatalogs !== "function") return;
+    var catalogs = await reader.readCatalogs();
+    if (!catalogs || !catalogs.appState) return;
+    if (catalogs.appState.dailyBreaks && typeof catalogs.appState.dailyBreaks === "object") {
+      state.dailyBreaks = catalogs.appState.dailyBreaks;
+      console.log("[cargarHorario] dailyBreaks desde readCatalogs:", JSON.stringify(state.dailyBreaks));
+    }
+    if (catalogs.appState.workSchedule && typeof catalogs.appState.workSchedule === "object") state.workSchedule = catalogs.appState.workSchedule;
+  } catch (e) {
+    console.warn("[cargarHorario] no se pudo leer app_state:", e);
+  }
+}
+
 function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
   const workspace = document.querySelector(".workspace");
   if (!workspace) return;

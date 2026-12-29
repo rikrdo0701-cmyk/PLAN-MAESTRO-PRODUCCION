@@ -201,6 +201,9 @@ function patchPlanningApp(app) {
   const selectedOperationId = state.selectedOperationId;
   const loaded = await loadAppSheetIfAvailable(false);
   if (loaded) await new Promise((resolve) => requestAnimationFrame(resolve));
+  // Cargar workSchedule y dailyBreaks desde Supabase ANTES de que saveAppSheet del arranque
+  // los pise con defaults. applyImported no los recibe (getAppState no incluye app_state.daily_breaks).
+  await cargarHorarioDesdeSupabase();
   purgeClosedWorkOrderRetention();
   syncReportFiltersToPlanWeekOrToday();
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
@@ -234,6 +237,9 @@ function patchPlanningApp(app) {
   const selectedOperationId = state.selectedOperationId;
   const loaded = await loadAppSheetIfAvailable(false);
   if (loaded) await new Promise((resolve) => requestAnimationFrame(resolve));
+  // Cargar workSchedule y dailyBreaks desde Supabase ANTES de que saveAppSheet del arranque
+  // los pise con defaults. applyImported no los recibe (getAppState no incluye app_state.daily_breaks).
+  await cargarHorarioDesdeSupabase();
   await snapshotsRequest;
   const restoredDraft = loaded ? await restoreDraftPlanFromSharedState() : false;
   purgeClosedWorkOrderRetention();
