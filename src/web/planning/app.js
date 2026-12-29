@@ -11298,10 +11298,17 @@ function faltanteSemanalArticulosCompP2(data, descripciones) {
   var core = faltanteSemanalModulo();
   var metricas = (data && data.metricas) || {};
   var desc = descripciones || {};
+  var cache = faltanteSemanalCache;
   var codigos = {};
-  Object.keys(faltanteSemanalCache.clasificaciones || {}).forEach(function (codigo) {
+  Object.keys(cache.clasificaciones || {}).forEach(function (codigo) {
     if (faltanteSemanalEsCompP2(codigo)) codigos[codigo] = true;
   });
+  // Incluir articulos forzados manualmente (sin importar su clasificacion)
+  if (cache.articulosForzados) {
+    Object.keys(cache.articulosForzados).forEach(function (art) {
+      if (cache.articulosForzados[art]) codigos[art] = true;
+    });
+  }
   return Object.keys(codigos)
     .sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); })
     .map(function (codigo) {
