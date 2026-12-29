@@ -857,6 +857,12 @@ async function loadAppStateInBackground() {
   if (selectedDetailOt) state.selectedDetailOt = selectedDetailOt;
   if (selectedOperationId) state.selectedOperationId = selectedOperationId;
   applyInitialWorkspaceView({ scrollToTop: false });
+  // Limpiar scopes sucios del arranque: catalog-boot ya asigno dailyBreaks y workSchedule
+  // desde Supabase/localStorage. Si no se limpian, el saveAppSheet del timer guarda los
+  // valores default (false) y pisa los datos recien cargados.
+  window.clearTimeout(appSheetSaveTimer);
+  appSheetSaveTimer = null;
+  appSheetDirtyScopes.clear();
   saveState("ui");
   render({ save: false });
   if (typeof cargarFaltanteSemanal === "function") void cargarFaltanteSemanal(false);
