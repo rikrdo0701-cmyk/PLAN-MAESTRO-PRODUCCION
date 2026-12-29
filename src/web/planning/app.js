@@ -1759,6 +1759,29 @@ function applyInitialWorkspaceView({ scrollToTop = false } = {}) {
   const item = items.find((candidate) => candidate.getAttribute("href") === hash) || items.find((candidate) => candidate.getAttribute("href") === "#plan-semanal");
   if (!item) return;
   showWorkspaceView(item.dataset.section, item.dataset.tab || "", { scrollToTop });
+  // Cargar workSchedule y dailyBreaks desde Supabase (app_state) porque
+  // applyImported no los recibe (getAppState no incluye app_state.daily_breaks).
+  // Se hace asincrono para no bloquear el arranque.
+  void cargarHorarioDesdeSupabase();
+}
+
+async function cargarHorarioDesdeSupabase() {
+  try {
+    var reader = typeof PPSupabaseReader !== "undefined" ? PPSupabaseReader : null;
+    if (!reader || typeof reader.readAppState !== "function") return;
+    var appState = await reader.readAppState();
+    if (!appState) return;
+    if (appState.workSchedule && typeof appState.workSchedule === "object") {
+      state.workSchedule = appState.workSchedule;
+      console.log("[cargarHorario] workSchedule desde Supabase:", JSON.stringify(state.workSchedule));
+    }
+    if (appState.dailyBreaks && typeof appState.dailyBreaks === "object") {
+      state.dailyBreaks = appState.dailyBreaks;
+      console.log("[cargarHorario] dailyBreaks desde Supabase:", JSON.stringify(state.dailyBreaks));
+    }
+  } catch (e) {
+    console.warn("[cargarHorario] no se pudo leer app_state:", e);
+  }
 }
 
 function showWorkspaceView(section, tab = "", { scrollToTop = false } = {}) {
@@ -15798,14 +15821,8 @@ async function applyImported(imported, options = {}) {
   }
   if (Array.isArray(imported.lockedOts) && !importedIsStaleSchedule) state.lockedOts = imported.lockedOts;
   if (Array.isArray(imported.expandedOts) && !importedIsStaleSchedule) state.expandedOts = imported.expandedOts;
-  if (imported.workSchedule) {
-    console.log("[applyImported] workSchedule desde Supabase:", JSON.stringify(imported.workSchedule), "raw:", imported._rawWorkSchedule);
-    state.workSchedule = imported.workSchedule;
-  }
-  if (imported.dailyBreaks) {
-    console.log("[applyImported] dailyBreaks desde Supabase:", JSON.stringify(imported.dailyBreaks), "raw:", imported._rawDailyBreaks);
-    state.dailyBreaks = imported.dailyBreaks;
-  }
+  if (imported.workSchedule) state.workSchedule = imported.workSchedule;
+  if (imported.dailyBreaks) state.dailyBreaks = imported.dailyBreaks;
   if (imported.settings) state.settings = imported.settings;
   if (imported.operationRules) state.operationRules = imported.operationRules;
   if (Array.isArray(imported.machines)) state.machines = imported.machines;
