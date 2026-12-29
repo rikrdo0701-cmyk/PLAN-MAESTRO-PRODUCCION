@@ -11311,6 +11311,9 @@ function faltanteSemanalArticulosCompP2(data, descripciones) {
   var metricas = (data && data.metricas) || {};
   var desc = descripciones || {};
   var cache = faltanteSemanalCache;
+  // Recuperar OVs y OTs de faltantesRows (si estan disponibles en data)
+  var listaOVs = (data && data.demandaOV) || {};
+  var listaOTs = (data && data.otPorArt) || {};
   var codigos = {};
   Object.keys(cache.clasificaciones || {}).forEach(function (codigo) {
     if (faltanteSemanalEsCompP2(codigo)) codigos[codigo] = true;
@@ -11341,6 +11344,8 @@ function faltanteSemanalArticulosCompP2(data, descripciones) {
         base: base,
         demandaNeta: demandaNeta,
         existencia: existencia,
+        ovs: (listaOVs[codigo] || {}).ovs || [],
+        ots: (listaOTs[codigo] || {}).ots || [],
       };
     });
 }
@@ -11803,16 +11808,16 @@ function renderTableroSemanal() {
   if (!table) return;
   var core = faltanteSemanalModulo();
   var cache = faltanteSemanalCache;
-  var headBase = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Sem. actual</th><th>Sem. +1</th><th>Sem. +2</th><th>Sem. +3</th><th>Faltante</th><th style=\"width:30px\"></th></tr></thead>";
+  var headBase = "<thead><tr><th>Componente</th><th>OT / OV</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th><th>Sem. actual</th><th>Sem. +1</th><th>Sem. +2</th><th>Sem. +3</th><th>Faltante</th><th style=\"width:30px\"></th></tr></thead>";
   if (!core) {
-    table.innerHTML = headBase + `<tbody><tr><td colspan="8" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
+    table.innerHTML = headBase + `<tbody><tr><td colspan="9" class="report-empty-state">Este build no trae FaltantesSemanalCore.</td></tr></tbody>`;
     return;
   }
   var data;
   try {
     data = faltantesRows();
   } catch (error) {
-    table.innerHTML = headBase + `<tbody><tr><td colspan="8" class="report-empty-state">No se pudo calcular la demanda: ${escapeHtml(String((error && error.message) || error))}</td></tr></tbody>`;
+    table.innerHTML = headBase + `<tbody><tr><td colspan="9" class="report-empty-state">No se pudo calcular la demanda: ${escapeHtml(String((error && error.message) || error))}</td></tr></tbody>`;
     return;
   }
   var articulos = faltanteSemanalArticulosCompP2(data, faltanteSemanalMapaDescripciones());
@@ -11827,7 +11832,7 @@ function renderTableroSemanal() {
   if (els.tableroSemanalMeta) {
     els.tableroSemanalMeta.style.display = "none";
   }
-  var head = "<thead><tr><th>Componente</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
+  var head = "<thead><tr><th>Componente</th><th>OT / OV</th><th class=\"faltante-semanal-th-atrasado\">Atrasado</th>"
     + ventana.semanas.map(function (semana, indice) {
       return "<th><span class=\"faltante-semanal-encabezado-semana\">" + escapeHtml(ventana.etiquetas[indice]) + "</span></th>";
     }).join("")
@@ -11855,8 +11860,22 @@ function renderTableroSemanal() {
       for (var si = 0; si < fila.semanas.length; si++) { if (fila.semanas[si].cantidad > 0) { todasCero = false; break; } }
       if (todasCero) { esForzado = false; botonQuitar = "<span style=\"display:inline-block;width:24px\"></span>"; }
     }
+    var celdaOrigen = "";
+    if (fila.ovs && fila.ovs.length) {
+      celdaOrigen += fila.ovs.map(function (o) {
+        var cant = Number(o.cantidad) || 0;
+        return "<span class=\"faltante-semanal-origen\" title=\"OV " + escapeHtml(o.folio || "") + ": " + escapeHtml(formatMaterialQuantity(cant)) + "\">OV " + escapeHtml(o.folio || "") + "<span class=\"faltante-semanal-origen-cant\">" + escapeHtml(formatMaterialQuantity(cant)) + "</span></span>";
+      }).join("");
+    }
+    if (fila.ots && fila.ots.length) {
+      celdaOrigen += fila.ots.map(function (ot) {
+        var cant = Number(ot.cantidad) || 0;
+        return "<span class=\"faltante-semanal-origen\" title=\"OT " + escapeHtml(ot.ot || "") + ": " + escapeHtml(formatMaterialQuantity(cant)) + "\">OT " + escapeHtml(ot.ot || "") + "<span class=\"faltante-semanal-origen-cant\">" + escapeHtml(formatMaterialQuantity(cant)) + "</span></span>";
+      }).join("");
+    }
+    if (!celdaOrigen) celdaOrigen = "<span class=\"faltante-semanal-origen-vacio\">—</span>";
     rowsHtml += "<tr data-articulo=\"" + escapeHtml(fila.articulo) + "\"><td class=\"faltante-semanal-componente\"><strong>" + escapeHtml(fila.articulo) + (esForzado ? "<span class=\"faltante-semanal-forzado-badge\">manual</span>" : "") + "</strong></td>"
-      + "<td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td><td>" + botonQuitar + "</td></tr>";
+      + "<td class=\"faltante-semanal-origen-celda\">" + celdaOrigen + "</td><td>" + celdaAtrasado + "</td>" + celdasSemana + "<td>" + celdaFaltante + "</td><td>" + botonQuitar + "</td></tr>";
   });
   if (!rowsHtml) {
     var mensaje = cache.cargando
@@ -11864,7 +11883,7 @@ function renderTableroSemanal() {
       : (cache.error
         ? escapeHtml(cache.error)
         : "Sin artículos COMP P2 con faltante o pendiente. Clasifica artículos en Catálogos › Clasificación de artículos.");
-    rowsHtml = "<tr><td colspan=\"7\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
+    rowsHtml = "<tr><td colspan=\"9\" class=\"report-empty-state\">" + mensaje + "</td></tr>";
   }
   table.innerHTML = head + "<tbody>" + rowsHtml + "</tbody>";
   // Insertar barra de busqueda fuera de la tabla si no existe

@@ -1718,6 +1718,11 @@ tr:last-child td { border-bottom: 0; }
 .production-report-table td:nth-child(5) { min-width: 110px; }
 .production-report-table th:last-child,
 .production-report-table td:last-child { min-width: 220px; white-space: normal; }
+/* Columna OT / OV en tablero COMP P2 */
+.faltante-semanal-origen-celda { font-size: 10px; line-height: 1.4; }
+.faltante-semanal-origen { display: inline-block; margin-right: 4px; white-space: nowrap; color: var(--muted); cursor: help; }
+.faltante-semanal-origen-cant { display: inline-block; margin-left: 2px; color: var(--text); font-weight: 600; }
+.faltante-semanal-origen-vacio { color: var(--muted); font-size: 10px; }
 /* DECISION DEL USUARIO 2026-11-08: en Faltantes lo YA surtido/empacado se tacha y no suma al
    faltante. El tachado es la unica marca (sin letras ni colores) para que se lea igual en la
    impresion en blanco y negro. */
